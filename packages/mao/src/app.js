@@ -82,7 +82,7 @@ async function preview(interaction) {
   const url = docsUrl(input);
   if (!url) {
     return ephemeral(
-      "Use a docs link such as `https://mangowm.github.io/docs/quick-start/#initial-setup`.",
+      "Use a docs link such as `https://mangowm.github.io/docs/wm/quick-start/#initial-setup`.",
     );
   }
 

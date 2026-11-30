@@ -11,10 +11,19 @@ const publicKeyHex = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64u
 const manifest = {
   base: "https://mangowm.github.io/docs/_previews/",
   pages: {
-    "/docs/quick-start/": {
+    "/docs/wm/quick-start/": {
       title: "Quick Start",
       sections: {
-        "initial-setup": { title: "Initial Setup", parts: ["quick-start/initial-setup.webp"] },
+        "initial-setup": {
+          title: "Initial Setup",
+          parts: ["wm/quick-start/initial-setup.webp"],
+        },
+      },
+    },
+    "/docs/bar/": {
+      title: "mangobar",
+      sections: {
+        configuration: { title: "Configuration", parts: ["bar/configuration/configuration.webp"] },
       },
     },
   },
@@ -23,7 +32,7 @@ const manifest = {
 const longManifest = {
   ...manifest,
   pages: {
-    "/docs/quick-start/": {
+    "/docs/wm/quick-start/": {
       title: "Quick Start",
       sections: {
         "initial-setup": {
@@ -106,31 +115,45 @@ describe("worker", () => {
     expect(response.status).toBe(401);
   });
 
-  it("returns the section image", async () => {
+  it("returns the section image for a WM docs URL", async () => {
     stubManifest();
-    const url = "https://mangowm.github.io/docs/quick-start/#initial-setup";
+    const url = "https://mangowm.github.io/docs/wm/quick-start/#initial-setup";
     const body = await (await run(interaction(preview(url)))).json();
 
     expect(body.type).toBe(4);
     expect(body.data.embeds[0].title).toBe("Initial Setup");
     expect(body.data.embeds[0].image.url).toBe(
-      "https://mangowm.github.io/docs/_previews/quick-start/initial-setup.webp",
+      "https://mangowm.github.io/docs/_previews/wm/quick-start/initial-setup.webp",
     );
   });
 
   it("returns one image per request", async () => {
     stubManifest(longManifest);
-    const url = "https://mangowm.github.io/docs/quick-start/#initial-setup";
+    const url = "https://mangowm.github.io/docs/wm/quick-start/#initial-setup";
     const body = await (await run(interaction(preview(url)))).json();
 
     expect(body.data.embeds).toHaveLength(1);
     expect(body.data.embeds[0].image.url).toBe("https://mangowm.github.io/docs/_previews/a.webp");
   });
 
+  it("accepts Bar docs URLs for previews", async () => {
+    stubManifest();
+    const response = await run(
+      interaction(preview("https://mangowm.github.io/docs/bar/#configuration")),
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data.embeds[0].title).toBe("Configuration");
+    expect(body.data.embeds[0].image.url).toBe(
+      "https://mangowm.github.io/docs/_previews/bar/configuration/configuration.webp",
+    );
+  });
+
   it("asks for an anchor", async () => {
     stubManifest();
     const body = await (
-      await run(interaction(preview("https://mangowm.github.io/docs/quick-start/")))
+      await run(interaction(preview("https://mangowm.github.io/docs/wm/quick-start/")))
     ).json();
 
     expect(body.data.flags).toBe(64);
@@ -148,7 +171,7 @@ describe("worker", () => {
 
   it("reports unknown anchors", async () => {
     stubManifest();
-    const url = "https://mangowm.github.io/docs/quick-start/#nope";
+    const url = "https://mangowm.github.io/docs/wm/quick-start/#nope";
     const body = await (await run(interaction(preview(url)))).json();
 
     expect(body.data.flags).toBe(64);
@@ -156,7 +179,7 @@ describe("worker", () => {
   });
 
   it("rejects other hosts", async () => {
-    const url = "https://example.com/docs/quick-start/#initial-setup";
+    const url = "https://example.com/docs/wm/quick-start/#initial-setup";
     const body = await (await run(interaction(preview(url)))).json();
 
     expect(body.data.flags).toBe(64);
@@ -168,21 +191,24 @@ describe("worker", () => {
     expect(response.status).toBe(404);
   });
 
-  it("posts an image for a bare docs link", async () => {
+  it("posts an image for a bare WM docs link", async () => {
     const calls = stubApi();
-    await previewMessage(message("https://mangowm.github.io/docs/quick-start/#initial-setup"), env);
+    await previewMessage(
+      message("https://mangowm.github.io/docs/wm/quick-start/#initial-setup"),
+      env,
+    );
 
     const post = calls.find(
       (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
     );
     expect(post).toBeTruthy();
-    expect(post.init.body).toContain("quick-start/initial-setup.webp");
+    expect(post.init.body).toContain("wm/quick-start/initial-setup.webp");
   });
 
   it("posts an image for a link with text around it", async () => {
     const calls = stubApi();
     await previewMessage(
-      message("see https://mangowm.github.io/docs/quick-start/#initial-setup"),
+      message("see https://mangowm.github.io/docs/wm/quick-start/#initial-setup"),
       env,
     );
 
@@ -201,7 +227,7 @@ describe("worker", () => {
 
   it("ignores other bots", async () => {
     const calls = stubApi();
-    const event = message("https://mangowm.github.io/docs/quick-start/#initial-setup");
+    const event = message("https://mangowm.github.io/docs/wm/quick-start/#initial-setup");
     event.author.bot = true;
 
     await previewMessage(event, env);
