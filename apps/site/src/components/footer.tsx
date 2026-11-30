@@ -30,8 +30,13 @@ const FOOTER_LINK_GROUPS: readonly { label: string; links: readonly FooterLink[]
       { label: "Releases", href: `${GITHUB_URL}/releases` },
       {
         label: "mangobar",
+        href: "/docs/bar/",
+        title: "Documentation for mangobar",
+      },
+      {
+        label: "mangobar repo",
         href: "https://github.com/mangowm/mangobar",
-        title: "A simple status bar for mango",
+        title: "Source of mangobar",
       },
       {
         label: "Repology",
