@@ -22,7 +22,7 @@ previews.
 
 The keybindings below are examples; replace the shortcuts with ones that are
 free in your configuration. For the complete dispatcher reference, see
-[Keybindings](/docs/bindings/keys).
+[Keybindings](/wm/bindings/keys).
 
 ## Overview
 
@@ -50,13 +50,8 @@ bind=SUPER+ALT+Escape,leaveoverview,
 | `enteroverview`  | -         | Enter the standard overview.                                                |
 | `leaveoverview`  | -         | Leave the overview.                                                         |
 
-The default configuration also provides four-finger swipe gestures for entering
-and leaving the overview:
-
-```ini
-gesturebind=none,up,4,enteroverview
-gesturebind=none,down,4,leaveoverview
-```
+The default configuration binds four-finger swipe gestures to the workspace
+overview instead of the standard overview.
 
 ### Configuration
 
@@ -116,7 +111,7 @@ jump_labels=HJKLASDFGQWERTYUIOPZXCVBNM
 
 Hint colors, border, padding, corner radius, and font use the
 `jump_label_decorate_*` settings. See
-[Overview Jump Mode](/docs/visuals/theming#overview-jump-mode) for the complete
+[Overview Jump Mode](/wm/visuals/theming#overview-jump-mode) for the complete
 list.
 
 ## Workspace Overview
@@ -137,7 +132,7 @@ possible. Scrolling and workspace-selection movement use
 workspace layout changes; there is no separate layout animation.
 
 Wheel scrolling uses the
-[workspace overview scroll deceleration options](/docs/configuration/input#workspace-overview-scroll-deceleration).
+[workspace overview scroll deceleration options](/wm/configuration/input#workspace-overview-scroll-deceleration).
 
 Each tag preview mirrors its workspace, including the background wallpaper and
 layer-shell surfaces on the `background` and `bottom` layers, such as status
@@ -164,6 +159,22 @@ bind=SUPER+ALT,Escape,leaveworkspaceoverview,
 | `toggleworkspaceoverview` | Toggle the workspace overview. `all` includes empty tags, `occupied` shows occupied tags only, and `scroll_all` / `scroll_occupied` use the corresponding scrolling layout. |
 | `enterworkspaceoverview`  | Enter the workspace overview with `all`, `occupied`, `scroll_all`, or `scroll_occupied`.                                                                                    |
 | `leaveworkspaceoverview`  | Leave the workspace overview without selecting a workspace.                                                                                                                 |
+
+The default configuration binds four-finger up and down swipes to these
+commands:
+
+```ini
+gesturebind=none,up,4,enterworkspaceoverview
+gesturebind=none,down,4,leaveworkspaceoverview
+```
+
+Two-finger pinch:
+
+```ini
+gesture_live=1
+gesturebind=none,inward,2,enterworkspaceoverview,all
+gesturebind=none,outward,2,leaveworkspaceoverview
+```
 
 `toggleworkspaceoverview` and `enterworkspaceoverview` can reverse an in-progress
 exit directly from its current zoom position. Toggling during the enter
@@ -304,7 +315,7 @@ title_message_bar_gap=20
 
 The title message bar shows the window title on the first line and its app id
 on the second. Its decoration is shared with the switcher; see
-[Title Message Bar](/docs/visuals/theming#title-message-bar).
+[Title Message Bar](/wm/visuals/theming#title-message-bar).
 
 ## Switcher
 
