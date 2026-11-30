@@ -1,0 +1,6 @@
+{
+  "title": "bar",
+  "description": "Status bar",
+  "root": true,
+  "pages": ["(git)"]
+}
