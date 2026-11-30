@@ -60,29 +60,29 @@ Configuration for external mice.
 
 Specific settings for laptop trackpads. Some settings may require a relogin to take effect.
 
-| Setting                            | Default | Description                                                                                                         |
-| :--------------------------------- | :------ | :------------------------------------------------------------------------------------------------------------------ |
-| `disable_trackpad`                 | `0`     | Set to `1` to disable the trackpad entirely.                                                                        |
-| `tap_to_click`                     | `1`     | Tap to trigger a left click.                                                                                        |
-| `tap_and_drag`                     | `1`     | Tap and hold to drag items.                                                                                         |
-| `trackpad_natural_scrolling`       | `0`     | Invert scrolling direction (natural scrolling).                                                                     |
-| `trackpad_accel_profile`           | `2`     | `0` (None), `1` (Flat), `2` (Adaptive).                                                                             |
-| `trackpad_accel_speed`             | `0.0`   | Speed adjustment (-1.0 to 1.0).                                                                                     |
-| `trackpad_scroll_button`           | `274`   | The button used for button scrolling (272–279).                                                                     |
-| `trackpad_scroll_method`           | `1`     | `1` (Two-finger), `2` (Edge), `4` (Button).                                                                         |
-| `trackpad_click_method`            | `1`     | `1` (Button areas), `2` (Clickfinger).                                                                              |
-| `trackpad_send_events_mode`        | `0`     | `0` (Enabled), `1` (Disabled), `2` (Disabled on external mouse).                                                    |
-| `drag_lock`                        | `1`     | Lock dragging after tapping.                                                                                        |
-| `trackpad_disable_while_typing`    | `1`     | Disable trackpad while typing.                                                                                      |
-| `trackpad_left_handed`             | `0`     | Swap left/right buttons.                                                                                            |
-| `trackpad_middle_button_emulation` | `0`     | Emulate middle button.                                                                                              |
-| `swipe_min_threshold`              | `1`     | Minimum swipe threshold when use gesture.                                                                           |
-| `gesture_live`                     | `1`     | Drive tag/focus/overview transitions while the fingers are still moving (`1`), instead of only after release (`0`). |
-| `gesture_swipe_distance`           | `300`   | Finger travel (px) that corresponds to one full page transition.                                                    |
-| `gesture_swipe_cancel_ratio`       | `0.5`   | Releasing after the last page was dragged past this fraction commits it; below it, the transition animates back.    |
-| `gesture_swipe_min_speed_to_force` | `10`    | Average per-event speed (px) that forces a commit even below the cancel ratio (for quick flicks).                   |
-| `button_map`                       | `0`     | `0` (Left/right/middle), `1` (Left/middle/right).                                                                   |
-| `trackpad_scroll_factor`           | `1.0`   | Scroll factor for trackpad scroll speed (0.1–10.0).                                                                 |
+| Setting                            | Default | Description                                                                                                                 |
+| :--------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------- |
+| `disable_trackpad`                 | `0`     | Set to `1` to disable the trackpad entirely.                                                                                |
+| `tap_to_click`                     | `1`     | Tap to trigger a left click.                                                                                                |
+| `tap_and_drag`                     | `1`     | Tap and hold to drag items.                                                                                                 |
+| `trackpad_natural_scrolling`       | `0`     | Invert scrolling direction (natural scrolling).                                                                             |
+| `trackpad_accel_profile`           | `2`     | `0` (None), `1` (Flat), `2` (Adaptive).                                                                                     |
+| `trackpad_accel_speed`             | `0.0`   | Speed adjustment (-1.0 to 1.0).                                                                                             |
+| `trackpad_scroll_button`           | `274`   | The button used for button scrolling (272–279).                                                                             |
+| `trackpad_scroll_method`           | `1`     | `1` (Two-finger), `2` (Edge), `4` (Button).                                                                                 |
+| `trackpad_click_method`            | `1`     | `1` (Button areas), `2` (Clickfinger).                                                                                      |
+| `trackpad_send_events_mode`        | `0`     | `0` (Enabled), `1` (Disabled), `2` (Disabled on external mouse).                                                            |
+| `drag_lock`                        | `1`     | Lock dragging after tapping.                                                                                                |
+| `trackpad_disable_while_typing`    | `1`     | Disable trackpad while typing.                                                                                              |
+| `trackpad_left_handed`             | `0`     | Swap left/right buttons.                                                                                                    |
+| `trackpad_middle_button_emulation` | `0`     | Emulate middle button.                                                                                                      |
+| `swipe_min_threshold`              | `1`     | Minimum swipe threshold when use gesture.                                                                                   |
+| `gesture_live`                     | `1`     | Drive tag/focus/overview transitions while the fingers are still moving (`1`), instead of only after release (`0`).         |
+| `gesture_swipe_distance`           | `300`   | Finger travel (px) that corresponds to one full page transition.                                                            |
+| `gesture_swipe_cancel_ratio`       | `0.5`   | Release after dragging or pinching past this fraction of a transition to commit it; below it, the transition animates back. |
+| `gesture_swipe_min_speed_to_force` | `10`    | Average per-event speed (px) that forces a commit even below the cancel ratio (for quick flicks).                           |
+| `button_map`                       | `0`     | `0` (Left/right/middle), `1` (Left/middle/right).                                                                           |
+| `trackpad_scroll_factor`           | `1.0`   | Scroll factor for trackpad scroll speed (0.1–10.0).                                                                         |
 
 ---
 
