@@ -40,14 +40,7 @@ export const app = createPress(
     mode: "force-static",
     loaderPlugins: [lucideIconsPlugin()],
   },
-).plugins({
-  name: "docs:root-redirect",
-  middleware(request, next) {
-    const { pathname } = new URL(request.url);
-    if (pathname !== "/docs" && pathname !== "/docs/") return next();
-    return Promise.resolve(new Response(null, { status: 308, headers: { Location: "/docs/wm" } }));
-  },
-});
+);
 
 function Docs(props: RenderPageProps<typeof app, "docs">) {
   const { layoutProps, pageData, toc, body } = props;
