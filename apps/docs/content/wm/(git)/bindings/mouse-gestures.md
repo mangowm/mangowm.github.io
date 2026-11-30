@@ -74,34 +74,15 @@ gesturebind=MODIFIERS,DIRECTION,FINGERS,COMMAND,PARAMETERS
 
 ### Pinch bindings
 
-`inward` means the fingers move closer together (`scale < 1.0`), while `outward`
-means they move apart (`scale > 1.0`). Workspace overview commands support live
-tracking in the same way as swipe gestures when `gesture_live=1` and animations
-are enabled.
-
 ```ini
+gesture_live=1
+
 # Pinch inward -> open workspace overview
 gesturebind=none,inward,2,enterworkspaceoverview,all
 
 # Pinch outward -> close workspace overview
 gesturebind=none,outward,2,leaveworkspaceoverview
 ```
-
-The overview starts following after a small 2% scale dead zone. A scale of
-`0.5` (fingers half as far apart as when the gesture started) or `2.0` (twice
-as far apart) represents the complete transition. Releasing the gesture at or
-above `gesture_swipe_cancel_ratio` of progress commits it; otherwise the
-overview animates back.
-
-`toggleworkspaceoverview` also supports live tracking and chooses opening or
-closing from the current overview state. Other pinch actions execute once when
-the gesture finishes. Without live tracking, a pinch must move at least 10%
-from its initial scale before the action fires.
-
-When a pinch binding matches the active modifiers, key mode, and finger count,
-mango handles the complete gesture and does not forward it to Wayland clients.
-Without a matching binding, pinch events continue to reach clients normally,
-for example for browser zoom controls.
 
 ### Drag previews for bound gestures
 
