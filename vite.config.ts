@@ -29,6 +29,10 @@ export default defineConfig({
           sortTailwindcss: { stylesheet: "apps/docs/src/app.css", functions: ["cn", "cva"] },
         },
       },
+      {
+        files: ["packages/mao/public/**/*.html"],
+        options: { htmlWhitespaceSensitivity: "ignore" },
+      },
     ],
   },
   lint: {

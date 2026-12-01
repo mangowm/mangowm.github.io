@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { handle } from "./app.js";
 
@@ -5,44 +6,52 @@ const SECRET = "super-secret-value";
 const env = { GATEWAY_SECRET: SECRET };
 const deps = { getGateway: () => ({ start: async () => ({}), state: async () => ({}) }) };
 
-const get = (path) => handle(new Request(`https://worker.test${path}`), env, deps);
+const asset = (name) => readFileSync(new URL(`../public/${name}`, import.meta.url), "utf8");
 
-describe("embed builder page", () => {
-  it("serves the builder at /builder and /", async () => {
-    for (const path of ["/builder", "/"]) {
-      const response = await get(path);
-      expect(response.status).toBe(200);
-      expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+describe("embed builder", () => {
+  it("serves a static page with separated styles and script", () => {
+    const html = asset("builder.html");
 
-      const html = await response.text();
-      expect(html).toContain("<title>mao embed builder</title>");
-      expect(html).toContain('id="json-dialog"');
-      expect(html).toContain('src="/builder.js"');
-      expect(html).toContain('<template id="field-template">');
-      expect(html).not.toContain(SECRET);
+    expect(html).toContain("<title>mao embed builder</title>");
+    expect(html).toContain('href="/builder.css"');
+    expect(html).toContain('src="/builder.js"');
+    expect(html).toContain('id="json-dialog"');
+    expect(html).toContain('<template id="field-template">');
+    expect(html).not.toContain("<style");
+    expect(html).not.toContain(SECRET);
+
+    expect(asset("builder.css")).toContain(".embed .bar");
+    expect(asset("builder.js")).toContain("dialog.showModal()");
+  });
+
+  it("ships a strict content security policy", () => {
+    const headers = asset("_headers");
+
+    for (const rule of [
+      "Content-Security-Policy: default-src 'none'",
+      "script-src 'self'",
+      "style-src 'self'",
+      "frame-ancestors 'none'",
+      "X-Content-Type-Options: nosniff",
+      "Referrer-Policy: no-referrer",
+    ]) {
+      expect(headers).toContain(rule);
     }
   });
 
-  it("sets a strict content security policy", async () => {
-    const csp = (await get("/builder")).headers.get("content-security-policy");
+  it("keeps the client dependency free and secret free", () => {
+    const script = asset("builder.js");
 
-    expect(csp).toContain("default-src 'none'");
-    expect(csp).toContain("script-src 'self'");
-    expect(csp).toContain("frame-ancestors 'none'");
-    expect((await get("/builder")).headers.get("x-content-type-options")).toBe("nosniff");
-  });
-
-  it("serves the client module", async () => {
-    const response = await get("/builder.js");
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
-
-    const script = await response.text();
-    expect(script).toContain("dialog.showModal()");
     expect(script).toContain("AbortSignal.timeout(15000)");
     expect(script).toContain("URL.canParse");
     expect(script).toContain('fetch("/send"');
     expect(script).not.toContain(SECRET);
+  });
+
+  it("redirects the root to the builder", async () => {
+    const response = await handle(new Request("https://worker.test/"), env, deps);
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("https://worker.test/builder");
   });
 });

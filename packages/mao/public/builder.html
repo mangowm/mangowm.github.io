@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>mao embed builder</title>
+    <link rel="stylesheet" href="/builder.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="dot"></span>
+          mao embed builder
+          <small>POST /send</small>
+        </div>
+        <div class="actions">
+          <button id="reset" class="ghost" type="button">Reset</button>
+          <button id="json" class="ghost" type="button">JSON</button>
+          <button id="send" class="primary" type="submit" form="form">Send</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <form id="form" class="panel" autocomplete="off" novalidate>
+        <fieldset class="group">
+          <legend>Destination</legend>
+          <div class="row">
+            <label>
+              <span>Channel ID</span>
+              <input
+                id="channel"
+                name="channel"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]{17,20}"
+                placeholder="123456789012345678"
+              />
+            </label>
+            <label>
+              <span>Gateway secret</span>
+              <input
+                id="secret"
+                name="secret"
+                type="password"
+                autocomplete="off"
+                aria-describedby="secret-hint"
+                placeholder="x-gateway-secret"
+              />
+            </label>
+          </div>
+          <p id="secret-hint" class="hint">
+            The secret stays in this browser tab and is sent as the
+            <code>x-gateway-secret</code>
+            header.
+          </p>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Embed</legend>
+          <div class="row">
+            <label>
+              <span>Title</span>
+              <input
+                id="title"
+                name="title"
+                type="text"
+                maxlength="256"
+                placeholder="Release 0.19.0"
+              />
+            </label>
+            <label>
+              <span>Title URL</span>
+              <input
+                id="titleUrl"
+                name="titleUrl"
+                type="url"
+                placeholder="https://github.com/mangowm/mango"
+              />
+            </label>
+          </div>
+          <label>
+            <span>Description</span>
+            <textarea
+              id="description"
+              name="description"
+              maxlength="4096"
+              placeholder="What happened?"
+            ></textarea>
+          </label>
+          <div class="color-row">
+            <input id="color" name="color" type="color" value="#d97706" aria-label="Embed colour" />
+            <label>
+              <span>Colour</span>
+              <input id="colorHex" name="colorHex" type="text" value="#d97706" spellcheck="false" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Author and footer</legend>
+          <div class="row three">
+            <label>
+              <span>Author name</span>
+              <input id="authorName" name="authorName" type="text" maxlength="256" />
+            </label>
+            <label>
+              <span>Author URL</span>
+              <input id="authorUrl" name="authorUrl" type="url" placeholder="https://…" />
+            </label>
+            <label>
+              <span>Author icon</span>
+              <input id="authorIcon" name="authorIcon" type="url" placeholder="https://…" />
+            </label>
+          </div>
+          <div class="row three">
+            <label>
+              <span>Footer text</span>
+              <input id="footerText" name="footerText" type="text" maxlength="2048" />
+            </label>
+            <label>
+              <span>Footer icon</span>
+              <input id="footerIcon" name="footerIcon" type="url" placeholder="https://…" />
+            </label>
+            <label class="check">
+              <input id="timestamp" name="timestamp" type="checkbox" />
+              <span>Timestamp</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Media</legend>
+          <div class="row">
+            <label>
+              <span>Image URL</span>
+              <input id="image" name="image" type="url" placeholder="https://…" />
+            </label>
+            <label>
+              <span>Thumbnail URL</span>
+              <input id="thumbnail" name="thumbnail" type="url" placeholder="https://…" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Fields</legend>
+          <div id="fields" class="fields-editor"></div>
+          <div><button id="add-field" class="ghost" type="button">Add field</button></div>
+        </fieldset>
+      </form>
+
+      <aside class="preview-panel" aria-label="Embed preview">
+        <div class="preview-head">
+          <span>Preview</span>
+          <span id="chars" class="chars">0 / 6000</span>
+        </div>
+        <div class="preview-stage"><div id="preview"></div></div>
+        <output id="status" class="status" aria-live="polite"></output>
+      </aside>
+    </main>
+
+    <dialog id="json-dialog" closedby="any" aria-labelledby="json-title">
+      <header>
+        <h2 id="json-title">Payload</h2>
+        <form method="dialog"><button class="ghost" type="submit">Close</button></form>
+      </header>
+      <pre><code id="json-output"></code></pre>
+      <footer><button id="copy-json" class="primary" type="button">Copy JSON</button></footer>
+    </dialog>
+
+    <template id="field-template">
+      <div class="field-row">
+        <label class="name">
+          <span>Name</span>
+          <input data-k="name" type="text" maxlength="256" placeholder="Name" />
+        </label>
+        <label class="value">
+          <span>Value</span>
+          <textarea data-k="value" maxlength="1024" rows="1" placeholder="Value"></textarea>
+        </label>
+        <label class="check">
+          <input data-k="inline" type="checkbox" />
+          <span>Inline</span>
+        </label>
+        <button
+          class="icon"
+          type="button"
+          data-remove
+          aria-label="Remove field"
+          title="Remove field"
+        >
+          ×
+        </button>
+      </div>
+    </template>
+
+    <script type="module" src="/builder.js"></script>
+  </body>
+</html>
