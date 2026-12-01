@@ -1,3 +1,4 @@
+import { builderPage, builderScript } from "./builder.js";
 import { handleGithub } from "./github.js";
 import { docsUrl, embed, sectionFor } from "./preview.js";
 import { sendMessage } from "./send.js";
@@ -7,6 +8,14 @@ const commands = new Map([["preview", preview]]);
 
 export async function handle(request, env, deps) {
   const url = new URL(request.url);
+
+  if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/builder")) {
+    return builderPage();
+  }
+
+  if (request.method === "GET" && url.pathname === "/builder.js") {
+    return builderScript();
+  }
 
   if (request.method === "POST" && url.pathname === "/connect") {
     if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
