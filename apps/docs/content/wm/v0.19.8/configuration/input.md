@@ -60,29 +60,29 @@ Configuration for external mice.
 
 Specific settings for laptop trackpads. Some settings may require a relogin to take effect.
 
-| Setting                            | Default | Description                                                                                                         |
-| :--------------------------------- | :------ | :------------------------------------------------------------------------------------------------------------------ |
-| `disable_trackpad`                 | `0`     | Set to `1` to disable the trackpad entirely.                                                                        |
-| `tap_to_click`                     | `1`     | Tap to trigger a left click.                                                                                        |
-| `tap_and_drag`                     | `1`     | Tap and hold to drag items.                                                                                         |
-| `trackpad_natural_scrolling`       | `0`     | Invert scrolling direction (natural scrolling).                                                                     |
-| `trackpad_accel_profile`           | `2`     | `0` (None), `1` (Flat), `2` (Adaptive).                                                                             |
-| `trackpad_accel_speed`             | `0.0`   | Speed adjustment (-1.0 to 1.0).                                                                                     |
-| `trackpad_scroll_button`           | `274`   | The button used for button scrolling (272–279).                                                                     |
-| `trackpad_scroll_method`           | `1`     | `1` (Two-finger), `2` (Edge), `4` (Button).                                                                         |
-| `trackpad_click_method`            | `1`     | `1` (Button areas), `2` (Clickfinger).                                                                              |
-| `trackpad_send_events_mode`        | `0`     | `0` (Enabled), `1` (Disabled), `2` (Disabled on external mouse).                                                    |
-| `drag_lock`                        | `1`     | Lock dragging after tapping.                                                                                        |
-| `trackpad_disable_while_typing`    | `1`     | Disable trackpad while typing.                                                                                      |
-| `trackpad_left_handed`             | `0`     | Swap left/right buttons.                                                                                            |
-| `trackpad_middle_button_emulation` | `0`     | Emulate middle button.                                                                                              |
-| `swipe_min_threshold`              | `1`     | Minimum swipe threshold when use gesture.                                                                           |
-| `gesture_live`                     | `1`     | Drive tag/focus/overview transitions while the fingers are still moving (`1`), instead of only after release (`0`). |
-| `gesture_swipe_distance`           | `300`   | Finger travel (px) that corresponds to one full page transition.                                                    |
-| `gesture_swipe_cancel_ratio`       | `0.5`   | Releasing after the last page was dragged past this fraction commits it; below it, the transition animates back.    |
-| `gesture_swipe_min_speed_to_force` | `10`    | Average per-event speed (px) that forces a commit even below the cancel ratio (for quick flicks).                   |
-| `button_map`                       | `0`     | `0` (Left/right/middle), `1` (Left/middle/right).                                                                   |
-| `trackpad_scroll_factor`           | `1.0`   | Scroll factor for trackpad scroll speed (0.1–10.0).                                                                 |
+| Setting                            | Default | Description                                                                                                                 |
+| :--------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------- |
+| `disable_trackpad`                 | `0`     | Set to `1` to disable the trackpad entirely.                                                                                |
+| `tap_to_click`                     | `1`     | Tap to trigger a left click.                                                                                                |
+| `tap_and_drag`                     | `1`     | Tap and hold to drag items.                                                                                                 |
+| `trackpad_natural_scrolling`       | `0`     | Invert scrolling direction (natural scrolling).                                                                             |
+| `trackpad_accel_profile`           | `2`     | `0` (None), `1` (Flat), `2` (Adaptive).                                                                                     |
+| `trackpad_accel_speed`             | `0.0`   | Speed adjustment (-1.0 to 1.0).                                                                                             |
+| `trackpad_scroll_button`           | `274`   | The button used for button scrolling (272–279).                                                                             |
+| `trackpad_scroll_method`           | `1`     | `1` (Two-finger), `2` (Edge), `4` (Button).                                                                                 |
+| `trackpad_click_method`            | `1`     | `1` (Button areas), `2` (Clickfinger).                                                                                      |
+| `trackpad_send_events_mode`        | `0`     | `0` (Enabled), `1` (Disabled), `2` (Disabled on external mouse).                                                            |
+| `drag_lock`                        | `1`     | Lock dragging after tapping.                                                                                                |
+| `trackpad_disable_while_typing`    | `1`     | Disable trackpad while typing.                                                                                              |
+| `trackpad_left_handed`             | `0`     | Swap left/right buttons.                                                                                                    |
+| `trackpad_middle_button_emulation` | `0`     | Emulate middle button.                                                                                                      |
+| `swipe_min_threshold`              | `1`     | Minimum swipe threshold when use gesture.                                                                                   |
+| `gesture_live`                     | `1`     | Drive tag/focus/overview transitions while the fingers are still moving (`1`), instead of only after release (`0`).         |
+| `gesture_swipe_distance`           | `300`   | Finger travel (px) that corresponds to one full page transition.                                                            |
+| `gesture_swipe_cancel_ratio`       | `0.5`   | Release after dragging or pinching past this fraction of a transition to commit it; below it, the transition animates back. |
+| `gesture_swipe_min_speed_to_force` | `10`    | Average per-event speed (px) that forces a commit even below the cancel ratio (for quick flicks).                           |
+| `button_map`                       | `0`     | `0` (Left/right/middle), `1` (Left/middle/right).                                                                           |
+| `trackpad_scroll_factor`           | `1.0`   | Scroll factor for trackpad scroll speed (0.1–10.0).                                                                         |
 
 ---
 
@@ -264,26 +264,26 @@ a rule's keymap is compiled only from the options it sets (unset fields use
 the XKB defaults), so a rule like `kb_layout:pt` is not affected by a global
 `xkb_rules_variant`.
 
-| Category       | Option                                                        | Description                                                                                                                                                |
-| :------------- | :------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keyboard       | `kb_layout`                                                   | Layout code, e.g. `us`, `ru`, `de`                                                                                                                         |
-| Keyboard       | `kb_variant`                                                  | Layout variant, e.g. `dvorak`, `colemak`                                                                                                                   |
-| Keyboard       | `kb_options`                                                  | XKB options, e.g. `caps:escape`                                                                                                                            |
-| Keyboard       | `kb_rules` / `kb_model`                                       | XKB rules file / model                                                                                                                                     |
-| Keyboard       | `repeat_rate` / `repeat_delay`                                | Key repeat rate / delay                                                                                                                                    |
-| Pointer        | `accel_speed`                                                 | Pointer speed, `-1.0` to `1.0`                                                                                                                             |
-| Pointer        | `accel_profile`                                               | `0` none, `1` flat, `2` adaptive                                                                                                                           |
-| Pointer        | `natural_scrolling`                                           | `1` inverts scroll direction                                                                                                                               |
-| Pointer        | `left_handed`                                                 | `1` swaps left/right buttons                                                                                                                               |
-| Trackpad       | `tap_to_click`                                                | `1` enables tap-to-click                                                                                                                                   |
-| Trackpad       | `tap_and_drag`                                                | `1` enables tap-and-drag                                                                                                                                   |
-| Trackpad       | `scroll_method`                                               | `1` two-finger, `2` edge, `4` button                                                                                                                       |
-| Trackpad       | `disable_while_typing`                                        | `1` disables the trackpad while typing                                                                                                                     |
-| Common         | `middle_button_emulation`                                     | `1` emulates the middle button                                                                                                                             |
-| Common         | `send_events_mode`                                            | `0` enabled, `1` disabled, `2` disabled with external mouse                                                                                                |
-| Common         | `scroll_button` / `click_method` / `drag_lock` / `button_map` | libinput settings, see descriptions below                                                                                                                  |
-| Touch / tablet | `monitor`                                                     | Pin the touch or tablet device to one output. Accepts a [monitor spec](/docs/configuration/monitors#monitor-spec-format); unset follows the current screen |
-| Tablet         | `map_focus_monitor`                                           | `1` makes the tablet follow the currently focused monitor. Off by default, so a tablet stays unmapped unless `monitor` is also set                         |
+| Category       | Option                                                        | Description                                                                                                                                              |
+| :------------- | :------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keyboard       | `kb_layout`                                                   | Layout code, e.g. `us`, `ru`, `de`                                                                                                                       |
+| Keyboard       | `kb_variant`                                                  | Layout variant, e.g. `dvorak`, `colemak`                                                                                                                 |
+| Keyboard       | `kb_options`                                                  | XKB options, e.g. `caps:escape`                                                                                                                          |
+| Keyboard       | `kb_rules` / `kb_model`                                       | XKB rules file / model                                                                                                                                   |
+| Keyboard       | `repeat_rate` / `repeat_delay`                                | Key repeat rate / delay                                                                                                                                  |
+| Pointer        | `accel_speed`                                                 | Pointer speed, `-1.0` to `1.0`                                                                                                                           |
+| Pointer        | `accel_profile`                                               | `0` none, `1` flat, `2` adaptive                                                                                                                         |
+| Pointer        | `natural_scrolling`                                           | `1` inverts scroll direction                                                                                                                             |
+| Pointer        | `left_handed`                                                 | `1` swaps left/right buttons                                                                                                                             |
+| Trackpad       | `tap_to_click`                                                | `1` enables tap-to-click                                                                                                                                 |
+| Trackpad       | `tap_and_drag`                                                | `1` enables tap-and-drag                                                                                                                                 |
+| Trackpad       | `scroll_method`                                               | `1` two-finger, `2` edge, `4` button                                                                                                                     |
+| Trackpad       | `disable_while_typing`                                        | `1` disables the trackpad while typing                                                                                                                   |
+| Common         | `middle_button_emulation`                                     | `1` emulates the middle button                                                                                                                           |
+| Common         | `send_events_mode`                                            | `0` enabled, `1` disabled, `2` disabled with external mouse                                                                                              |
+| Common         | `scroll_button` / `click_method` / `drag_lock` / `button_map` | libinput settings, see descriptions below                                                                                                                |
+| Touch / tablet | `monitor`                                                     | Pin the touch or tablet device to one output. Accepts a [monitor spec](/wm/configuration/monitors#monitor-spec-format); unset follows the current screen |
+| Tablet         | `map_focus_monitor`                                           | `1` makes the tablet follow the currently focused monitor. Off by default, so a tablet stays unmapped unless `monitor` is also set                       |
 
 > **Info:** If a rule's keyboard layout fails to compile (e.g. `kb_layout:ru`
 > with `kb_variant:dvorak`), mango logs an error and falls back to the global
