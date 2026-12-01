@@ -1,10 +1,7 @@
 import { handleGithub } from "./github.js";
 import { docsUrl, embed, sectionFor } from "./preview.js";
-
-const json = (data, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
-
-const ephemeral = (content) => json({ type: 4, data: { content, flags: 64 } });
+import { sendMessage } from "./send.js";
+import { ephemeral, json } from "./responses.js";
 
 const commands = new Map([["preview", preview]]);
 
@@ -25,6 +22,14 @@ export async function handle(request, env, deps) {
     }
 
     return json(await deps.getGateway(env).state());
+  }
+
+  if (request.method === "POST" && url.pathname === "/send") {
+    if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
+      return new Response("unauthorized", { status: 401 });
+    }
+
+    return sendMessage(request, env);
   }
 
   if (url.pathname === "/github") return handleGithub(request, env);

@@ -1,18 +1,31 @@
 const API = "https://discord.com/api/v10";
+const USER_AGENT = "DiscordBot (https://mangowm.github.io, 1.0)";
 
-export async function post(env, channelId, body) {
-  const response = await fetch(`${API}/channels/${channelId}/messages`, {
-    method: "POST",
+export async function call(env, path, init = {}) {
+  const response = await fetch(`${API}${path}`, {
+    ...init,
     headers: {
       authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
-      "content-type": "application/json",
+      "user-agent": USER_AGENT,
+      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...init.headers,
     },
-    body: JSON.stringify(body),
   });
 
   if (!response.ok) {
-    console.error("post failed", response.status, await response.text().catch(() => ""));
+    const detail = await response
+      .clone()
+      .text()
+      .catch(() => "");
+    console.error("discord request failed", init.method ?? "GET", path, response.status, detail);
   }
 
   return response;
+}
+
+export function post(env, channelId, body) {
+  return call(env, `/channels/${channelId}/messages`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }

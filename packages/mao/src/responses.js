@@ -1,0 +1,6 @@
+export const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+
+export const reply = (data) => json({ type: 4, data });
+
+export const ephemeral = (content) => reply({ content, flags: 64 });
