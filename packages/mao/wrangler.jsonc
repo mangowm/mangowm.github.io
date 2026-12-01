@@ -4,7 +4,16 @@
   "compatibility_date": "2026-11-15",
   "workers_dev": true,
   "secrets": {
-    "required": ["DISCORD_PUBLIC_KEY", "DISCORD_BOT_TOKEN", "GATEWAY_SECRET"],
+    "required": [
+      "DISCORD_PUBLIC_KEY",
+      "DISCORD_BOT_TOKEN",
+      "GATEWAY_SECRET",
+      "GITHUB_WEBHOOK_SECRET",
+    ],
+  },
+  "vars": {
+    "GITHUB_ORG": "mangowm",
+    "GITHUB_CHANNEL_ID": "1430897485173227532",
   },
   "durable_objects": {
     "bindings": [{ "name": "GATEWAY", "class_name": "Gateway" }],

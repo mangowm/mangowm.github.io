@@ -1,3 +1,4 @@
+import { handleGithub } from "./github.js";
 import { docsUrl, embed, sectionFor } from "./preview.js";
 
 const json = (data, status = 200) =>
@@ -25,6 +26,8 @@ export async function handle(request, env, deps) {
 
     return json(await deps.getGateway(env).state());
   }
+
+  if (url.pathname === "/github") return handleGithub(request, env);
 
   return interactions(request, env);
 }

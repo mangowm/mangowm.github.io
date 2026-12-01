@@ -1,7 +1,8 @@
+import { post } from "./discord.js";
+
 const DOCS_ORIGIN = "https://mangowm.github.io";
 const PREVIEWS_BASE = `${DOCS_ORIGIN}/docs/_previews/`;
 const EMBED_COLOR = 0xd97706;
-const API = "https://discord.com/api/v10";
 const URL_RE = /https?:\/\/[^\s<>()[\]"']+/g;
 
 export function docsUrl(input) {
@@ -65,23 +66,9 @@ export async function previewMessage(message, env) {
   }
   if (found.error) return found.error;
 
-  return post(env, message.channel_id, [embed(found.base, found.section, found.part, url)]);
-}
-
-async function post(env, channelId, embeds) {
-  const response = await fetch(`${API}/channels/${channelId}/messages`, {
-    method: "POST",
-    headers: {
-      authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ embeds }),
+  const response = await post(env, message.channel_id, {
+    embeds: [embed(found.base, found.section, found.part, url)],
   });
-
-  if (!response.ok) {
-    console.error("post failed", response.status, await response.text().catch(() => ""));
-  }
-
   return response.ok ? "posted" : `post ${response.status}`;
 }
 
