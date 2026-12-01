@@ -4,6 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="Compose and preview a Discord embed, then send it to a channel."
+    />
     <title>mao embed builder</title>
     <link rel="stylesheet" href="/builder.css" />
   </head>
@@ -11,22 +15,46 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand">
-          <span class="dot"></span>
-          mao embed builder
-          <small>POST /send</small>
+          <img
+            class="brand-avatar"
+            src="/avatar.png"
+            alt=""
+            width="24"
+            height="24"
+            decoding="async"
+          />
+          <span class="brand-name">mao</span>
         </div>
         <div class="actions">
-          <button id="reset" class="ghost" type="button">Reset</button>
-          <button id="json" class="ghost" type="button">JSON</button>
-          <button id="send" class="primary" type="submit" form="form">Send</button>
+          <button id="json" class="btn ghost" type="button">JSON</button>
+          <button
+            id="send"
+            class="btn primary"
+            type="submit"
+            form="form"
+            title="Send embed (Ctrl or ⌘ + Enter)"
+          >
+            Send embed
+          </button>
         </div>
       </div>
     </header>
 
     <main class="layout">
-      <form id="form" class="panel" autocomplete="off" novalidate>
-        <fieldset class="group">
-          <legend>Destination</legend>
+      <form id="form" class="editor" autocomplete="off" novalidate>
+        <header class="editor-head">
+          <div class="editor-heading">
+            <h1>Embed builder</h1>
+            <code class="endpoint">POST /send</code>
+          </div>
+          <p>Compose a Discord embed, check the preview, then send it to a channel.</p>
+        </header>
+
+        <fieldset class="section">
+          <legend class="section-head">
+            <span class="section-index">01</span>
+            <span class="section-title">Destination</span>
+          </legend>
           <div class="row">
             <label>
               <span>Channel ID</span>
@@ -52,14 +80,17 @@
             </label>
           </div>
           <p id="secret-hint" class="hint">
-            The secret stays in this browser tab and is sent as the
+            The secret stays in this tab and is sent as the
             <code>x-gateway-secret</code>
             header.
           </p>
         </fieldset>
 
-        <fieldset class="group">
-          <legend>Embed</legend>
+        <fieldset class="section">
+          <legend class="section-head">
+            <span class="section-index">02</span>
+            <span class="section-title">Content</span>
+          </legend>
           <div class="row">
             <label>
               <span>Title</span>
@@ -99,8 +130,11 @@
           </div>
         </fieldset>
 
-        <fieldset class="group">
-          <legend>Author and footer</legend>
+        <fieldset class="section">
+          <legend class="section-head">
+            <span class="section-index">03</span>
+            <span class="section-title">Author &amp; footer</span>
+          </legend>
           <div class="row three">
             <label>
               <span>Author name</span>
@@ -131,8 +165,11 @@
           </div>
         </fieldset>
 
-        <fieldset class="group">
-          <legend>Media</legend>
+        <fieldset class="section">
+          <legend class="section-head">
+            <span class="section-index">04</span>
+            <span class="section-title">Media</span>
+          </legend>
           <div class="row">
             <label>
               <span>Image URL</span>
@@ -145,30 +182,63 @@
           </div>
         </fieldset>
 
-        <fieldset class="group">
-          <legend>Fields</legend>
+        <fieldset class="section">
+          <legend class="section-head">
+            <span class="section-index">05</span>
+            <span class="section-title">Fields</span>
+          </legend>
           <div id="fields" class="fields-editor"></div>
-          <div><button id="add-field" class="ghost" type="button">Add field</button></div>
+          <button id="add-field" class="btn ghost add-field" type="button">+ Add field</button>
         </fieldset>
+
+        <footer class="editor-foot">
+          <span class="foot-note">Draft saved in this browser</span>
+          <button id="reset-draft" class="btn quiet" type="button">Reset draft</button>
+        </footer>
       </form>
 
-      <aside class="preview-panel" aria-label="Embed preview">
+      <aside class="preview" aria-label="Embed preview">
         <div class="preview-head">
-          <span>Preview</span>
-          <span id="chars" class="chars">0 / 6000</span>
+          <div class="preview-title">
+            <h2>Preview</h2>
+            <span class="preview-context">Discord · dark</span>
+          </div>
+          <span id="chars" class="chars">0 / 6,000</span>
         </div>
         <div class="preview-stage"><div id="preview"></div></div>
         <output id="status" class="status" aria-live="polite"></output>
       </aside>
     </main>
 
-    <dialog id="json-dialog" closedby="any" aria-labelledby="json-title">
+    <dialog id="json-dialog" aria-labelledby="json-title">
       <header>
-        <h2 id="json-title">Payload</h2>
-        <form method="dialog"><button class="ghost" type="submit">Close</button></form>
+        <div>
+          <h2 id="json-title">Payload</h2>
+          <p>
+            This is what
+            <code>POST /send</code>
+            receives. The secret is not included.
+          </p>
+        </div>
+        <form method="dialog"><button class="btn ghost" type="submit">Close</button></form>
       </header>
       <pre><code id="json-output"></code></pre>
-      <footer><button id="copy-json" class="primary" type="button">Copy JSON</button></footer>
+      <footer><button id="copy-json" class="btn primary" type="button">Copy JSON</button></footer>
+    </dialog>
+
+    <dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-desc">
+      <header>
+        <div>
+          <h2 id="reset-title">Discard this draft?</h2>
+          <p id="reset-desc">
+            Everything in the builder will be cleared. Messages you already sent are unaffected.
+          </p>
+        </div>
+      </header>
+      <footer>
+        <button class="btn ghost" type="button" data-reset="cancel">Keep editing</button>
+        <button class="btn danger" type="button" data-reset="discard">Discard draft</button>
+      </footer>
     </dialog>
 
     <template id="field-template">

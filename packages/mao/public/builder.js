@@ -4,6 +4,7 @@ const previewEl = document.querySelector("#preview");
 const statusEl = document.querySelector("#status");
 const charsEl = document.querySelector("#chars");
 const dialog = document.querySelector("#json-dialog");
+const resetDialog = document.querySelector("#reset-dialog");
 const jsonEl = document.querySelector("#json-output");
 const sendButton = document.querySelector("#send");
 const fieldTemplate = document.querySelector("#field-template");
@@ -28,6 +29,10 @@ const TEXT_KEYS = [
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 const field = (name) => form.elements.namedItem(name);
+const invalidate = (name, invalid) => {
+  const input = field(name);
+  if (input) input.setAttribute("aria-invalid", String(invalid));
+};
 
 const node = (tag, className) => {
   const element = document.createElement(tag);
@@ -252,12 +257,16 @@ const render = () => {
     previewEl.append(embedNode(embed, color));
   } else {
     const placeholder = node("div", "placeholder");
-    placeholder.textContent = "Start typing to see the embed.";
+    const title = node("strong");
+    title.textContent = "Nothing to preview yet";
+    const hint = node("span");
+    hint.textContent = "Add a title, description, or field.";
+    placeholder.append(title, hint);
     previewEl.append(placeholder);
   }
 
   const length = embedLength(embed);
-  charsEl.textContent = length + " / 6000";
+  charsEl.textContent = length.toLocaleString("en-US") + " / 6,000";
   charsEl.classList.toggle("over", length > 6000);
 };
 
@@ -342,23 +351,34 @@ const send = async () => {
 
   const data = payload();
   if (!/^\d{17,20}$/.test(data.channelId)) {
-    note("Enter a valid channel ID.", "bad");
+    invalidate("channel", true);
+    note("Enter a 17–20 digit channel ID.", "bad");
     field("channel").focus();
     return;
   }
+  invalidate("channel", false);
   if (!hasContent(data.embeds[0])) {
-    note("Add something to the embed first.", "bad");
+    note("Add a title, description, or field first.", "bad");
+    return;
+  }
+  if (embedLength(data.embeds[0]) > 6000) {
+    note("The embed is over the 6,000 character limit.", "bad");
     return;
   }
 
   const secret = field("secret").value.trim();
   if (!secret) {
+    invalidate("secret", true);
     note("Enter the gateway secret.", "bad");
     field("secret").focus();
     return;
   }
+  invalidate("secret", false);
 
+  const label = sendButton.textContent;
   sendButton.disabled = true;
+  sendButton.setAttribute("aria-busy", "true");
+  sendButton.textContent = "Sending…";
   note("Sending…");
 
   try {
@@ -380,6 +400,8 @@ const send = async () => {
     );
   } finally {
     sendButton.disabled = false;
+    sendButton.removeAttribute("aria-busy");
+    sendButton.textContent = label;
   }
 };
 
@@ -414,12 +436,16 @@ const reset = () => {
   try {
     localStorage.removeItem(DRAFT_KEY);
   } catch {}
+  invalidate("channel", false);
+  invalidate("secret", false);
   note();
   schedule();
+  field("channel").focus();
 };
 
 form.addEventListener("input", (event) => {
   const id = event.target.id;
+  if (id === "channel" || id === "secret") invalidate(id, false);
   if (id === "color") field("colorHex").value = event.target.value;
   else if (id === "colorHex") {
     const color = normalizeHex(event.target.value);
@@ -449,7 +475,16 @@ document.querySelector("#add-field").addEventListener("click", () => {
 });
 
 document.querySelector("#json").addEventListener("click", openJson);
-document.querySelector("#reset").addEventListener("click", reset);
+document.querySelector("#reset-draft").addEventListener("click", () => {
+  resetDialog.returnValue = "";
+  resetDialog.showModal();
+});
+resetDialog.addEventListener("click", (event) => {
+  const action = event.target.closest("[data-reset]");
+  if (!action) return;
+  resetDialog.close();
+  if (action.dataset.reset === "discard") reset();
+});
 document.querySelector("#copy-json").addEventListener("click", () => {
   void copy(jsonEl.textContent, "JSON copied to the clipboard.");
 });
