@@ -2,12 +2,13 @@ const API = "https://discord.com/api/v10";
 const USER_AGENT = "DiscordBot (https://mangowm.github.io, 1.0)";
 
 export async function call(env, path, init = {}) {
+  const multipart = init.body instanceof FormData;
   const response = await fetch(`${API}${path}`, {
     ...init,
     headers: {
       authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
       "user-agent": USER_AGENT,
-      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...(init.body && !multipart ? { "content-type": "application/json" } : {}),
       ...init.headers,
     },
   });
@@ -28,6 +29,17 @@ export function post(env, channelId, body) {
     method: "POST",
     body: JSON.stringify(body),
   });
+}
+
+export function postFiles(env, channelId, body, files) {
+  const form = new FormData();
+  form.set("payload_json", JSON.stringify(body));
+
+  files.forEach((file, index) => {
+    form.set(`files[${index}]`, new Blob([file.data], { type: file.type }), file.filename);
+  });
+
+  return call(env, `/channels/${channelId}/messages`, { method: "POST", body: form });
 }
 
 export function edit(env, channelId, messageId, body) {
