@@ -11,6 +11,7 @@ const publicKeyHex = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64u
 const SECRET = "gateway-secret";
 const GUILD = "999999999999999999";
 const CHANNEL = "123456789012345678";
+const MESSAGE = "555555555555555555";
 const USER = "424242424242424242";
 const ROLE = "111111111111111111";
 const OTHER = "222222222222222222";
@@ -46,6 +47,14 @@ function interaction(payload) {
 function panel(body, secret = SECRET) {
   return new Request("https://worker.test/roles/panel", {
     method: "POST",
+    headers: { "content-type": "application/json", "x-gateway-secret": secret },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+function editPanel(body, secret = SECRET) {
+  return new Request("https://worker.test/roles/panel", {
+    method: "PATCH",
     headers: { "content-type": "application/json", "x-gateway-secret": secret },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
@@ -131,7 +140,10 @@ function stubPanelApi(overrides = {}) {
       return jsonResponse(overrides.roles ?? guildRoles());
     }
     if (url.endsWith(`/channels/${CHANNEL}/messages`)) {
-      return jsonResponse(overrides.message ?? { id: "555555555555555555" });
+      return jsonResponse(overrides.message ?? { id: MESSAGE });
+    }
+    if (url.endsWith(`/channels/${CHANNEL}/messages/${MESSAGE}`)) {
+      return jsonResponse(overrides.message ?? { id: MESSAGE });
     }
     return new Response("not found", { status: 404 });
   });
@@ -479,6 +491,159 @@ describe("role panel endpoint", () => {
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: "invalid json" });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("role panel edit endpoint", () => {
+  it("rejects a request without the gateway secret", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      editPanel({ channelId: CHANNEL, messageId: MESSAGE, embeds: EMBEDS, roles: [ROLE] }, "wrong"),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(401);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("edits a panel and returns its location", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      editPanel({
+        channelId: CHANNEL,
+        messageId: MESSAGE,
+        embeds: [{ title: "Pick a role" }],
+        roles: [ROLE, OTHER],
+        mode: "add",
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      channelId: CHANNEL,
+      messageId: MESSAGE,
+      url: `https://discord.com/channels/${GUILD}/${CHANNEL}/${MESSAGE}`,
+      roles: [ROLE, OTHER],
+      mode: "add",
+      layout: "buttons",
+    });
+
+    const patch = calls.find((call) =>
+      call.url.endsWith(`/channels/${CHANNEL}/messages/${MESSAGE}`),
+    );
+    expect(patch).toBeTruthy();
+    expect(patch.init.method).toBe("PATCH");
+    expect(JSON.parse(patch.init.body)).toEqual({
+      embeds: [{ title: "Pick a role" }],
+      components: [
+        {
+          type: 1,
+          components: [
+            { type: 2, style: 3, label: "Red", custom_id: `rr:a:${ROLE}` },
+            { type: 2, style: 3, label: "Blue", custom_id: `rr:a:${OTHER}` },
+          ],
+        },
+      ],
+      allowed_mentions: { parse: [] },
+    });
+  });
+
+  it("rebuilds select components when the layout changes", async () => {
+    const calls = stubPanelApi();
+    await handle(
+      editPanel({
+        channelId: CHANNEL,
+        messageId: MESSAGE,
+        embeds: EMBEDS,
+        roles: [ROLE, OTHER],
+        layout: "select",
+        placeholder: "Pick one",
+      }),
+      env,
+      deps,
+    );
+
+    const patch = calls.find((call) =>
+      call.url.endsWith(`/channels/${CHANNEL}/messages/${MESSAGE}`),
+    );
+    expect(JSON.parse(patch.init.body).components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 3,
+            custom_id: "rr:t",
+            placeholder: "Pick one",
+            min_values: 1,
+            max_values: 1,
+            options: [
+              { label: "Red", value: ROLE },
+              { label: "Blue", value: OTHER },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("rejects a missing or invalid message id", async () => {
+    const calls = stubPanelApi();
+
+    for (const messageId of [undefined, "nope"]) {
+      const response = await handle(
+        editPanel({ channelId: CHANNEL, messageId, embeds: EMBEDS, roles: [ROLE] }),
+        env,
+        deps,
+      );
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({ error: "invalid messageId" });
+    }
+
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects messageId when creating a panel", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, messageId: MESSAGE, embeds: EMBEDS, roles: [ROLE] }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "unsupported fields: messageId",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reports a Discord failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubDiscord((url) => {
+      if (url.endsWith(`/channels/${CHANNEL}`)) {
+        return jsonResponse({ id: CHANNEL, guild_id: GUILD });
+      }
+      if (url.endsWith(`/guilds/${GUILD}/roles`)) return jsonResponse(guildRoles());
+      return new Response("nope", { status: 403 });
+    });
+
+    const response = await handle(
+      editPanel({
+        channelId: CHANNEL,
+        messageId: MESSAGE,
+        embeds: EMBEDS,
+        roles: [ROLE],
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({ error: "could not edit the panel" });
   });
 });
 

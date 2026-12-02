@@ -29,3 +29,10 @@ export function post(env, channelId, body) {
     body: JSON.stringify(body),
   });
 }
+
+export function edit(env, channelId, messageId, body) {
+  return call(env, `/channels/${channelId}/messages/${messageId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}

@@ -65,14 +65,28 @@ export function selectRow({
   ];
 }
 
-export async function postPanel(env, { channelId, embeds, components }) {
+export function postPanel(env, { channelId, embeds, components }) {
+  return savePanel(env, { channelId, embeds, components });
+}
+
+export function editPanel(env, { channelId, messageId, embeds, components }) {
+  return savePanel(env, { channelId, messageId, embeds, components });
+}
+
+async function savePanel(env, { channelId, messageId, embeds, components }) {
   const built = buildEmbeds(embeds);
   if (built.error) return { error: built.error, status: 400 };
 
+  const editing = typeof messageId === "string";
+  const failure = editing ? "could not edit the panel" : "could not post the panel";
+  const path = editing
+    ? `/channels/${channelId}/messages/${messageId}`
+    : `/channels/${channelId}/messages`;
+
   let response;
   try {
-    response = await call(env, `/channels/${channelId}/messages`, {
-      method: "POST",
+    response = await call(env, path, {
+      method: editing ? "PATCH" : "POST",
       body: JSON.stringify({
         embeds: built.embeds,
         components,
@@ -80,25 +94,25 @@ export async function postPanel(env, { channelId, embeds, components }) {
       }),
     });
   } catch (error) {
-    console.error("panel post failed", error);
+    console.error("panel save failed", error);
     return { error: "discord unavailable", status: 502 };
   }
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    console.error("panel post failed", response.status, detail);
-    return { error: "could not post the panel", status: 502 };
+    console.error("panel save failed", response.status, detail);
+    return { error: failure, status: 502 };
   }
 
   let message;
   try {
     message = await response.json();
   } catch (error) {
-    console.error("panel post returned invalid json", error);
-    return { error: "could not post the panel", status: 502 };
+    console.error("panel save returned invalid json", error);
+    return { error: failure, status: 502 };
   }
 
-  if (typeof message?.id !== "string") return { error: "could not post the panel", status: 502 };
+  if (typeof message?.id !== "string") return { error: failure, status: 502 };
   return { message };
 }
 

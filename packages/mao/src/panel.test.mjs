@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   buttonRows,
+  editPanel,
   handlePanelComponent,
   panelId,
   parsePanelId,
@@ -9,6 +10,7 @@ import {
 } from "./panel.js";
 
 const CHANNEL = "123456789012345678";
+const MESSAGE = "987654321098765432";
 const env = { DISCORD_BOT_TOKEN: "bot-token" };
 const EMBEDS = [{ title: "Roles", description: "Choose your roles." }];
 
@@ -185,6 +187,53 @@ describe("postPanel", () => {
       error: "could not post the panel",
       status: 502,
     });
+  });
+});
+
+describe("editPanel", () => {
+  it("patches validated embeds and components", async () => {
+    const calls = stubFetch(() => jsonResponse({ id: MESSAGE }));
+    const components = buttonRows([{ label: "Red", customId: "rr:t:123" }]);
+
+    const result = await editPanel(env, {
+      channelId: CHANNEL,
+      messageId: MESSAGE,
+      embeds: EMBEDS,
+      components,
+    });
+
+    expect(result.message).toEqual({ id: MESSAGE });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(
+      `https://discord.com/api/v10/channels/${CHANNEL}/messages/${MESSAGE}`,
+    );
+    expect(calls[0].init.method).toBe("PATCH");
+    expect(JSON.parse(calls[0].init.body)).toEqual({
+      embeds: EMBEDS,
+      components,
+      allowed_mentions: { parse: [] },
+    });
+  });
+
+  it("rejects invalid embeds before calling Discord", async () => {
+    const calls = stubFetch(() => jsonResponse({ id: MESSAGE }));
+    const result = await editPanel(env, {
+      channelId: CHANNEL,
+      messageId: MESSAGE,
+      embeds: [],
+    });
+
+    expect(result).toEqual({ error: "embeds must be a non-empty array", status: 400 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reports a Discord failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubFetch(() => new Response("nope", { status: 404 }));
+
+    await expect(
+      editPanel(env, { channelId: CHANNEL, messageId: MESSAGE, embeds: EMBEDS }),
+    ).resolves.toEqual({ error: "could not edit the panel", status: 502 });
   });
 });
 

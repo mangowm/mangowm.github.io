@@ -1,7 +1,8 @@
 import { handleGithub } from "./github.js";
+import { editMessage } from "./edit.js";
 import { handlePanelComponent } from "./panel.js";
 import { docsUrl, embed, sectionFor } from "./preview.js";
-import { ROLE_NAMESPACE, createRolePanel, handleRoleComponent } from "./roles.js";
+import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.js";
 import { sendMessage } from "./send.js";
 import { ephemeral, json } from "./responses.js";
 
@@ -39,12 +40,28 @@ export async function handle(request, env, deps) {
     return sendMessage(request, env);
   }
 
+  if (request.method === "PATCH" && url.pathname === "/messages") {
+    if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
+      return new Response("unauthorized", { status: 401 });
+    }
+
+    return editMessage(request, env);
+  }
+
   if (request.method === "POST" && url.pathname === "/roles/panel") {
     if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
       return new Response("unauthorized", { status: 401 });
     }
 
     return createRolePanel(request, env);
+  }
+
+  if (request.method === "PATCH" && url.pathname === "/roles/panel") {
+    if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
+      return new Response("unauthorized", { status: 401 });
+    }
+
+    return editRolePanel(request, env);
   }
 
   if (url.pathname === "/github") return handleGithub(request, env);

@@ -1,5 +1,5 @@
 import { call } from "./discord.js";
-import { buttonRows, panelId, postPanel, selectRow } from "./panel.js";
+import { buttonRows, editPanel, panelId, postPanel, selectRow } from "./panel.js";
 import { ephemeral, json } from "./responses.js";
 
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -50,7 +50,15 @@ export function buildRoleComponents(
   );
 }
 
-export async function createRolePanel(request, env) {
+export function createRolePanel(request, env) {
+  return saveRolePanel(request, env, false);
+}
+
+export function editRolePanel(request, env) {
+  return saveRolePanel(request, env, true);
+}
+
+async function saveRolePanel(request, env, editing) {
   let body;
   try {
     body = await request.json();
@@ -58,10 +66,10 @@ export async function createRolePanel(request, env) {
     return bad("invalid json");
   }
 
-  const checked = validateRolePanel(body);
+  const checked = validateRolePanel(body, editing);
   if (checked.error) return bad(checked.error);
 
-  const { channelId, embeds, roles, mode, layout, placeholder } = checked.value;
+  const { channelId, messageId, embeds, roles, mode, layout, placeholder } = checked.value;
 
   let channel;
   try {
@@ -90,11 +98,10 @@ export async function createRolePanel(request, env) {
   const valid = validateGuildRoles(roles, channel.guild_id, guildRoles);
   if (valid.error) return bad(valid.error);
 
-  const result = await postPanel(env, {
-    channelId,
-    embeds,
-    components: buildRoleComponents(valid.roles, { mode, layout, placeholder }),
-  });
+  const components = buildRoleComponents(valid.roles, { mode, layout, placeholder });
+  const result = editing
+    ? await editPanel(env, { channelId, messageId, embeds, components })
+    : await postPanel(env, { channelId, embeds, components });
 
   if (result.error) return json({ error: result.error }, result.status ?? 502);
 
@@ -192,17 +199,19 @@ export async function applyRole(env, { guildId, userId, roleId, action }) {
   return { error: "Discord rejected the role change. Try again." };
 }
 
-function validateRolePanel(body) {
+function validateRolePanel(body, editing = false) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { error: "expected an object" };
   }
 
   const allowed = ["channelId", "embeds", "roles", "mode", "layout", "placeholder"];
+  if (editing) allowed.push("messageId");
   const unknown = Object.keys(body).filter((key) => !allowed.includes(key));
   if (unknown.length > 0) return { error: `unsupported fields: ${unknown.join(", ")}` };
 
   const {
     channelId,
+    messageId,
     embeds = DEFAULT_EMBEDS,
     roles,
     mode = "toggle",
@@ -212,6 +221,9 @@ function validateRolePanel(body) {
 
   if (typeof channelId !== "string" || !SNOWFLAKE.test(channelId)) {
     return { error: "invalid channelId" };
+  }
+  if (editing && (typeof messageId !== "string" || !SNOWFLAKE.test(messageId))) {
+    return { error: "invalid messageId" };
   }
   if (!Array.isArray(embeds)) return { error: "embeds must be an array" };
   if (!Array.isArray(roles) || roles.length === 0) {
@@ -229,7 +241,17 @@ function validateRolePanel(body) {
   if (typeof placeholder !== "string") return { error: "placeholder must be a string" };
   if (placeholder.length > 150) return { error: "placeholder must be at most 150 characters" };
 
-  return { value: { channelId, embeds, roles, mode, layout, placeholder } };
+  return {
+    value: {
+      channelId,
+      ...(editing ? { messageId } : {}),
+      embeds,
+      roles,
+      mode,
+      layout,
+      placeholder,
+    },
+  };
 }
 
 function validateGuildRoles(requested, guildId, guildRoles) {
