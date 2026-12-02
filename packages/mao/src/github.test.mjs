@@ -124,16 +124,23 @@ describe("github webhook", () => {
     const payload = {
       ...base(),
       repository: { ...repo, owner: { login: "someone" } },
+      action: "published",
+      release: { tag_name: "0.18.6" },
     };
 
-    const response = await handle(webhook("push", payload), env, deps);
+    const response = await handle(webhook("release", payload), env, deps);
     expect(response.status).toBe(204);
     expect(calls).toHaveLength(0);
   });
 
   it("ignores private repositories by default", async () => {
     const calls = stubDiscord();
-    const payload = { ...base(), repository: { ...repo, private: true } };
+    const payload = {
+      ...base(),
+      repository: { ...repo, private: true },
+      action: "published",
+      release: { tag_name: "0.18.6" },
+    };
 
     const response = await handle(webhook("release", payload), env, deps);
     expect(response.status).toBe(204);
@@ -160,8 +167,14 @@ describe("github webhook", () => {
 
   it("honours the repository allowlist", async () => {
     const calls = stubDiscord();
+    const payload = {
+      ...base(),
+      action: "published",
+      release: { tag_name: "0.18.6" },
+    };
+
     const response = await handle(
-      webhook("watch", base()),
+      webhook("release", payload),
       { ...env, GITHUB_REPOS: "mangowm/mangobar" },
       deps,
     );
