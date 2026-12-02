@@ -597,6 +597,10 @@
     background: #248046;
   }
 
+  .panel-button.unique {
+    background: #5865f2;
+  }
+
   .panel-select {
     display: flex;
     align-items: center;

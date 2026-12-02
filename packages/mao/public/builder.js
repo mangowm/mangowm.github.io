@@ -356,9 +356,10 @@ const panelComponentsPreview = () => {
   }
 
   const grid = node("div", "panel-buttons");
-  const add = field("mode").value === "add";
+  const mode = field("mode").value;
+  const variant = mode === "add" ? " add" : mode === "unique" ? " unique" : "";
   roles.forEach((roleId, index) => {
-    const button = node("div", add ? "panel-button add" : "panel-button");
+    const button = node("div", `panel-button${variant}`);
     button.textContent = `Role ${index + 1}`;
     button.title = roleId;
     grid.append(button);
@@ -455,7 +456,9 @@ const restore = () => {
       field("timestamp").checked = Boolean(data.timestamp);
       if (data.type === "embed" || data.type === "panel") field("type").value = data.type;
       if (data.action === "send" || data.action === "edit") field("action").value = data.action;
-      if (data.mode === "toggle" || data.mode === "add") field("mode").value = data.mode;
+      if (data.mode === "toggle" || data.mode === "unique" || data.mode === "add") {
+        field("mode").value = data.mode;
+      }
       if (data.layout === "buttons" || data.layout === "select") {
         field("layout").value = data.layout;
       }

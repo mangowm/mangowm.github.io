@@ -15,6 +15,7 @@ const MESSAGE = "555555555555555555";
 const USER = "424242424242424242";
 const ROLE = "111111111111111111";
 const OTHER = "222222222222222222";
+const EXTRA = "333333333333333333";
 const MANAGE_ROLES = "268435456";
 const EMBEDS = [{ title: "Roles" }];
 
@@ -70,6 +71,7 @@ function component(customId, options = {}) {
     userId = USER,
     bot = false,
     member = true,
+    message,
   } = options;
 
   const payload = {
@@ -86,8 +88,37 @@ function component(customId, options = {}) {
   if (member) payload.member = { user: { id: userId, bot }, roles };
   else payload.user = { id: userId, bot };
   if (permissions !== undefined) payload.app_permissions = permissions;
+  if (message !== undefined) payload.message = message;
 
   return payload;
+}
+
+function panelMessage(roles, mode = "u", layout = "buttons") {
+  if (layout === "select") {
+    return {
+      components: [
+        {
+          type: 1,
+          components: [
+            {
+              type: 3,
+              custom_id: `rr:${mode}`,
+              options: roles.map((id) => ({ label: id, value: id })),
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  return {
+    components: [
+      {
+        type: 1,
+        components: roles.map((id) => ({ type: 2, custom_id: `rr:${mode}:${id}` })),
+      },
+    ],
+  };
 }
 
 function jsonResponse(data, status = 200) {
@@ -155,14 +186,16 @@ afterEach(() => {
 });
 
 describe("parseRoleId", () => {
-  it("parses toggle and add buttons", () => {
+  it("parses toggle, add and unique buttons", () => {
     expect(parseRoleId(["t", ROLE])).toEqual({ mode: "toggle", roleId: ROLE });
     expect(parseRoleId(["a", ROLE])).toEqual({ mode: "add", roleId: ROLE });
+    expect(parseRoleId(["u", ROLE])).toEqual({ mode: "unique", roleId: ROLE });
   });
 
   it("parses selects without a role id", () => {
     expect(parseRoleId(["t"])).toEqual({ mode: "toggle", roleId: undefined });
     expect(parseRoleId(["a"])).toEqual({ mode: "add", roleId: undefined });
+    expect(parseRoleId(["u"])).toEqual({ mode: "unique", roleId: undefined });
   });
 
   it("rejects malformed ids", () => {
@@ -198,6 +231,19 @@ describe("buildRoleComponents", () => {
 
     expect(rows[0].components[0].style).toBe(3);
     expect(rows[0].components[0].custom_id).toBe(`rr:a:${roles[0].id}`);
+  });
+
+  it("uses primary buttons and unique ids for pick-one panels", () => {
+    const rows = buildRoleComponents([roles[0]], { mode: "unique" });
+
+    expect(rows[0].components[0].style).toBe(1);
+    expect(rows[0].components[0].custom_id).toBe(`rr:u:${roles[0].id}`);
+  });
+
+  it("uses a unique select id for pick-one selects", () => {
+    const rows = buildRoleComponents([roles[0]], { mode: "unique", layout: "select" });
+
+    expect(rows[0].components[0].custom_id).toBe("rr:u");
   });
 
   it("builds one select with the requested options", () => {
@@ -327,6 +373,21 @@ describe("role panel endpoint", () => {
     });
   });
 
+  it("creates a unique panel", async () => {
+    const calls = stubPanelApi();
+    await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE], mode: "unique" }),
+      env,
+      deps,
+    );
+
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    expect(JSON.parse(post.init.body).components[0].components[0]).toMatchObject({
+      style: 1,
+      custom_id: `rr:u:${ROLE}`,
+    });
+  });
+
   it("rejects unsupported fields", async () => {
     const calls = stubPanelApi();
     const response = await handle(
@@ -373,7 +434,9 @@ describe("role panel endpoint", () => {
     );
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({ error: "mode must be toggle or add" });
+    await expect(response.json()).resolves.toEqual({
+      error: "mode must be toggle, add or unique",
+    });
     expect(calls).toHaveLength(0);
   });
 
@@ -717,6 +780,113 @@ describe("role panel interactions", () => {
     await handle(interaction(component(`rr:a:${ROLE}`)), env, deps);
 
     expect(calls[0].init.method).toBe("PUT");
+  });
+
+  it("swaps to one role in a unique panel with a single request", async () => {
+    const calls = stubDiscord(() => jsonResponse({ roles: [ROLE, EXTRA] }));
+    const response = await handle(
+      interaction(
+        component(`rr:u:${ROLE}`, {
+          roles: [OTHER, EXTRA],
+          message: panelMessage([ROLE, OTHER]),
+        }),
+      ),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe(`Added <@&${ROLE}>.`);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`https://discord.com/api/v10/guilds/${GUILD}/members/${USER}`);
+    expect(calls[0].init.method).toBe("PATCH");
+    expect(JSON.parse(calls[0].init.body)).toEqual({ roles: [EXTRA, ROLE] });
+    expect(calls[0].init.headers["x-audit-log-reason"]).toBe(
+      encodeURIComponent("Self-assigned via role panel"),
+    );
+  });
+
+  it("deselects the current role in a unique panel", async () => {
+    const calls = stubDiscord(() => jsonResponse({ roles: [EXTRA] }));
+    const response = await handle(
+      interaction(
+        component(`rr:u:${ROLE}`, {
+          roles: [ROLE, EXTRA],
+          message: panelMessage([ROLE, OTHER]),
+        }),
+      ),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe(`Removed <@&${ROLE}>.`);
+    expect(JSON.parse(calls[0].init.body)).toEqual({ roles: [EXTRA] });
+  });
+
+  it("reads unique select options from the panel message", async () => {
+    const calls = stubDiscord(() => jsonResponse({ roles: [ROLE] }));
+    await handle(
+      interaction(
+        component("rr:u", {
+          componentType: 3,
+          values: [ROLE],
+          roles: [OTHER, EXTRA],
+          message: panelMessage([ROLE, OTHER], "u", "select"),
+        }),
+      ),
+      env,
+      deps,
+    );
+
+    expect(calls[0].init.method).toBe("PATCH");
+    expect(JSON.parse(calls[0].init.body)).toEqual({ roles: [EXTRA, ROLE] });
+  });
+
+  it("rejects a unique click for a role that is not on the panel", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(
+      interaction(
+        component(`rr:u:${ROLE}`, {
+          message: panelMessage([OTHER]),
+        }),
+      ),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("This panel is out of date. Ask an admin to repost it.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("falls back to a single role update when the panel message is unavailable", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const response = await handle(interaction(component(`rr:u:${ROLE}`)), env, deps);
+
+    const body = await response.json();
+    expect(body.data.content).toBe(`Added <@&${ROLE}>.`);
+    expect(calls[0].init.method).toBe("PUT");
+  });
+
+  it("explains a hierarchy failure for a unique panel", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubDiscord(() => jsonResponse({ code: 50013 }, 403));
+
+    const response = await handle(
+      interaction(
+        component(`rr:u:${ROLE}`, {
+          message: panelMessage([ROLE, OTHER]),
+        }),
+      ),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe(
+      "I can't manage that role. My role must be above it, and I need Manage Roles.",
+    );
   });
 
   it("uses the select value as the role", async () => {

@@ -133,6 +133,7 @@
               <span>Mode</span>
               <select id="mode" name="mode">
                 <option value="toggle">Toggle</option>
+                <option value="unique">Unique (pick one)</option>
                 <option value="add">Add only</option>
               </select>
             </label>
@@ -155,7 +156,8 @@
             </label>
           </div>
           <p class="hint">
-            One role ID per line. Discord shows the real role names. The bot needs
+            One role ID per line. Discord shows the real role names. Toggle lets members pick any
+            number, Unique keeps only one of these roles, and Add only never removes. The bot needs
             <strong>Manage Roles</strong>
             and its highest role must be above every listed role. Leave the embed empty to use the
             default “Roles” embed.

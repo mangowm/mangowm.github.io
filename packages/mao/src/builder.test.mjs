@@ -25,6 +25,7 @@ describe("embed builder", () => {
     expect(html).toContain('id="panel-section"');
     expect(html).toContain('id="roles"');
     expect(html).toContain('id="mode"');
+    expect(html).toContain('value="unique"');
     expect(html).toContain('id="layout"');
     expect(html).toContain('id="placeholder"');
     expect(html).not.toContain("<style");

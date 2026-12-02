@@ -1,14 +1,16 @@
 import { call } from "./discord.js";
-import { buttonRows, editPanel, panelId, postPanel, selectRow } from "./panel.js";
+import { buttonRows, editPanel, panelId, parsePanelId, postPanel, selectRow } from "./panel.js";
 import { ephemeral, json } from "./responses.js";
 
 const SNOWFLAKE = /^\d{17,20}$/;
 const MANAGE_ROLES = 1n << 28n;
 const MAX_ROLES = 25;
 const DEFAULT_PLACEHOLDER = "Choose a role";
+const PRIMARY = 1;
 const SECONDARY = 2;
 const SUCCESS = 3;
-const MODES = new Set(["toggle", "add"]);
+const MODES = new Set(["toggle", "add", "unique"]);
+const MODE_KEYS = { t: "toggle", a: "add", u: "unique" };
 const LAYOUTS = new Set(["buttons", "select"]);
 const DEFAULT_EMBEDS = [{ title: "Roles", description: "Choose your roles." }];
 
@@ -17,18 +19,19 @@ export const ROLE_NAMESPACE = "rr";
 export function parseRoleId(parts) {
   if (!Array.isArray(parts) || parts.length < 1 || parts.length > 2) return null;
 
-  const [mode, roleId] = parts;
-  if (mode !== "t" && mode !== "a") return null;
+  const [key, roleId] = parts;
+  const mode = MODE_KEYS[key];
+  if (!mode) return null;
   if (roleId !== undefined && !SNOWFLAKE.test(roleId)) return null;
 
-  return { mode: mode === "a" ? "add" : "toggle", roleId };
+  return { mode, roleId };
 }
 
 export function buildRoleComponents(
   roles,
   { mode = "toggle", layout = "buttons", placeholder } = {},
 ) {
-  const key = mode === "add" ? "a" : "t";
+  const key = mode === "add" ? "a" : mode === "unique" ? "u" : "t";
 
   if (layout === "select") {
     return selectRow({
@@ -45,7 +48,7 @@ export function buildRoleComponents(
     roles.map((role) => ({
       label: truncate(role.name || role.id, 80),
       customId: panelId(ROLE_NAMESPACE, key, role.id),
-      style: mode === "add" ? SUCCESS : SECONDARY,
+      style: mode === "add" ? SUCCESS : mode === "unique" ? PRIMARY : SECONDARY,
     })),
   );
 }
@@ -147,6 +150,20 @@ export async function handleRoleComponent(interaction, env, parts) {
 
   const has = Array.isArray(member.roles) && member.roles.includes(roleId);
 
+  if (parsed.mode === "unique") {
+    const result = await applyUniqueRole(env, {
+      guildId: interaction.guild_id,
+      userId: member.user.id,
+      roleId,
+      has,
+      memberRoles: member.roles,
+      panelRoles: roleIdsFromMessage(interaction.message),
+    });
+
+    if (result.error) return ephemeral(result.error);
+    return ephemeral(actionReply(roleId, has));
+  }
+
   let action;
   if (parsed.mode === "add") {
     if (has) return ephemeral(`You already have <@&${roleId}>.`);
@@ -163,7 +180,11 @@ export async function handleRoleComponent(interaction, env, parts) {
   });
 
   if (result.error) return ephemeral(result.error);
-  return ephemeral(action === "add" ? `Added <@&${roleId}>.` : `Removed <@&${roleId}>.`);
+  return ephemeral(actionReply(roleId, has));
+}
+
+function actionReply(roleId, has) {
+  return has ? `Removed <@&${roleId}>.` : `Added <@&${roleId}>.`;
 }
 
 export async function applyRole(env, { guildId, userId, roleId, action }) {
@@ -187,16 +208,88 @@ export async function applyRole(env, { guildId, userId, roleId, action }) {
   const detail = await response.json().catch(() => ({}));
   console.error("role update rejected", method, path, response.status, detail);
 
-  if (response.status === 403) {
+  return roleFailure(response.status);
+}
+
+export async function applyUniqueRole(
+  env,
+  { guildId, userId, roleId, has, memberRoles, panelRoles },
+) {
+  const panel = Array.isArray(panelRoles) ? panelRoles : [];
+
+  // Without the panel's components we cannot know the other roles, so fall back to a
+  // plain toggle rather than guessing.
+  if (!Array.isArray(memberRoles) || panel.length === 0) {
+    return applyRole(env, { guildId, userId, roleId, action: has ? "remove" : "add" });
+  }
+
+  if (!panel.includes(roleId)) {
+    return { error: "This panel is out of date. Ask an admin to repost it." };
+  }
+
+  const exposed = new Set(panel);
+  const next = memberRoles.filter((id) => !exposed.has(id));
+  if (!has) next.push(roleId);
+
+  const path = `/guilds/${guildId}/members/${userId}`;
+
+  let response;
+  try {
+    response = await call(env, path, {
+      method: "PATCH",
+      body: JSON.stringify({ roles: next }),
+      headers: { "x-audit-log-reason": encodeURIComponent("Self-assigned via role panel") },
+    });
+  } catch (error) {
+    console.error("role update failed", error);
+    return { error: "Discord is unavailable. Try again." };
+  }
+
+  if (response.ok) return { ok: true };
+
+  const detail = await response.json().catch(() => ({}));
+  console.error("role update rejected", "PATCH", path, response.status, detail);
+
+  return roleFailure(response.status);
+}
+
+function roleFailure(status) {
+  if (status === 403) {
     return {
       error: "I can't manage that role. My role must be above it, and I need Manage Roles.",
     };
   }
-  if (response.status === 404) return { error: "That role or member no longer exists." };
-  if (response.status === 429) {
+  if (status === 404) return { error: "That role or member no longer exists." };
+  if (status === 429) {
     return { error: "Discord is rate limiting me. Try again in a moment." };
   }
   return { error: "Discord rejected the role change. Try again." };
+}
+
+function roleIdsFromMessage(message) {
+  const ids = new Set();
+  const rows = Array.isArray(message?.components) ? message.components : [];
+
+  for (const row of rows) {
+    const components = Array.isArray(row?.components) ? row.components : [];
+    for (const component of components) {
+      const parsed = parsePanelId(component?.custom_id);
+      if (parsed?.namespace !== ROLE_NAMESPACE) continue;
+
+      if (component.type === 2) {
+        const role = parseRoleId(parsed.parts);
+        if (role?.roleId) ids.add(role.roleId);
+      } else if (component.type === 3 && Array.isArray(component.options)) {
+        for (const option of component.options) {
+          if (typeof option?.value === "string" && SNOWFLAKE.test(option.value)) {
+            ids.add(option.value);
+          }
+        }
+      }
+    }
+  }
+
+  return [...ids];
 }
 
 function validateRolePanel(body, editing = false) {
@@ -236,7 +329,7 @@ function validateRolePanel(body, editing = false) {
   for (const roleId of roles) {
     if (typeof roleId !== "string" || !SNOWFLAKE.test(roleId)) return { error: "invalid role id" };
   }
-  if (!MODES.has(mode)) return { error: "mode must be toggle or add" };
+  if (!MODES.has(mode)) return { error: "mode must be toggle, add or unique" };
   if (!LAYOUTS.has(layout)) return { error: "layout must be buttons or select" };
   if (typeof placeholder !== "string") return { error: "placeholder must be a string" };
   if (placeholder.length > 150) return { error: "placeholder must be at most 150 characters" };
