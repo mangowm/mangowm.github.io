@@ -17,10 +17,17 @@ describe("embed builder", () => {
     expect(html).toContain('src="/builder.js"');
     expect(html).toContain('id="json-dialog"');
     expect(html).toContain('<template id="field-template">');
+    expect(html).toContain('id="type"');
+    expect(html).toContain('id="panel-section"');
+    expect(html).toContain('id="roles"');
+    expect(html).toContain('id="mode"');
+    expect(html).toContain('id="layout"');
+    expect(html).toContain('id="placeholder"');
     expect(html).not.toContain("<style");
     expect(html).not.toContain(SECRET);
 
     expect(asset("builder.css")).toContain(".embed .bar");
+    expect(asset("builder.css")).toContain(".panel-button");
     expect(asset("builder.js")).toContain("dialog.showModal()");
   });
 
@@ -44,7 +51,10 @@ describe("embed builder", () => {
 
     expect(script).toContain("AbortSignal.timeout(15000)");
     expect(script).toContain("URL.canParse");
-    expect(script).toContain('fetch("/send"');
+    expect(script).toContain('"/send"');
+    expect(script).toContain('"/roles/panel"');
+    expect(script).toContain("panelPayload");
+    expect(script).toContain("readRoles");
     expect(script).not.toContain(SECRET);
   });
 

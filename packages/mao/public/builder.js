@@ -8,10 +8,19 @@ const resetDialog = document.querySelector("#reset-dialog");
 const jsonEl = document.querySelector("#json-output");
 const sendButton = document.querySelector("#send");
 const fieldTemplate = document.querySelector("#field-template");
+const editorTitle = document.querySelector("#editor-title");
+const editorDesc = document.querySelector("#editor-desc");
+const endpointEl = document.querySelector("#endpoint");
+const jsonEndpointEl = document.querySelector("#json-endpoint");
+const panelSection = document.querySelector("#panel-section");
+const placeholderField = document.querySelector("#placeholder-field");
 
 const DRAFT_KEY = "mao.embed.draft";
 const SECRET_KEY = "mao.embed.secret";
 const DEFAULT_COLOR = "#d97706";
+const DEFAULT_PANEL_EMBED = { title: "Roles", description: "Choose your roles." };
+const MAX_ROLES = 25;
+const ROLE_ID = /^\d{17,20}$/;
 const TEXT_KEYS = [
   "channel",
   "title",
@@ -24,6 +33,8 @@ const TEXT_KEYS = [
   "footerIcon",
   "image",
   "thumbnail",
+  "roles",
+  "placeholder",
 ];
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -122,7 +133,40 @@ const hasContent = (embed) =>
     embed.fields?.length,
   );
 
-const payload = () => ({ channelId: field("channel").value.trim(), embeds: [buildEmbed()] });
+const readRoles = () =>
+  field("roles")
+    .value.split(/[\s,]+/)
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+const isPanel = () => field("type").value === "panel";
+
+const panelPayload = () => {
+  const data = {
+    channelId: field("channel").value.trim(),
+    roles: readRoles(),
+    mode: field("mode").value,
+    layout: field("layout").value,
+  };
+
+  const embed = buildEmbed();
+  if (hasContent(embed)) {
+    data.embeds = [embed];
+  } else {
+    const color = colorNumber(field("colorHex").value);
+    data.embeds = [color === null ? DEFAULT_PANEL_EMBED : { ...DEFAULT_PANEL_EMBED, color }];
+  }
+
+  if (data.layout === "select") {
+    const placeholder = field("placeholder").value.trim();
+    if (placeholder) data.placeholder = placeholder;
+  }
+
+  return data;
+};
+
+const payload = () =>
+  isPanel() ? panelPayload() : { channelId: field("channel").value.trim(), embeds: [buildEmbed()] };
 
 const embedLength = (embed) => {
   let total =
@@ -248,13 +292,66 @@ const embedNode = (embed, color) => {
   return card;
 };
 
+const syncMode = () => {
+  const panel = isPanel();
+  panelSection.hidden = !panel;
+  placeholderField.hidden = !panel || field("layout").value !== "select";
+  editorTitle.textContent = panel ? "Role panel builder" : "Embed builder";
+  editorDesc.textContent = panel
+    ? "Compose the panel embed, list the roles, then post it to a channel."
+    : "Compose a Discord embed, check the preview, then send it to a channel.";
+  endpointEl.textContent = panel ? "POST /roles/panel" : "POST /send";
+  jsonEndpointEl.textContent = panel ? "POST /roles/panel" : "POST /send";
+  sendButton.textContent = panel ? "Send role panel" : "Send embed";
+  sendButton.title = panel
+    ? "Send role panel (Ctrl or ⌘ + Enter)"
+    : "Send embed (Ctrl or ⌘ + Enter)";
+};
+
+const panelComponentsPreview = () => {
+  const roles = readRoles();
+  const wrap = node("div", "panel-components");
+
+  if (roles.length === 0) {
+    const empty = node("div", "panel-empty");
+    empty.textContent = "Add role IDs to preview the components.";
+    wrap.append(empty);
+    return wrap;
+  }
+
+  if (field("layout").value === "select") {
+    const select = node("div", "panel-select");
+    const label = node("span");
+    label.textContent = field("placeholder").value.trim() || "Choose a role";
+    const chevron = node("span", "panel-chevron");
+    chevron.textContent = "⌄";
+    select.append(label, chevron);
+    wrap.append(select);
+    return wrap;
+  }
+
+  const grid = node("div", "panel-buttons");
+  const add = field("mode").value === "add";
+  roles.forEach((roleId, index) => {
+    const button = node("div", add ? "panel-button add" : "panel-button");
+    button.textContent = `Role ${index + 1}`;
+    button.title = roleId;
+    grid.append(button);
+  });
+  wrap.append(grid);
+  return wrap;
+};
+
 const render = () => {
   const embed = buildEmbed();
   const color = normalizeHex(field("colorHex").value) || DEFAULT_COLOR;
+  const panel = isPanel();
+  const shown = panel && !hasContent(embed) ? DEFAULT_PANEL_EMBED : embed;
 
   previewEl.replaceChildren();
-  if (hasContent(embed)) {
-    previewEl.append(embedNode(embed, color));
+
+  if (hasContent(shown)) {
+    previewEl.append(embedNode(shown, color));
   } else {
     const placeholder = node("div", "placeholder");
     const title = node("strong");
@@ -265,15 +362,20 @@ const render = () => {
     previewEl.append(placeholder);
   }
 
-  const length = embedLength(embed);
+  if (panel) previewEl.append(panelComponentsPreview());
+
+  const length = embedLength(shown);
   charsEl.textContent = length.toLocaleString("en-US") + " / 6,000";
   charsEl.classList.toggle("over", length > 6000);
 };
 
 const draft = () => {
   const data = {
+    type: field("type").value,
     colorHex: field("colorHex").value,
     timestamp: field("timestamp").checked,
+    mode: field("mode").value,
+    layout: field("layout").value,
     fields: [],
   };
   for (const key of TEXT_KEYS) data[key] = field(key).value;
@@ -325,6 +427,11 @@ const restore = () => {
       field("color").value = color;
       field("colorHex").value = color;
       field("timestamp").checked = Boolean(data.timestamp);
+      if (data.type === "embed" || data.type === "panel") field("type").value = data.type;
+      if (data.mode === "toggle" || data.mode === "add") field("mode").value = data.mode;
+      if (data.layout === "buttons" || data.layout === "select") {
+        field("layout").value = data.layout;
+      }
       if (Array.isArray(data.fields)) data.fields.forEach((entry) => addField(entry));
     }
 
@@ -333,6 +440,7 @@ const restore = () => {
   } catch {}
 
   if (!fieldsEl.children.length) addField();
+  syncMode();
   render();
 };
 
@@ -349,6 +457,7 @@ const problem = (result, status) => {
 const send = async () => {
   if (sendButton.disabled) return;
 
+  const panel = isPanel();
   const data = payload();
   if (!/^\d{17,20}$/.test(data.channelId)) {
     invalidate("channel", true);
@@ -357,13 +466,39 @@ const send = async () => {
     return;
   }
   invalidate("channel", false);
-  if (!hasContent(data.embeds[0])) {
-    note("Add a title, description, or field first.", "bad");
-    return;
-  }
-  if (embedLength(data.embeds[0]) > 6000) {
-    note("The embed is over the 6,000 character limit.", "bad");
-    return;
+
+  if (panel) {
+    if (data.roles.length === 0) {
+      note("Add at least one role ID.", "bad");
+      field("roles").focus();
+      return;
+    }
+    if (data.roles.length > MAX_ROLES) {
+      note(`A panel can hold at most ${MAX_ROLES} roles.`, "bad");
+      return;
+    }
+    if (new Set(data.roles).size !== data.roles.length) {
+      note("Remove duplicate role IDs.", "bad");
+      return;
+    }
+    if (!data.roles.every((role) => ROLE_ID.test(role))) {
+      note("Role IDs must be 17–20 digits.", "bad");
+      field("roles").focus();
+      return;
+    }
+    if (data.embeds && embedLength(data.embeds[0]) > 6000) {
+      note("The embed is over the 6,000 character limit.", "bad");
+      return;
+    }
+  } else {
+    if (!hasContent(data.embeds[0])) {
+      note("Add a title, description, or field first.", "bad");
+      return;
+    }
+    if (embedLength(data.embeds[0]) > 6000) {
+      note("The embed is over the 6,000 character limit.", "bad");
+      return;
+    }
   }
 
   const secret = field("secret").value.trim();
@@ -375,22 +510,22 @@ const send = async () => {
   }
   invalidate("secret", false);
 
-  const label = sendButton.textContent;
   sendButton.disabled = true;
   sendButton.setAttribute("aria-busy", "true");
   sendButton.textContent = "Sending…";
   note("Sending…");
 
   try {
-    const response = await fetch("/send", {
+    const response = await fetch(panel ? "/roles/panel" : "/send", {
       method: "POST",
       headers: { "content-type": "application/json", "x-gateway-secret": secret },
       body: JSON.stringify(data),
       signal: AbortSignal.timeout(15000),
     });
     const result = await response.json().catch(() => null);
-    if (response.ok) note("Sent to " + data.channelId + ".", "ok");
-    else note(problem(result, response.status), "bad");
+    if (response.ok) {
+      note((panel ? "Posted role panel to " : "Sent to ") + data.channelId + ".", "ok");
+    } else note(problem(result, response.status), "bad");
   } catch (error) {
     note(
       error?.name === "TimeoutError"
@@ -401,7 +536,7 @@ const send = async () => {
   } finally {
     sendButton.disabled = false;
     sendButton.removeAttribute("aria-busy");
-    sendButton.textContent = label;
+    syncMode();
   }
 };
 
@@ -423,6 +558,7 @@ const copy = async (text, message) => {
 };
 
 const openJson = () => {
+  syncMode();
   jsonEl.textContent = JSON.stringify(payload(), null, 2);
   dialog.showModal();
 };
@@ -439,6 +575,7 @@ const reset = () => {
   invalidate("channel", false);
   invalidate("secret", false);
   note();
+  syncMode();
   schedule();
   field("channel").focus();
 };
@@ -446,6 +583,7 @@ const reset = () => {
 form.addEventListener("input", (event) => {
   const id = event.target.id;
   if (id === "channel" || id === "secret") invalidate(id, false);
+  if (id === "type" || id === "layout") syncMode();
   if (id === "color") field("colorHex").value = event.target.value;
   else if (id === "colorHex") {
     const color = normalizeHex(event.target.value);

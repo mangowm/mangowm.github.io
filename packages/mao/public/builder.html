@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="dark" />
     <meta
       name="description"
-      content="Compose and preview a Discord embed, then send it to a channel."
+      content="Compose and preview a Discord embed or role panel, then send it to a channel."
     />
     <title>mao embed builder</title>
     <link rel="stylesheet" href="/builder.css" />
@@ -44,10 +44,12 @@
       <form id="form" class="editor" autocomplete="off" novalidate>
         <header class="editor-head">
           <div class="editor-heading">
-            <h1>Embed builder</h1>
-            <code class="endpoint">POST /send</code>
+            <h1 id="editor-title">Embed builder</h1>
+            <code id="endpoint" class="endpoint">POST /send</code>
           </div>
-          <p>Compose a Discord embed, check the preview, then send it to a channel.</p>
+          <p id="editor-desc">
+            Compose a Discord embed, check the preview, then send it to a channel.
+          </p>
         </header>
 
         <fieldset class="section">
@@ -56,6 +58,13 @@
             <span class="section-title">Destination</span>
           </legend>
           <div class="row">
+            <label>
+              <span>Message type</span>
+              <select id="type" name="type">
+                <option value="embed">Embed</option>
+                <option value="panel">Role panel</option>
+              </select>
+            </label>
             <label>
               <span>Channel ID</span>
               <input
@@ -86,9 +95,58 @@
           </p>
         </fieldset>
 
-        <fieldset class="section">
+        <fieldset id="panel-section" class="section" hidden>
           <legend class="section-head">
             <span class="section-index">02</span>
+            <span class="section-title">Role panel</span>
+          </legend>
+          <label>
+            <span>Role IDs</span>
+            <textarea
+              id="roles"
+              name="roles"
+              rows="3"
+              spellcheck="false"
+              placeholder="111111111111111111&#10;222222222222222222"
+            ></textarea>
+          </label>
+          <div class="row three">
+            <label>
+              <span>Mode</span>
+              <select id="mode" name="mode">
+                <option value="toggle">Toggle</option>
+                <option value="add">Add only</option>
+              </select>
+            </label>
+            <label>
+              <span>Layout</span>
+              <select id="layout" name="layout">
+                <option value="buttons">Buttons</option>
+                <option value="select">Select menu</option>
+              </select>
+            </label>
+            <label id="placeholder-field" hidden>
+              <span>Select placeholder</span>
+              <input
+                id="placeholder"
+                name="placeholder"
+                type="text"
+                maxlength="150"
+                placeholder="Choose a role"
+              />
+            </label>
+          </div>
+          <p class="hint">
+            One role ID per line. Discord shows the real role names. The bot needs
+            <strong>Manage Roles</strong>
+            and its highest role must be above every listed role. Leave the embed empty to use the
+            default “Roles” embed.
+          </p>
+        </fieldset>
+
+        <fieldset class="section">
+          <legend class="section-head">
+            <span class="section-index">03</span>
             <span class="section-title">Content</span>
           </legend>
           <div class="row">
@@ -132,7 +190,7 @@
 
         <fieldset class="section">
           <legend class="section-head">
-            <span class="section-index">03</span>
+            <span class="section-index">04</span>
             <span class="section-title">Author &amp; footer</span>
           </legend>
           <div class="row three">
@@ -167,7 +225,7 @@
 
         <fieldset class="section">
           <legend class="section-head">
-            <span class="section-index">04</span>
+            <span class="section-index">05</span>
             <span class="section-title">Media</span>
           </legend>
           <div class="row">
@@ -184,7 +242,7 @@
 
         <fieldset class="section">
           <legend class="section-head">
-            <span class="section-index">05</span>
+            <span class="section-index">06</span>
             <span class="section-title">Fields</span>
           </legend>
           <div id="fields" class="fields-editor"></div>
@@ -216,7 +274,7 @@
           <h2 id="json-title">Payload</h2>
           <p>
             This is what
-            <code>POST /send</code>
+            <code id="json-endpoint">POST /send</code>
             receives. The secret is not included.
           </p>
         </div>

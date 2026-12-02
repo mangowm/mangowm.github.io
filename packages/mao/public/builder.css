@@ -326,7 +326,7 @@
     font-weight: 500;
   }
 
-  :where(input[type="text"], input[type="url"], input[type="password"], textarea) {
+  :where(input[type="text"], input[type="url"], input[type="password"], select, textarea) {
     inline-size: 100%;
     padding: 8px 10px;
     color: var(--ink);
@@ -339,6 +339,10 @@
       box-shadow 120ms var(--ease-out);
   }
 
+  select {
+    cursor: pointer;
+  }
+
   textarea {
     min-block-size: 104px;
     resize: vertical;
@@ -349,17 +353,17 @@
     color: var(--ink-faint);
   }
 
-  :where(input[type="text"], input[type="url"], input[type="password"], textarea):focus {
+  :where(input[type="text"], input[type="url"], input[type="password"], select, textarea):focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
 
-  :where(input, textarea)[aria-invalid="true"] {
+  :where(input, select, textarea)[aria-invalid="true"] {
     border-color: var(--bad);
   }
 
-  :where(input, textarea)[aria-invalid="true"]:focus {
+  :where(input, select, textarea)[aria-invalid="true"]:focus {
     border-color: var(--bad);
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--bad) 22%, transparent);
   }
@@ -559,6 +563,63 @@
 
   #preview {
     inline-size: 100%;
+    display: grid;
+    gap: 8px;
+  }
+
+  .panel-components {
+    display: grid;
+    gap: 6px;
+    max-inline-size: 520px;
+  }
+
+  .panel-buttons {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .panel-button {
+    min-inline-size: 0;
+    padding: 7px 8px;
+    overflow: hidden;
+    color: #fff;
+    background: #4e5058;
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .panel-button.add {
+    background: #248046;
+  }
+
+  .panel-select {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    color: #b5bac1;
+    background: #1e1f22;
+    border: 1px solid #111214;
+    border-radius: 3px;
+    font-size: 13px;
+  }
+
+  .panel-chevron {
+    color: #b5bac1;
+  }
+
+  .panel-empty {
+    padding: 10px 12px;
+    color: #949ba4;
+    border: 1px dashed #454952;
+    border-radius: 4px;
+    font-size: 12px;
   }
 
   .embed {
@@ -753,11 +814,17 @@
     .embed .fields {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+    .panel-buttons {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   @container stage (max-width: 330px) {
     .embed .fields {
       grid-template-columns: 1fr;
+    }
+    .panel-buttons {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 

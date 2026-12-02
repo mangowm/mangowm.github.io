@@ -7,4 +7,4 @@ Discord app for the mangowm server.
 - Github feed activites: push, pull request, issue, discussion and release
 - `POST /send` posts validated embeds to a channel.
 - `POST /roles/panel` posts an embed with buttons or a select menu that add/remove server roles.
-- `GET /builder` opens an interactive embed builder with a live preview.
+- `GET /builder` opens an interactive embed and role panel builder with a live preview.
