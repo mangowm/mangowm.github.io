@@ -801,6 +801,10 @@
     color: var(--bad);
   }
 
+  .edit-last {
+    inline-size: 100%;
+  }
+
   @container stage (max-width: 460px) {
     .embed.has-thumb .content {
       padding-inline-end: 16px;

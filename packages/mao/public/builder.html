@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="dark" />
     <meta
       name="description"
-      content="Compose and preview a Discord embed or role panel, then send it to a channel."
+      content="Compose and preview a Discord embed or role panel, then send or edit it in a channel."
     />
     <title>mao embed builder</title>
     <link rel="stylesheet" href="/builder.css" />
@@ -66,10 +66,28 @@
               </select>
             </label>
             <label>
+              <span>Action</span>
+              <select id="action" name="action">
+                <option value="send">Send new</option>
+                <option value="edit">Edit existing</option>
+              </select>
+            </label>
+            <label>
               <span>Channel ID</span>
               <input
                 id="channel"
                 name="channel"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]{17,20}"
+                placeholder="123456789012345678"
+              />
+            </label>
+            <label id="message-field" hidden>
+              <span>Message ID</span>
+              <input
+                id="message"
+                name="message"
                 type="text"
                 inputmode="numeric"
                 pattern="[0-9]{17,20}"
@@ -265,6 +283,9 @@
         </div>
         <div class="preview-stage"><div id="preview"></div></div>
         <output id="status" class="status" aria-live="polite"></output>
+        <button id="edit-last" class="btn ghost edit-last" type="button" hidden>
+          Edit last sent message
+        </button>
       </aside>
     </main>
 

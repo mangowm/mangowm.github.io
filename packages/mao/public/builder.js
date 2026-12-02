@@ -14,6 +14,8 @@ const endpointEl = document.querySelector("#endpoint");
 const jsonEndpointEl = document.querySelector("#json-endpoint");
 const panelSection = document.querySelector("#panel-section");
 const placeholderField = document.querySelector("#placeholder-field");
+const messageField = document.querySelector("#message-field");
+const editLastButton = document.querySelector("#edit-last");
 
 const DRAFT_KEY = "mao.embed.draft";
 const SECRET_KEY = "mao.embed.secret";
@@ -23,6 +25,7 @@ const MAX_ROLES = 25;
 const ROLE_ID = /^\d{17,20}$/;
 const TEXT_KEYS = [
   "channel",
+  "message",
   "title",
   "titleUrl",
   "description",
@@ -36,6 +39,8 @@ const TEXT_KEYS = [
   "roles",
   "placeholder",
 ];
+
+let lastMessage = null;
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -140,6 +145,7 @@ const readRoles = () =>
     .filter(Boolean);
 
 const isPanel = () => field("type").value === "panel";
+const isEdit = () => field("action").value === "edit";
 
 const panelPayload = () => {
   const data = {
@@ -165,8 +171,13 @@ const panelPayload = () => {
   return data;
 };
 
-const payload = () =>
-  isPanel() ? panelPayload() : { channelId: field("channel").value.trim(), embeds: [buildEmbed()] };
+const payload = () => {
+  const data = isPanel()
+    ? panelPayload()
+    : { channelId: field("channel").value.trim(), embeds: [buildEmbed()] };
+  if (isEdit()) data.messageId = field("message").value.trim();
+  return data;
+};
 
 const embedLength = (embed) => {
   let total =
@@ -294,18 +305,32 @@ const embedNode = (embed, color) => {
 
 const syncMode = () => {
   const panel = isPanel();
+  const editing = isEdit();
   panelSection.hidden = !panel;
   placeholderField.hidden = !panel || field("layout").value !== "select";
-  editorTitle.textContent = panel ? "Role panel builder" : "Embed builder";
-  editorDesc.textContent = panel
-    ? "Compose the panel embed, list the roles, then post it to a channel."
-    : "Compose a Discord embed, check the preview, then send it to a channel.";
-  endpointEl.textContent = panel ? "POST /roles/panel" : "POST /send";
-  jsonEndpointEl.textContent = panel ? "POST /roles/panel" : "POST /send";
-  sendButton.textContent = panel ? "Send role panel" : "Send embed";
-  sendButton.title = panel
-    ? "Send role panel (Ctrl or ⌘ + Enter)"
-    : "Send embed (Ctrl or ⌘ + Enter)";
+  messageField.hidden = !editing;
+
+  if (editing) {
+    editorTitle.textContent = panel ? "Edit role panel" : "Edit embed";
+    editorDesc.textContent = panel
+      ? "Update the panel embed and components on an existing message."
+      : "Update an existing embed on a message you sent.";
+  } else {
+    editorTitle.textContent = panel ? "Role panel builder" : "Embed builder";
+    editorDesc.textContent = panel
+      ? "Compose the panel embed, list the roles, then post it to a channel."
+      : "Compose a Discord embed, check the preview, then send it to a channel.";
+  }
+
+  const method = editing ? "PATCH" : "POST";
+  const path = panel ? "/roles/panel" : editing ? "/messages" : "/send";
+  const endpoint = method + " " + path;
+  endpointEl.textContent = endpoint;
+  jsonEndpointEl.textContent = endpoint;
+
+  const label = editing ? "Save changes" : panel ? "Send role panel" : "Send embed";
+  sendButton.textContent = label;
+  sendButton.title = label + " (Ctrl or ⌘ + Enter)";
 };
 
 const panelComponentsPreview = () => {
@@ -372,6 +397,7 @@ const render = () => {
 const draft = () => {
   const data = {
     type: field("type").value,
+    action: field("action").value,
     colorHex: field("colorHex").value,
     timestamp: field("timestamp").checked,
     mode: field("mode").value,
@@ -428,6 +454,7 @@ const restore = () => {
       field("colorHex").value = color;
       field("timestamp").checked = Boolean(data.timestamp);
       if (data.type === "embed" || data.type === "panel") field("type").value = data.type;
+      if (data.action === "send" || data.action === "edit") field("action").value = data.action;
       if (data.mode === "toggle" || data.mode === "add") field("mode").value = data.mode;
       if (data.layout === "buttons" || data.layout === "select") {
         field("layout").value = data.layout;
@@ -458,6 +485,7 @@ const send = async () => {
   if (sendButton.disabled) return;
 
   const panel = isPanel();
+  const editing = isEdit();
   const data = payload();
   if (!/^\d{17,20}$/.test(data.channelId)) {
     invalidate("channel", true);
@@ -466,6 +494,14 @@ const send = async () => {
     return;
   }
   invalidate("channel", false);
+
+  if (editing && !/^\d{17,20}$/.test(data.messageId)) {
+    invalidate("message", true);
+    note("Enter a 17–20 digit message ID.", "bad");
+    field("message").focus();
+    return;
+  }
+  invalidate("message", false);
 
   if (panel) {
     if (data.roles.length === 0) {
@@ -510,21 +546,46 @@ const send = async () => {
   }
   invalidate("secret", false);
 
+  const path = panel ? "/roles/panel" : editing ? "/messages" : "/send";
   sendButton.disabled = true;
   sendButton.setAttribute("aria-busy", "true");
-  sendButton.textContent = "Sending…";
-  note("Sending…");
+  sendButton.textContent = editing ? "Saving…" : "Sending…";
+  note(editing ? "Saving…" : "Sending…");
 
   try {
-    const response = await fetch(panel ? "/roles/panel" : "/send", {
-      method: "POST",
+    const response = await fetch(path, {
+      method: editing ? "PATCH" : "POST",
       headers: { "content-type": "application/json", "x-gateway-secret": secret },
       body: JSON.stringify(data),
       signal: AbortSignal.timeout(15000),
     });
     const result = await response.json().catch(() => null);
     if (response.ok) {
-      note((panel ? "Posted role panel to " : "Sent to ") + data.channelId + ".", "ok");
+      let messageId = null;
+      if (typeof result?.messageId === "string") messageId = result.messageId;
+      else if (typeof result?.id === "string") messageId = result.id;
+
+      if (messageId) {
+        lastMessage = { id: messageId, type: panel ? "panel" : "embed" };
+        field("message").value = messageId;
+        editLastButton.hidden = false;
+        saveDraft();
+      }
+
+      if (editing) {
+        note(
+          `Updated ${panel ? "role panel" : "message"} ${messageId ?? data.messageId} in ${data.channelId}.`,
+          "ok",
+        );
+      } else {
+        note(
+          (panel ? "Posted role panel to " : "Sent to ") +
+            data.channelId +
+            (messageId ? ` (${messageId})` : "") +
+            ".",
+          "ok",
+        );
+      }
     } else note(problem(result, response.status), "bad");
   } catch (error) {
     note(
@@ -574,6 +635,9 @@ const reset = () => {
   } catch {}
   invalidate("channel", false);
   invalidate("secret", false);
+  invalidate("message", false);
+  lastMessage = null;
+  editLastButton.hidden = true;
   note();
   syncMode();
   schedule();
@@ -582,8 +646,8 @@ const reset = () => {
 
 form.addEventListener("input", (event) => {
   const id = event.target.id;
-  if (id === "channel" || id === "secret") invalidate(id, false);
-  if (id === "type" || id === "layout") syncMode();
+  if (id === "channel" || id === "secret" || id === "message") invalidate(id, false);
+  if (id === "type" || id === "layout" || id === "action") syncMode();
   if (id === "color") field("colorHex").value = event.target.value;
   else if (id === "colorHex") {
     const color = normalizeHex(event.target.value);
@@ -613,6 +677,15 @@ document.querySelector("#add-field").addEventListener("click", () => {
 });
 
 document.querySelector("#json").addEventListener("click", openJson);
+editLastButton.addEventListener("click", () => {
+  if (!lastMessage) return;
+  field("type").value = lastMessage.type;
+  field("action").value = "edit";
+  field("message").value = lastMessage.id;
+  syncMode();
+  schedule();
+  note("Editing message " + lastMessage.id + ".", "ok");
+});
 document.querySelector("#reset-draft").addEventListener("click", () => {
   resetDialog.returnValue = "";
   resetDialog.showModal();

@@ -18,6 +18,10 @@ describe("embed builder", () => {
     expect(html).toContain('id="json-dialog"');
     expect(html).toContain('<template id="field-template">');
     expect(html).toContain('id="type"');
+    expect(html).toContain('id="action"');
+    expect(html).toContain('id="message"');
+    expect(html).toContain('id="message-field"');
+    expect(html).toContain('id="edit-last"');
     expect(html).toContain('id="panel-section"');
     expect(html).toContain('id="roles"');
     expect(html).toContain('id="mode"');
@@ -53,6 +57,10 @@ describe("embed builder", () => {
     expect(script).toContain("URL.canParse");
     expect(script).toContain('"/send"');
     expect(script).toContain('"/roles/panel"');
+    expect(script).toContain('"/messages"');
+    expect(script).toContain('"PATCH"');
+    expect(script).toContain("isEdit");
+    expect(script).toContain("messageId");
     expect(script).toContain("panelPayload");
     expect(script).toContain("readRoles");
     expect(script).not.toContain(SECRET);
