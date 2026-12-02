@@ -3,4 +3,5 @@ export const json = (data, status = 200) =>
 
 export const reply = (data) => json({ type: 4, data });
 
-export const ephemeral = (content) => reply({ content, flags: 64 });
+export const ephemeral = (content, data = {}) =>
+  reply({ content, flags: 64, allowed_mentions: { parse: [] }, ...data });

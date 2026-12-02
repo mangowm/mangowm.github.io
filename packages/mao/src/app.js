@@ -1,9 +1,12 @@
 import { handleGithub } from "./github.js";
+import { handlePanelComponent } from "./panel.js";
 import { docsUrl, embed, sectionFor } from "./preview.js";
+import { ROLE_NAMESPACE, createRolePanel, handleRoleComponent } from "./roles.js";
 import { sendMessage } from "./send.js";
 import { ephemeral, json } from "./responses.js";
 
 const commands = new Map([["preview", preview]]);
+const panels = { [ROLE_NAMESPACE]: handleRoleComponent };
 
 export async function handle(request, env, deps) {
   const url = new URL(request.url);
@@ -36,6 +39,14 @@ export async function handle(request, env, deps) {
     return sendMessage(request, env);
   }
 
+  if (request.method === "POST" && url.pathname === "/roles/panel") {
+    if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
+      return new Response("unauthorized", { status: 401 });
+    }
+
+    return createRolePanel(request, env);
+  }
+
   if (url.pathname === "/github") return handleGithub(request, env);
 
   return interactions(request, env);
@@ -57,6 +68,7 @@ async function interactions(request, env) {
   }
 
   if (interaction.type === 1) return json({ type: 1 });
+  if (interaction.type === 3) return handlePanelComponent(interaction, env, panels);
   if (interaction.type !== 2) return new Response("unsupported interaction", { status: 400 });
 
   const command = commands.get(interaction.data?.name);

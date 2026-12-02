@@ -1,0 +1,669 @@
+import { generateKeyPairSync, sign } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { handle } from "./app.js";
+import { buildRoleComponents, parseRoleId } from "./roles.js";
+
+const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+const publicKeyHex = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url").toString(
+  "hex",
+);
+
+const SECRET = "gateway-secret";
+const GUILD = "999999999999999999";
+const CHANNEL = "123456789012345678";
+const USER = "424242424242424242";
+const ROLE = "111111111111111111";
+const OTHER = "222222222222222222";
+const MANAGE_ROLES = "268435456";
+const EMBEDS = [{ title: "Roles" }];
+
+const env = {
+  DISCORD_PUBLIC_KEY: publicKeyHex,
+  DISCORD_BOT_TOKEN: "bot-token",
+  GATEWAY_SECRET: SECRET,
+};
+
+const deps = {
+  getGateway: () => ({ start: async () => ({}), state: async () => ({}) }),
+};
+
+function interaction(payload) {
+  const body = JSON.stringify(payload);
+  const timestamp = "1700000000";
+  const value = sign(null, Buffer.from(timestamp + body), privateKey).toString("hex");
+
+  return new Request("https://worker.test/", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-signature-ed25519": value,
+      "x-signature-timestamp": timestamp,
+    },
+    body,
+  });
+}
+
+function panel(body, secret = SECRET) {
+  return new Request("https://worker.test/roles/panel", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-gateway-secret": secret },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+function component(customId, options = {}) {
+  const {
+    roles = [],
+    values,
+    componentType = 2,
+    permissions = MANAGE_ROLES,
+    guild = GUILD,
+    userId = USER,
+    bot = false,
+    member = true,
+  } = options;
+
+  const payload = {
+    type: 3,
+    application_id: "app",
+    data: {
+      custom_id: customId,
+      component_type: componentType,
+      ...(values === undefined ? {} : { values }),
+    },
+  };
+
+  if (guild) payload.guild_id = guild;
+  if (member) payload.member = { user: { id: userId, bot }, roles };
+  else payload.user = { id: userId, bot };
+  if (permissions !== undefined) payload.app_permissions = permissions;
+
+  return payload;
+}
+
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function stubDiscord(handler) {
+  const calls = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input, init) => {
+      const url = String(input);
+      calls.push({ url, init });
+      return handler(url, init);
+    }),
+  );
+  return calls;
+}
+
+function stubNoFetch() {
+  const calls = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input, init) => {
+      calls.push({ url: String(input), init });
+      throw new Error("unexpected fetch");
+    }),
+  );
+  return calls;
+}
+
+function guildRoles(overrides = []) {
+  return [
+    { id: GUILD, name: "@everyone", managed: false },
+    { id: ROLE, name: "Red", managed: false },
+    { id: OTHER, name: "Blue", managed: false },
+    ...overrides,
+  ];
+}
+
+function stubPanelApi(overrides = {}) {
+  return stubDiscord((url) => {
+    if (url.endsWith(`/channels/${CHANNEL}`)) {
+      return jsonResponse(overrides.channel ?? { id: CHANNEL, guild_id: GUILD });
+    }
+    if (url.endsWith(`/guilds/${GUILD}/roles`)) {
+      return jsonResponse(overrides.roles ?? guildRoles());
+    }
+    if (url.endsWith(`/channels/${CHANNEL}/messages`)) {
+      return jsonResponse(overrides.message ?? { id: "555555555555555555" });
+    }
+    return new Response("not found", { status: 404 });
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("parseRoleId", () => {
+  it("parses toggle and add buttons", () => {
+    expect(parseRoleId(["t", ROLE])).toEqual({ mode: "toggle", roleId: ROLE });
+    expect(parseRoleId(["a", ROLE])).toEqual({ mode: "add", roleId: ROLE });
+  });
+
+  it("parses selects without a role id", () => {
+    expect(parseRoleId(["t"])).toEqual({ mode: "toggle", roleId: undefined });
+    expect(parseRoleId(["a"])).toEqual({ mode: "add", roleId: undefined });
+  });
+
+  it("rejects malformed ids", () => {
+    expect(parseRoleId(undefined)).toBeNull();
+    expect(parseRoleId(["x", ROLE])).toBeNull();
+    expect(parseRoleId(["t", "123"])).toBeNull();
+    expect(parseRoleId(["t", ROLE, "extra"])).toBeNull();
+  });
+});
+
+describe("buildRoleComponents", () => {
+  const roles = Array.from({ length: 6 }, (_, index) => ({
+    id: String(111111111111111111n + BigInt(index)),
+    name: `Role ${index}`,
+  }));
+
+  it("splits buttons into rows of five", () => {
+    const rows = buildRoleComponents(roles, { mode: "toggle" });
+
+    expect(rows).toHaveLength(2);
+    expect(rows[0].components).toHaveLength(5);
+    expect(rows[1].components).toHaveLength(1);
+    expect(rows[0].components[0]).toEqual({
+      type: 2,
+      style: 2,
+      label: "Role 0",
+      custom_id: `rr:t:${roles[0].id}`,
+    });
+  });
+
+  it("uses success buttons for add-only panels", () => {
+    const rows = buildRoleComponents([roles[0]], { mode: "add" });
+
+    expect(rows[0].components[0].style).toBe(3);
+    expect(rows[0].components[0].custom_id).toBe(`rr:a:${roles[0].id}`);
+  });
+
+  it("builds one select with the requested options", () => {
+    const rows = buildRoleComponents(roles, {
+      mode: "toggle",
+      layout: "select",
+      placeholder: "Pick a role",
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].components[0]).toMatchObject({
+      type: 3,
+      custom_id: "rr:t",
+      placeholder: "Pick a role",
+      min_values: 1,
+      max_values: 1,
+    });
+    expect(rows[0].components[0].options).toHaveLength(6);
+    expect(rows[0].components[0].options[0]).toEqual({ label: "Role 0", value: roles[0].id });
+  });
+
+  it("truncates long button labels", () => {
+    const rows = buildRoleComponents([{ id: ROLE, name: "x".repeat(120) }], {
+      layout: "buttons",
+    });
+
+    expect(rows[0].components[0].label).toHaveLength(80);
+  });
+});
+
+describe("role panel endpoint", () => {
+  it("rejects a request without the gateway secret", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE] }, "wrong"),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(401);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("creates a button panel and returns its location", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: [{ title: "Pick a role" }], roles: [ROLE, OTHER] }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      channelId: CHANNEL,
+      messageId: "555555555555555555",
+      url: `https://discord.com/channels/${GUILD}/${CHANNEL}/555555555555555555`,
+      roles: [ROLE, OTHER],
+      mode: "toggle",
+      layout: "buttons",
+    });
+
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    expect(post).toBeTruthy();
+    expect(JSON.parse(post.init.body)).toEqual({
+      embeds: [{ title: "Pick a role" }],
+      components: [
+        {
+          type: 1,
+          components: [
+            { type: 2, style: 2, label: "Red", custom_id: `rr:t:${ROLE}` },
+            { type: 2, style: 2, label: "Blue", custom_id: `rr:t:${OTHER}` },
+          ],
+        },
+      ],
+      allowed_mentions: { parse: [] },
+    });
+  });
+
+  it("creates a select panel", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE, OTHER],
+        layout: "select",
+        placeholder: "Pick one",
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    expect(JSON.parse(post.init.body).components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 3,
+            custom_id: "rr:t",
+            placeholder: "Pick one",
+            min_values: 1,
+            max_values: 1,
+            options: [
+              { label: "Red", value: ROLE },
+              { label: "Blue", value: OTHER },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("creates an add-only panel", async () => {
+    const calls = stubPanelApi();
+    await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE], mode: "add" }),
+      env,
+      deps,
+    );
+
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    expect(JSON.parse(post.init.body).components[0].components[0]).toMatchObject({
+      style: 3,
+      custom_id: `rr:a:${ROLE}`,
+    });
+  });
+
+  it("rejects unsupported fields", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE], extra: true }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "unsupported fields: extra" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects duplicate roles", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE, ROLE] }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "roles must be unique" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects more than 25 roles", async () => {
+    const calls = stubPanelApi();
+    const roles = Array.from({ length: 26 }, (_, index) =>
+      String(111111111111111111n + BigInt(index)),
+    );
+
+    const response = await handle(panel({ channelId: CHANNEL, embeds: EMBEDS, roles }), env, deps);
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects an unknown mode", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE], mode: "exclusive" }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "mode must be toggle or add" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects an unknown layout", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE], layout: "grid" }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "layout must be buttons or select",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects the @everyone role", async () => {
+    stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [GUILD] }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "the @everyone role cannot be self-assigned",
+    });
+  });
+
+  it("rejects managed roles", async () => {
+    stubPanelApi({
+      roles: [
+        { id: GUILD, name: "@everyone", managed: false },
+        { id: ROLE, name: "Bot", managed: true },
+      ],
+    });
+
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE] }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "role Bot is managed by an integration",
+    });
+  });
+
+  it("rejects unknown roles", async () => {
+    stubPanelApi({ roles: [{ id: GUILD, name: "@everyone", managed: false }] });
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE] }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: `unknown role: ${ROLE}` });
+  });
+
+  it("rejects channels outside a server", async () => {
+    stubPanelApi({ channel: { id: CHANNEL } });
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE] }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "channel is not in a server" });
+  });
+
+  it("uses a default embed when embeds are omitted", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(panel({ channelId: CHANNEL, roles: [ROLE] }), env, deps);
+
+    expect(response.status).toBe(200);
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    expect(JSON.parse(post.init.body).embeds).toEqual([
+      { title: "Roles", description: "Choose your roles." },
+    ]);
+  });
+
+  it("rejects content because panels are embeds only", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE], content: "Pick" }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "unsupported fields: content" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects an empty embed list", async () => {
+    stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: [], roles: [ROLE] }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "embeds must be a non-empty array" });
+  });
+
+  it("rejects malformed json", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(panel("{"), env, deps);
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "invalid json" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("role panel interactions", () => {
+  it("adds a role the member does not have", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const response = await handle(interaction(component(`rr:t:${ROLE}`)), env, deps);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      type: 4,
+      data: {
+        content: `Added <@&${ROLE}>.`,
+        flags: 64,
+        allowed_mentions: { parse: [] },
+      },
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(
+      `https://discord.com/api/v10/guilds/${GUILD}/members/${USER}/roles/${ROLE}`,
+    );
+    expect(calls[0].init.method).toBe("PUT");
+    expect(calls[0].init.headers["x-audit-log-reason"]).toBe(
+      encodeURIComponent("Self-assigned via role panel"),
+    );
+  });
+
+  it("removes a role the member already has", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const response = await handle(
+      interaction(component(`rr:t:${ROLE}`, { roles: [ROLE] })),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe(`Removed <@&${ROLE}>.`);
+    expect(calls[0].init.method).toBe("DELETE");
+  });
+
+  it("treats a missing role on remove as success", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubDiscord(() => jsonResponse({ code: 10011 }, 404));
+
+    const response = await handle(
+      interaction(component(`rr:t:${ROLE}`, { roles: [ROLE] })),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe(`Removed <@&${ROLE}>.`);
+  });
+
+  it("does not call Discord when an add-only member already has the role", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(
+      interaction(component(`rr:a:${ROLE}`, { roles: [ROLE] })),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe(`You already have <@&${ROLE}>.`);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("adds a missing role for an add-only panel", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    await handle(interaction(component(`rr:a:${ROLE}`)), env, deps);
+
+    expect(calls[0].init.method).toBe("PUT");
+  });
+
+  it("uses the select value as the role", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const response = await handle(
+      interaction(component("rr:t", { componentType: 3, values: [ROLE] })),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe(`Added <@&${ROLE}>.`);
+    expect(calls[0].url).toContain(`/roles/${ROLE}`);
+  });
+
+  it("rejects an empty select submission", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(
+      interaction(component("rr:t", { componentType: 3, values: [] })),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("Select one role at a time.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects interactions outside a server", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(
+      interaction(component(`rr:t:${ROLE}`, { guild: undefined, member: false })),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("Role panels only work inside the server.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects bots", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(interaction(component(`rr:t:${ROLE}`, { bot: true })), env, deps);
+
+    const body = await response.json();
+    expect(body.data.content).toBe("Bots can't use role panels.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects a missing Manage Roles permission", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(
+      interaction(component(`rr:t:${ROLE}`, { permissions: "0" })),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("I need the Manage Roles permission to do that.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects the @everyone role", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(interaction(component(`rr:t:${GUILD}`)), env, deps);
+
+    const body = await response.json();
+    expect(body.data.content).toBe("That role can't be self-assigned.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects unknown custom ids", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(interaction(component("unknown")), env, deps);
+
+    const body = await response.json();
+    expect(body.data.content).toBe("This panel is out of date. Ask an admin to repost it.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("explains a role hierarchy failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubDiscord(() => jsonResponse({ code: 50013 }, 403));
+
+    const response = await handle(interaction(component(`rr:t:${ROLE}`)), env, deps);
+    const body = await response.json();
+
+    expect(body.data.content).toBe(
+      "I can't manage that role. My role must be above it, and I need Manage Roles.",
+    );
+  });
+
+  it("explains rate limiting", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubDiscord(() => jsonResponse({ retry_after: 5 }, 429));
+
+    const response = await handle(interaction(component(`rr:t:${ROLE}`)), env, deps);
+    const body = await response.json();
+
+    expect(body.data.content).toBe("Discord is rate limiting me. Try again in a moment.");
+  });
+
+  it("explains a Discord outage", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubDiscord(() => {
+      throw new Error("offline");
+    });
+
+    const response = await handle(interaction(component(`rr:t:${ROLE}`)), env, deps);
+    const body = await response.json();
+
+    expect(body.data.content).toBe("Discord is unavailable. Try again.");
+  });
+});

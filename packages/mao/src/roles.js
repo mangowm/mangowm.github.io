@@ -1,0 +1,265 @@
+import { call } from "./discord.js";
+import { buttonRows, panelId, postPanel, selectRow } from "./panel.js";
+import { ephemeral, json } from "./responses.js";
+
+const SNOWFLAKE = /^\d{17,20}$/;
+const MANAGE_ROLES = 1n << 28n;
+const MAX_ROLES = 25;
+const DEFAULT_PLACEHOLDER = "Choose a role";
+const SECONDARY = 2;
+const SUCCESS = 3;
+const MODES = new Set(["toggle", "add"]);
+const LAYOUTS = new Set(["buttons", "select"]);
+const DEFAULT_EMBEDS = [{ title: "Roles", description: "Choose your roles." }];
+
+export const ROLE_NAMESPACE = "rr";
+
+export function parseRoleId(parts) {
+  if (!Array.isArray(parts) || parts.length < 1 || parts.length > 2) return null;
+
+  const [mode, roleId] = parts;
+  if (mode !== "t" && mode !== "a") return null;
+  if (roleId !== undefined && !SNOWFLAKE.test(roleId)) return null;
+
+  return { mode: mode === "a" ? "add" : "toggle", roleId };
+}
+
+export function buildRoleComponents(
+  roles,
+  { mode = "toggle", layout = "buttons", placeholder } = {},
+) {
+  const key = mode === "add" ? "a" : "t";
+
+  if (layout === "select") {
+    return selectRow({
+      customId: panelId(ROLE_NAMESPACE, key),
+      placeholder: placeholder || DEFAULT_PLACEHOLDER,
+      options: roles.map((role) => ({
+        label: truncate(role.name || role.id, 100),
+        value: role.id,
+      })),
+    });
+  }
+
+  return buttonRows(
+    roles.map((role) => ({
+      label: truncate(role.name || role.id, 80),
+      customId: panelId(ROLE_NAMESPACE, key, role.id),
+      style: mode === "add" ? SUCCESS : SECONDARY,
+    })),
+  );
+}
+
+export async function createRolePanel(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return bad("invalid json");
+  }
+
+  const checked = validateRolePanel(body);
+  if (checked.error) return bad(checked.error);
+
+  const { channelId, embeds, roles, mode, layout, placeholder } = checked.value;
+
+  let channel;
+  try {
+    const response = await call(env, `/channels/${channelId}`);
+    if (!response.ok) return bad("channel not found");
+    channel = await response.json();
+  } catch (error) {
+    console.error("role panel channel lookup failed", error);
+    return json({ error: "discord unavailable" }, 502);
+  }
+
+  if (!channel.guild_id) return bad("channel is not in a server");
+
+  let guildRoles;
+  try {
+    const response = await call(env, `/guilds/${channel.guild_id}/roles`);
+    if (!response.ok) return json({ error: "could not read server roles" }, 502);
+    guildRoles = await response.json();
+  } catch (error) {
+    console.error("role panel role lookup failed", error);
+    return json({ error: "discord unavailable" }, 502);
+  }
+
+  if (!Array.isArray(guildRoles)) return json({ error: "could not read server roles" }, 502);
+
+  const valid = validateGuildRoles(roles, channel.guild_id, guildRoles);
+  if (valid.error) return bad(valid.error);
+
+  const result = await postPanel(env, {
+    channelId,
+    embeds,
+    components: buildRoleComponents(valid.roles, { mode, layout, placeholder }),
+  });
+
+  if (result.error) return json({ error: result.error }, result.status ?? 502);
+
+  return json({
+    channelId,
+    messageId: result.message.id,
+    url: `https://discord.com/channels/${channel.guild_id}/${channelId}/${result.message.id}`,
+    roles,
+    mode,
+    layout,
+  });
+}
+
+export async function handleRoleComponent(interaction, env, parts) {
+  const parsed = parseRoleId(parts);
+  if (!parsed) return ephemeral("This panel is out of date. Ask an admin to repost it.");
+
+  if (!interaction.guild_id || !interaction.member?.user?.id) {
+    return ephemeral("Role panels only work inside the server.");
+  }
+
+  const member = interaction.member;
+  if (member.user.bot) return ephemeral("Bots can't use role panels.");
+
+  if (interaction.app_permissions !== undefined && !hasManageRoles(interaction.app_permissions)) {
+    return ephemeral("I need the Manage Roles permission to do that.");
+  }
+
+  let roleId = parsed.roleId;
+  if (roleId === undefined) {
+    if (interaction.data?.component_type !== 3) {
+      return ephemeral("This panel is out of date. Ask an admin to repost it.");
+    }
+    const values = interaction.data.values;
+    if (!Array.isArray(values) || values.length !== 1) {
+      return ephemeral("Select one role at a time.");
+    }
+    roleId = values[0];
+  }
+
+  if (typeof roleId !== "string" || !SNOWFLAKE.test(roleId)) return ephemeral("Unknown role.");
+  if (roleId === interaction.guild_id) return ephemeral("That role can't be self-assigned.");
+
+  const has = Array.isArray(member.roles) && member.roles.includes(roleId);
+
+  let action;
+  if (parsed.mode === "add") {
+    if (has) return ephemeral(`You already have <@&${roleId}>.`);
+    action = "add";
+  } else {
+    action = has ? "remove" : "add";
+  }
+
+  const result = await applyRole(env, {
+    guildId: interaction.guild_id,
+    userId: member.user.id,
+    roleId,
+    action,
+  });
+
+  if (result.error) return ephemeral(result.error);
+  return ephemeral(action === "add" ? `Added <@&${roleId}>.` : `Removed <@&${roleId}>.`);
+}
+
+export async function applyRole(env, { guildId, userId, roleId, action }) {
+  const path = `/guilds/${guildId}/members/${userId}/roles/${roleId}`;
+  const method = action === "add" ? "PUT" : "DELETE";
+
+  let response;
+  try {
+    response = await call(env, path, {
+      method,
+      headers: { "x-audit-log-reason": encodeURIComponent("Self-assigned via role panel") },
+    });
+  } catch (error) {
+    console.error("role update failed", error);
+    return { error: "Discord is unavailable. Try again." };
+  }
+
+  if (response.ok) return { ok: true };
+  if (action === "remove" && response.status === 404) return { ok: true };
+
+  const detail = await response.json().catch(() => ({}));
+  console.error("role update rejected", method, path, response.status, detail);
+
+  if (response.status === 403) {
+    return {
+      error: "I can't manage that role. My role must be above it, and I need Manage Roles.",
+    };
+  }
+  if (response.status === 404) return { error: "That role or member no longer exists." };
+  if (response.status === 429) {
+    return { error: "Discord is rate limiting me. Try again in a moment." };
+  }
+  return { error: "Discord rejected the role change. Try again." };
+}
+
+function validateRolePanel(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { error: "expected an object" };
+  }
+
+  const allowed = ["channelId", "embeds", "roles", "mode", "layout", "placeholder"];
+  const unknown = Object.keys(body).filter((key) => !allowed.includes(key));
+  if (unknown.length > 0) return { error: `unsupported fields: ${unknown.join(", ")}` };
+
+  const {
+    channelId,
+    embeds = DEFAULT_EMBEDS,
+    roles,
+    mode = "toggle",
+    layout = "buttons",
+    placeholder = DEFAULT_PLACEHOLDER,
+  } = body;
+
+  if (typeof channelId !== "string" || !SNOWFLAKE.test(channelId)) {
+    return { error: "invalid channelId" };
+  }
+  if (!Array.isArray(embeds)) return { error: "embeds must be an array" };
+  if (!Array.isArray(roles) || roles.length === 0) {
+    return { error: "roles must be a non-empty array" };
+  }
+  if (roles.length > MAX_ROLES) {
+    return { error: `roles must contain at most ${MAX_ROLES} entries` };
+  }
+  if (new Set(roles).size !== roles.length) return { error: "roles must be unique" };
+  for (const roleId of roles) {
+    if (typeof roleId !== "string" || !SNOWFLAKE.test(roleId)) return { error: "invalid role id" };
+  }
+  if (!MODES.has(mode)) return { error: "mode must be toggle or add" };
+  if (!LAYOUTS.has(layout)) return { error: "layout must be buttons or select" };
+  if (typeof placeholder !== "string") return { error: "placeholder must be a string" };
+  if (placeholder.length > 150) return { error: "placeholder must be at most 150 characters" };
+
+  return { value: { channelId, embeds, roles, mode, layout, placeholder } };
+}
+
+function validateGuildRoles(requested, guildId, guildRoles) {
+  const byId = new Map(guildRoles.map((role) => [role.id, role]));
+  const roles = [];
+
+  for (const roleId of requested) {
+    const role = byId.get(roleId);
+    if (!role) return { error: `unknown role: ${roleId}` };
+    if (role.id === guildId) return { error: "the @everyone role cannot be self-assigned" };
+    if (role.managed) return { error: `role ${role.name} is managed by an integration` };
+    roles.push({ id: role.id, name: role.name });
+  }
+
+  return { roles };
+}
+
+function hasManageRoles(permissions) {
+  try {
+    return (BigInt(permissions) & MANAGE_ROLES) === MANAGE_ROLES;
+  } catch {
+    return true;
+  }
+}
+
+function truncate(value, max) {
+  const text = String(value ?? "");
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function bad(error) {
+  return json({ error }, 400);
+}
