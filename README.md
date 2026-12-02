@@ -24,6 +24,6 @@ vp dev
 
 ## Documentation
 
-Docs are in the [mango repo](https://github.com/mangowm/mango/tree/main/docs).
+Docs live in the [mango](https://github.com/mangowm/mango/tree/main/docs) and [mangobar](https://github.com/mangowm/mangobar/tree/main/docs) repos.
 
-`apps/docs/content` is synced from there, so don't edit it here.
+`apps/docs/content` is synced from both, so don't edit it here.
