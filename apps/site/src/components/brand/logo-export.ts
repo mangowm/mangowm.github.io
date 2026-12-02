@@ -78,15 +78,6 @@ export async function renderLogoPng(svg: string, { width, height }: LogoDimensio
   }
 }
 
-export function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 export function buildLogoFilename(options: {
   ratio: LogoRatio;
   background: LogoBackground;

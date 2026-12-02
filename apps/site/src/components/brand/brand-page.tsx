@@ -1,8 +1,8 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties } from "react";
 import { Download } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@mangowm/ui/components/button";
-import { RadioGroup, RadioGroupItem } from "@mangowm/ui/components/radio-group";
+import { RadioGroup } from "@mangowm/ui/components/radio-group";
 import { Separator } from "@mangowm/ui/components/separator";
 import { Slider } from "@mangowm/ui/components/slider";
 import { toast } from "@mangowm/ui/components/toast";
@@ -12,13 +12,15 @@ import {
   LOGO_SIZES,
   buildLogoFilename,
   buildLogoSvg,
-  downloadBlob,
   getLogoDimensions,
   renderLogoPng,
   type LogoBackground,
   type LogoFormat,
   type LogoRatio,
 } from "./logo-export";
+import { downloadBlob } from "@/lib/download";
+import { BannerCard } from "./banner-card";
+import { Field, Option, setOption } from "./brand-controls";
 
 const FORMAT_KEYS = ["svg", "png"] as const;
 const BACKGROUND_KEYS = Object.keys(LOGO_BACKGROUNDS) as LogoBackground[];
@@ -26,54 +28,6 @@ const RATIO_KEYS = Object.keys(LOGO_RATIOS) as LogoRatio[];
 const SIZE_KEYS = LOGO_SIZES.map((value) => String(value));
 
 const PREVIEW_MAX_REM = 28;
-
-function Option({
-  id,
-  value,
-  title,
-  className,
-  children,
-}: {
-  id: string;
-  value: string;
-  title?: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <label htmlFor={id} title={title} className={cn("brand-option", className)}>
-      <RadioGroupItem id={id} value={value} className="brand-option-input absolute size-px" />
-      {children}
-    </label>
-  );
-}
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-      <legend className="flex w-full items-baseline justify-between gap-2 p-0">
-        <span className="text-[0.8125rem] font-semibold text-foreground">{label}</span>
-        {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
-      </legend>
-      {children}
-    </fieldset>
-  );
-}
-
-function setOption<T extends string>(options: readonly T[], set: (value: T) => void) {
-  return (value: string) => {
-    const next = options.find((option) => option === value);
-    if (next !== undefined) set(next);
-  };
-}
 
 export function BrandPage() {
   const [format, setFormat] = useState<LogoFormat>("svg");
@@ -251,6 +205,8 @@ export function BrandPage() {
             </div>
           </div>
         </section>
+
+        <BannerCard />
       </div>
     </div>
   );

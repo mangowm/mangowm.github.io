@@ -22,7 +22,8 @@
     "cn": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "takumi-js": "catalog:"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "catalog:",
