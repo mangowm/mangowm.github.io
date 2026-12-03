@@ -3,11 +3,15 @@ import { editMessage } from "./edit.js";
 import { exportLevels, importLevels } from "./levels-csv.js";
 import { handlePanelComponent } from "./panel.js";
 import { docsUrl, embed, sectionFor } from "./preview.js";
+import { leaderboard } from "./rank.js";
 import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.js";
 import { sendMessage } from "./send.js";
 import { ephemeral, json } from "./responses.js";
 
-const commands = new Map([["preview", preview]]);
+const commands = new Map([
+  ["preview", preview],
+  ["leaderboard", leaderboard],
+]);
 const panels = { [ROLE_NAMESPACE]: handleRoleComponent };
 
 export async function handle(request, env, deps) {
@@ -83,10 +87,10 @@ export async function handle(request, env, deps) {
 
   if (url.pathname === "/github") return handleGithub(request, env);
 
-  return interactions(request, env);
+  return interactions(request, env, deps);
 }
 
-async function interactions(request, env) {
+async function interactions(request, env, deps) {
   if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
 
   const body = await request.text();
@@ -108,7 +112,7 @@ async function interactions(request, env) {
   const command = commands.get(interaction.data?.name);
   if (!command) return new Response("unknown command", { status: 404 });
 
-  return command(interaction);
+  return command(interaction, env, deps);
 }
 
 async function verify(request, body, publicKey) {

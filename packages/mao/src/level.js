@@ -1,6 +1,6 @@
 import { cardAttachment, memberAvatarUrl, postCard } from "./card.js";
 
-const EMBED_COLOR = 0xffba1d;
+export const LEVEL_COLOR = 0xffba1d;
 const XP_MIN = 15;
 const XP_MAX = 40;
 const XP_COOLDOWN = 60_000;
@@ -22,6 +22,11 @@ export function ensureLevels(sql) {
   if (!columns.some((column) => column.name === "last_reaction_at")) {
     sql.exec("ALTER TABLE levels ADD COLUMN last_reaction_at INTEGER NOT NULL DEFAULT 0");
   }
+}
+
+// Total XP needed to reach a level on the 50L² + 25L curve.
+export function xpForLevel(level) {
+  return 50 * level * level + 25 * level;
 }
 
 // Inverts the total-XP curve 50L² + 25L.
@@ -46,7 +51,7 @@ export function levelProps(message, level) {
 }
 
 export function levelBody(message, level, hasCard) {
-  if (hasCard) return { embeds: [{ color: EMBED_COLOR }] };
+  if (hasCard) return { embeds: [{ color: LEVEL_COLOR }] };
   return { content: `${levelName(message)} reached level ${level}` };
 }
 
