@@ -769,6 +769,22 @@
     white-space: nowrap;
   }
 
+  .forum-name {
+    max-inline-size: 520px;
+    padding: 10px 12px;
+    color: #f2f3f5;
+    background: #2b2d31;
+    border-radius: 4px;
+    font-size: 16px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .forum-name.empty {
+    color: #949ba4;
+    font-weight: 500;
+  }
+
   .placeholder {
     min-block-size: 220px;
     padding: 24px;

@@ -13,6 +13,7 @@ const editorDesc = document.querySelector("#editor-desc");
 const endpointEl = document.querySelector("#endpoint");
 const jsonEndpointEl = document.querySelector("#json-endpoint");
 const panelSection = document.querySelector("#panel-section");
+const forumSection = document.querySelector("#forum-section");
 const placeholderField = document.querySelector("#placeholder-field");
 const messageField = document.querySelector("#message-field");
 const editLastButton = document.querySelector("#edit-last");
@@ -38,6 +39,8 @@ const TEXT_KEYS = [
   "thumbnail",
   "roles",
   "placeholder",
+  "forumName",
+  "forumTags",
 ];
 
 let lastMessage = null;
@@ -144,7 +147,14 @@ const readRoles = () =>
     .map((value) => value.trim())
     .filter(Boolean);
 
+const readTags = () =>
+  field("forumTags")
+    .value.split(/[\s,]+/)
+    .map((value) => value.trim())
+    .filter(Boolean);
+
 const isPanel = () => field("type").value === "panel";
+const isForum = () => field("type").value === "forum";
 const isEdit = () => field("action").value === "edit";
 
 const panelPayload = () => {
@@ -172,10 +182,21 @@ const panelPayload = () => {
 };
 
 const payload = () => {
+  const forum = isForum();
   const data = isPanel()
     ? panelPayload()
-    : { channelId: field("channel").value.trim(), embeds: [buildEmbed()] };
-  if (isEdit()) data.messageId = field("message").value.trim();
+    : forum
+      ? {
+          channelId: field("channel").value.trim(),
+          name: field("forumName").value.trim(),
+          embeds: [buildEmbed()],
+        }
+      : { channelId: field("channel").value.trim(), embeds: [buildEmbed()] };
+
+  const tags = forum ? readTags() : [];
+  if (tags.length) data.tags = tags;
+
+  if (isEdit() && !forum) data.messageId = field("message").value.trim();
   return data;
 };
 
@@ -305,12 +326,20 @@ const embedNode = (embed, color) => {
 
 const syncMode = () => {
   const panel = isPanel();
-  const editing = isEdit();
+  const forum = isForum();
+  field("action").querySelector('option[value="edit"]').disabled = forum;
+  if (forum && isEdit()) field("action").value = "send";
+
+  const editing = !forum && isEdit();
   panelSection.hidden = !panel;
+  forumSection.hidden = !forum;
   placeholderField.hidden = !panel || field("layout").value !== "select";
   messageField.hidden = !editing;
 
-  if (editing) {
+  if (forum) {
+    editorTitle.textContent = "Forum post builder";
+    editorDesc.textContent = "Compose the embed, add a post title, then create a forum post.";
+  } else if (editing) {
     editorTitle.textContent = panel ? "Edit role panel" : "Edit embed";
     editorDesc.textContent = panel
       ? "Update the panel embed and components on an existing message."
@@ -323,12 +352,18 @@ const syncMode = () => {
   }
 
   const method = editing ? "PATCH" : "POST";
-  const path = panel ? "/roles/panel" : editing ? "/messages" : "/send";
+  const path = panel ? "/roles/panel" : forum ? "/forum/posts" : editing ? "/messages" : "/send";
   const endpoint = method + " " + path;
   endpointEl.textContent = endpoint;
   jsonEndpointEl.textContent = endpoint;
 
-  const label = editing ? "Save changes" : panel ? "Send role panel" : "Send embed";
+  const label = editing
+    ? "Save changes"
+    : panel
+      ? "Send role panel"
+      : forum
+        ? "Create forum post"
+        : "Send embed";
   sendButton.textContent = label;
   sendButton.title = label + " (Ctrl or ⌘ + Enter)";
 };
@@ -372,9 +407,18 @@ const render = () => {
   const embed = buildEmbed();
   const color = normalizeHex(field("colorHex").value) || DEFAULT_COLOR;
   const panel = isPanel();
+  const forum = isForum();
   const shown = panel && !hasContent(embed) ? DEFAULT_PANEL_EMBED : embed;
 
   previewEl.replaceChildren();
+
+  if (forum) {
+    const name = field("forumName").value.trim();
+    const title = node("div", "forum-name");
+    title.textContent = name || "Forum post title";
+    title.classList.toggle("empty", !name);
+    previewEl.append(title);
+  }
 
   if (hasContent(shown)) {
     previewEl.append(embedNode(shown, color));
@@ -454,7 +498,9 @@ const restore = () => {
       field("color").value = color;
       field("colorHex").value = color;
       field("timestamp").checked = Boolean(data.timestamp);
-      if (data.type === "embed" || data.type === "panel") field("type").value = data.type;
+      if (data.type === "embed" || data.type === "panel" || data.type === "forum") {
+        field("type").value = data.type;
+      }
       if (data.action === "send" || data.action === "edit") field("action").value = data.action;
       if (data.mode === "toggle" || data.mode === "unique" || data.mode === "add") {
         field("mode").value = data.mode;
@@ -488,7 +534,8 @@ const send = async () => {
   if (sendButton.disabled) return;
 
   const panel = isPanel();
-  const editing = isEdit();
+  const forum = isForum();
+  const editing = !forum && isEdit();
   const data = payload();
   if (!/^\d{17,20}$/.test(data.channelId)) {
     invalidate("channel", true);
@@ -529,6 +576,35 @@ const send = async () => {
       note("The embed is over the 6,000 character limit.", "bad");
       return;
     }
+  } else if (forum) {
+    if (!data.name) {
+      invalidate("forumName", true);
+      note("Enter a post title.", "bad");
+      field("forumName").focus();
+      return;
+    }
+    invalidate("forumName", false);
+
+    const tags = data.tags ?? [];
+    if (tags.length > 5) {
+      note("A forum post can have at most 5 tags.", "bad");
+      field("forumTags").focus();
+      return;
+    }
+    if (!tags.every((tag) => ROLE_ID.test(tag))) {
+      note("Tag IDs must be 17–20 digits.", "bad");
+      field("forumTags").focus();
+      return;
+    }
+
+    if (!hasContent(data.embeds[0])) {
+      note("Add a title, description, or field first.", "bad");
+      return;
+    }
+    if (embedLength(data.embeds[0]) > 6000) {
+      note("The embed is over the 6,000 character limit.", "bad");
+      return;
+    }
   } else {
     if (!hasContent(data.embeds[0])) {
       note("Add a title, description, or field first.", "bad");
@@ -549,11 +625,12 @@ const send = async () => {
   }
   invalidate("secret", false);
 
-  const path = panel ? "/roles/panel" : editing ? "/messages" : "/send";
+  const path = panel ? "/roles/panel" : forum ? "/forum/posts" : editing ? "/messages" : "/send";
   sendButton.disabled = true;
   sendButton.setAttribute("aria-busy", "true");
-  sendButton.textContent = editing ? "Saving…" : "Sending…";
-  note(editing ? "Saving…" : "Sending…");
+  const busy = editing ? "Saving…" : forum ? "Creating…" : "Sending…";
+  sendButton.textContent = busy;
+  note(busy);
 
   try {
     const response = await fetch(path, {
@@ -564,30 +641,38 @@ const send = async () => {
     });
     const result = await response.json().catch(() => null);
     if (response.ok) {
-      let messageId = null;
-      if (typeof result?.messageId === "string") messageId = result.messageId;
-      else if (typeof result?.id === "string") messageId = result.id;
-
-      if (messageId) {
-        lastMessage = { id: messageId, type: panel ? "panel" : "embed" };
-        field("message").value = messageId;
-        editLastButton.hidden = false;
-        saveDraft();
-      }
-
-      if (editing) {
+      if (forum) {
+        const threadId = typeof result?.threadId === "string" ? result.threadId : null;
         note(
-          `Updated ${panel ? "role panel" : "message"} ${messageId ?? data.messageId} in ${data.channelId}.`,
+          "Created forum post in " + data.channelId + (threadId ? ` (${threadId})` : "") + ".",
           "ok",
         );
       } else {
-        note(
-          (panel ? "Posted role panel to " : "Sent to ") +
-            data.channelId +
-            (messageId ? ` (${messageId})` : "") +
-            ".",
-          "ok",
-        );
+        let messageId = null;
+        if (typeof result?.messageId === "string") messageId = result.messageId;
+        else if (typeof result?.id === "string") messageId = result.id;
+
+        if (messageId) {
+          lastMessage = { id: messageId, type: panel ? "panel" : "embed" };
+          field("message").value = messageId;
+          editLastButton.hidden = false;
+          saveDraft();
+        }
+
+        if (editing) {
+          note(
+            `Updated ${panel ? "role panel" : "message"} ${messageId ?? data.messageId} in ${data.channelId}.`,
+            "ok",
+          );
+        } else {
+          note(
+            (panel ? "Posted role panel to " : "Sent to ") +
+              data.channelId +
+              (messageId ? ` (${messageId})` : "") +
+              ".",
+            "ok",
+          );
+        }
       }
     } else note(problem(result, response.status), "bad");
   } catch (error) {
@@ -639,6 +724,7 @@ const reset = () => {
   invalidate("channel", false);
   invalidate("secret", false);
   invalidate("message", false);
+  invalidate("forumName", false);
   lastMessage = null;
   editLastButton.hidden = true;
   note();
@@ -649,7 +735,9 @@ const reset = () => {
 
 form.addEventListener("input", (event) => {
   const id = event.target.id;
-  if (id === "channel" || id === "secret" || id === "message") invalidate(id, false);
+  if (id === "channel" || id === "secret" || id === "message" || id === "forumName") {
+    invalidate(id, false);
+  }
   if (id === "type" || id === "layout" || id === "action") syncMode();
   if (id === "color") field("colorHex").value = event.target.value;
   else if (id === "colorHex") {

@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="dark" />
     <meta
       name="description"
-      content="Compose and preview a Discord embed or role panel, then send or edit it in a channel."
+      content="Compose and preview a Discord embed, role panel or forum post, then send it to a channel."
     />
     <title>mao embed builder</title>
     <link rel="stylesheet" href="/builder.css" />
@@ -63,6 +63,7 @@
               <select id="type" name="type">
                 <option value="embed">Embed</option>
                 <option value="panel">Role panel</option>
+                <option value="forum">Forum post</option>
               </select>
             </label>
             <label>
@@ -161,6 +162,39 @@
             <strong>Manage Roles</strong>
             and its highest role must be above every listed role. Leave the embed empty to use the
             default “Roles” embed.
+          </p>
+        </fieldset>
+
+        <fieldset id="forum-section" class="section" hidden>
+          <legend class="section-head">
+            <span class="section-index">02</span>
+            <span class="section-title">Forum post</span>
+          </legend>
+          <div class="row">
+            <label>
+              <span>Post title</span>
+              <input
+                id="forumName"
+                name="forumName"
+                type="text"
+                maxlength="100"
+                placeholder="How to report a bug"
+              />
+            </label>
+            <label>
+              <span>Tag IDs</span>
+              <input
+                id="forumTags"
+                name="forumTags"
+                type="text"
+                spellcheck="false"
+                placeholder="123456789012345678, 234567890123456789"
+              />
+            </label>
+          </div>
+          <p class="hint">
+            Up to 5 tag IDs, separated by commas or spaces. Tags are required when the forum
+            requires them. The embed below becomes the post body.
           </p>
         </fieldset>
 
