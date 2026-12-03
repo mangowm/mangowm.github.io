@@ -9,7 +9,7 @@ Discord app for the mangowm server.
 - Messages and reactions earn XP; a level-up gets a card in the channel.
 - `/leaderboard [user]` renders the top 10 and a member's rank as a card.
 - Github feed activites: push, pull request, issue, discussion and release
-- `POST /send` posts validated embeds to a channel.
+- `POST /send` posts validated embeds and up to 10 file attachments to a channel.
 - `PATCH /messages` edits an embed message the bot sent.
 - `POST /levels/import` and `GET /levels/export` move XP in and out as `user_id,xp` CSV.
 - `POST /roles/panel` posts an embed with buttons or a select menu that add, remove or swap server roles.

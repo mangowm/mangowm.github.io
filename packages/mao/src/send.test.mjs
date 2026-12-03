@@ -17,6 +17,17 @@ const send = (body, secret = SECRET) =>
 
 const run = (request) => handle(request, env, deps);
 
+function sendFile(body, file, secret = SECRET) {
+  const form = new FormData();
+  form.set("payload_json", JSON.stringify(body));
+  form.set("files[0]", new Blob([file.data], { type: file.type }), file.filename);
+  return new Request("https://worker.test/send", {
+    method: "POST",
+    headers: { "x-gateway-secret": secret },
+    body: form,
+  });
+}
+
 function stubDiscord(status = 200, body = "{}") {
   const calls = [];
   vi.stubGlobal(
@@ -56,6 +67,97 @@ describe("send endpoint", () => {
     expect(calls[0].init.headers["user-agent"]).toContain("DiscordBot");
 
     expect(JSON.parse(calls[0].init.body)).toEqual({ embeds: EMBEDS });
+  });
+
+  it("uploads one file with validated embeds", async () => {
+    const calls = stubDiscord(200, '{"id":"1"}');
+    const response = await run(
+      sendFile(
+        { channelId: CHANNEL, embeds: [{ title: "  Hello  " }] },
+        { data: "file bytes", type: "text/plain", filename: "notes.txt" },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].init.headers["content-type"]).toBeUndefined();
+    expect(calls[0].init.body).toBeInstanceOf(FormData);
+    expect(calls[0].init.body.get("payload_json")).toBe(
+      JSON.stringify({
+        embeds: [{ title: "Hello" }],
+        attachments: [{ id: 0, filename: "notes.txt" }],
+      }),
+    );
+    const uploaded = calls[0].init.body.get("files[0]");
+    expect(uploaded.name).toBe("notes.txt");
+    expect(uploaded.type).toBe("text/plain");
+    expect(await uploaded.text()).toBe("file bytes");
+  });
+
+  it("uploads multiple files with indexed attachment metadata", async () => {
+    const calls = stubDiscord();
+    const form = new FormData();
+    form.set("payload_json", JSON.stringify({ channelId: CHANNEL, embeds: EMBEDS }));
+    form.set("files[0]", new Blob(["first"]), "first.txt");
+    form.set("files[1]", new Blob(["second"]), "second.txt");
+    const response = await run(
+      new Request("https://worker.test/send", {
+        method: "POST",
+        headers: { "x-gateway-secret": SECRET },
+        body: form,
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls[0].init.body.get("payload_json")).toBe(
+      JSON.stringify({
+        embeds: EMBEDS,
+        attachments: [
+          { id: 0, filename: "first.txt" },
+          { id: 1, filename: "second.txt" },
+        ],
+      }),
+    );
+    expect(calls[0].init.body.get("files[0]").name).toBe("first.txt");
+    expect(calls[0].init.body.get("files[1]").name).toBe("second.txt");
+  });
+
+  it("rejects more than ten files", async () => {
+    const calls = stubDiscord();
+    const form = new FormData();
+    form.set("payload_json", JSON.stringify({ channelId: CHANNEL, embeds: EMBEDS }));
+    for (let index = 0; index < 11; index += 1) {
+      form.set(`files[${index}]`, new Blob(["x"]), `${index}.txt`);
+    }
+    const response = await run(
+      new Request("https://worker.test/send", {
+        method: "POST",
+        headers: { "x-gateway-secret": SECRET },
+        body: form,
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "at most 10 files are supported" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects an empty upload", async () => {
+    const calls = stubDiscord();
+    const response = await run(
+      sendFile(
+        { channelId: CHANNEL, embeds: EMBEDS },
+        {
+          data: "",
+          type: "text/plain",
+          filename: "empty.txt",
+        },
+      ),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "file is empty" });
+    expect(calls).toHaveLength(0);
   });
 
   it("normalizes embeds before posting", async () => {
