@@ -26,7 +26,7 @@ const EMBED_KEYS = new Set([
 
 class EmbedError extends Error {}
 
-export function buildEmbeds(input) {
+export function buildEmbeds(input, { attachmentNames = [] } = {}) {
   if (!Array.isArray(input) || input.length === 0) {
     return { error: "embeds must be a non-empty array" };
   }
@@ -36,7 +36,12 @@ export function buildEmbeds(input) {
   }
 
   try {
-    const embeds = input.map((embed, index) => buildEmbed(embed, `embeds[${index}]`));
+    const attachments = new Map();
+    for (const filename of attachmentNames) {
+      const key = normalizeFilename(filename);
+      attachments.set(key, (attachments.get(key) ?? 0) + 1);
+    }
+    const embeds = input.map((embed, index) => buildEmbed(embed, `embeds[${index}]`, attachments));
     const total = embeds.reduce((sum, embed) => sum + embedLength(embed), 0);
 
     if (total > TOTAL_CHARACTERS) {
@@ -50,7 +55,7 @@ export function buildEmbeds(input) {
   }
 }
 
-function buildEmbed(input, path) {
+function buildEmbed(input, path, attachmentNames) {
   if (!isObject(input)) throw new EmbedError(`${path} must be an object`);
 
   const unknown = Object.keys(input).filter((key) => !EMBED_KEYS.has(key));
@@ -78,10 +83,10 @@ function buildEmbed(input, path) {
   const footer = buildFooter(input.footer, `${path}.footer`);
   if (footer) embed.footer = footer;
 
-  const image = buildMedia(input.image, `${path}.image`);
+  const image = buildMedia(input.image, `${path}.image`, attachmentNames);
   if (image) embed.image = image;
 
-  const thumbnail = buildMedia(input.thumbnail, `${path}.thumbnail`);
+  const thumbnail = buildMedia(input.thumbnail, `${path}.thumbnail`, attachmentNames);
   if (thumbnail) embed.thumbnail = thumbnail;
 
   const author = buildAuthor(input.author, `${path}.author`);
@@ -117,7 +122,7 @@ function buildFooter(input, path) {
   return footer;
 }
 
-function buildMedia(input, path) {
+function buildMedia(input, path, attachmentNames) {
   if (input === undefined) return null;
   if (!isObject(input)) throw new EmbedError(`${path} must be an object`);
 
@@ -126,7 +131,7 @@ function buildMedia(input, path) {
     throw new EmbedError(`${path} has unsupported fields: ${unknown.join(", ")}`);
   }
 
-  const url = requiredUrl(input.url, `${path}.url`);
+  const url = mediaUrl(input.url, `${path}.url`, attachmentNames);
   return { url };
 }
 
@@ -225,6 +230,29 @@ function requiredUrl(value, path) {
   }
 
   return url.href;
+}
+
+function normalizeFilename(filename) {
+  return filename.normalize("NFC").toLowerCase();
+}
+
+function mediaUrl(value, path, attachmentNames) {
+  if (typeof value !== "string") throw new EmbedError(`${path} must be a URL string`);
+
+  const attachment = /^attachment:\/\/(.+)$/i.exec(value.trim());
+  if (attachment) {
+    const filename = attachment[1];
+    const matches = attachmentNames.get(normalizeFilename(filename)) ?? 0;
+    if (matches === 0) {
+      throw new EmbedError(`${path} references an attachment that is not being uploaded`);
+    }
+    if (matches > 1) {
+      throw new EmbedError(`${path} references an ambiguous attachment filename`);
+    }
+    return `attachment://${filename}`;
+  }
+
+  return requiredUrl(value, path);
 }
 
 function date(value, path) {

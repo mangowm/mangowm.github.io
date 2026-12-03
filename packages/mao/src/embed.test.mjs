@@ -76,6 +76,45 @@ describe("embed builder", () => {
     });
   });
 
+  it("allows embed media URLs that refer to uploaded attachments", () => {
+    expect(
+      buildEmbeds([{ image: { url: "attachment://screenshot.PNG" } }], {
+        attachmentNames: ["screenshot.PNG"],
+      }).embeds[0].image.url,
+    ).toBe("attachment://screenshot.PNG");
+    expect(
+      buildEmbeds([{ thumbnail: { url: "attachment://café.png" } }], {
+        attachmentNames: ["cafe\u0301.png"],
+      }).embeds[0].thumbnail.url,
+    ).toBe("attachment://café.png");
+  });
+
+  it("rejects attachment URLs without a matching uploaded filename", () => {
+    expect(
+      buildEmbeds([{ image: { url: "attachment://missing.png" } }], {
+        attachmentNames: ["present.png"],
+      }),
+    ).toEqual({
+      error: "embeds[0].image.url references an attachment that is not being uploaded",
+    });
+  });
+
+  it("rejects attachment URLs when matching filenames are ambiguous", () => {
+    expect(
+      buildEmbeds([{ image: { url: "attachment://same.png" } }], {
+        attachmentNames: ["same.png", "SAME.PNG"],
+      }),
+    ).toEqual({
+      error: "embeds[0].image.url references an ambiguous attachment filename",
+    });
+  });
+
+  it("rejects malformed attachment URLs", () => {
+    expect(build({ title: "x", image: { url: "attachment://" } })).toEqual({
+      error: "embeds[0].image.url must be an http or https URL",
+    });
+  });
+
   it("rejects non-http urls", () => {
     expect(build({ title: "x", url: "ftp://example.com" })).toEqual({
       error: "embeds[0].url must be an http or https URL",

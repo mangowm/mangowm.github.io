@@ -25,7 +25,7 @@ export async function sendMessage(request, env) {
     return bad(`unsupported fields: ${unknown.join(", ")}`);
   }
 
-  const built = buildEmbeds(embeds);
+  const built = buildEmbeds(embeds, { attachmentNames: files.map((file) => file.filename) });
   if (built.error) return bad(built.error);
 
   let response;

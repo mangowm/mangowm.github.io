@@ -58,7 +58,9 @@ export async function createForumPost(request, env) {
 
   let embeds = null;
   if (body.embeds !== undefined) {
-    const built = buildEmbeds(body.embeds);
+    const built = buildEmbeds(body.embeds, {
+      attachmentNames: image ? [image.filename] : [],
+    });
     if (built.error) return bad(built.error);
     embeds = built.embeds;
   }

@@ -69,6 +69,40 @@ describe("send endpoint", () => {
     expect(JSON.parse(calls[0].init.body)).toEqual({ embeds: EMBEDS });
   });
 
+  it("uses uploaded files in embed image URLs", async () => {
+    const calls = stubDiscord();
+    const response = await run(
+      sendFile(
+        {
+          channelId: CHANNEL,
+          embeds: [{ title: "Screenshot", image: { url: "attachment://screen.png" } }],
+        },
+        { data: "image bytes", type: "image/png", filename: "screen.png" },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    const payload = JSON.parse(calls[0].init.body.get("payload_json"));
+    expect(payload.embeds[0].image.url).toBe("attachment://screen.png");
+    expect(payload.attachments).toEqual([{ id: 0, filename: "screen.png" }]);
+  });
+
+  it("rejects embed image references without a matching attachment", async () => {
+    const calls = stubDiscord();
+    const response = await run(
+      send({
+        channelId: CHANNEL,
+        embeds: [{ title: "Missing", image: { url: "attachment://missing.png" } }],
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "embeds[0].image.url references an attachment that is not being uploaded",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   it("uploads one file with validated embeds", async () => {
     const calls = stubDiscord(200, '{"id":"1"}');
     const response = await run(

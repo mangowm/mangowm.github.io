@@ -76,6 +76,27 @@ describe("forum posts endpoint", () => {
     });
   });
 
+  it("allows a forum PNG to be referenced by its embed image URL", async () => {
+    const calls = stubDiscord();
+    const response = await handle(
+      forumRequest(
+        {
+          channelId: CHANNEL,
+          name: "Image embed",
+          embeds: [{ title: "Screenshot", image: { url: "attachment://image.png" } }],
+        },
+        [{ data: png, filename: "image.png" }],
+      ),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(201);
+    expect(JSON.parse(calls[1].init.body.get("payload_json")).message.embeds[0].image.url).toBe(
+      "attachment://image.png",
+    );
+  });
+
   it("forwards one valid PNG as an indexed multipart attachment", async () => {
     const calls = stubDiscord();
     const response = await handle(
