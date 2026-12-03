@@ -134,7 +134,7 @@ function memberFallback(interaction, ranked, target) {
   const xp = row?.xp ?? 0;
   const level = levelFromXp(xp);
   const member = interaction.data?.resolved?.members?.[target];
-  const avatar = memberAvatarUrl({ ...member, guild_id: interaction.guild_id, user }, 128);
+  const avatar = memberAvatarUrl({ ...member, guild_id: interaction.guild_id, user });
 
   const embed = {
     color: LEVEL_COLOR,

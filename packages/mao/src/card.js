@@ -82,12 +82,13 @@ function renderOptions(width, height) {
 }
 
 const LIMITS = { eyebrow: 32, title: 64, subtitle: 120 };
+const AVATAR_SIZE = 128;
 
-export function avatarUrl(user, size = 128) {
+export function avatarUrl(user) {
   if (!user?.id) return null;
 
   if (user.avatar) {
-    return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=${size}`;
+    return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=${AVATAR_SIZE}`;
   }
 
   const legacy = user.discriminator && user.discriminator !== "0";
@@ -96,15 +97,15 @@ export function avatarUrl(user, size = 128) {
   return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
 }
 
-export function memberAvatarUrl(member, size = 128) {
+export function memberAvatarUrl(member) {
   const user = member?.user;
   if (!user?.id) return null;
 
   if (member.avatar && member.guild_id) {
-    return `https://cdn.discordapp.com/guilds/${member.guild_id}/users/${user.id}/avatars/${member.avatar}.png?size=${size}`;
+    return `https://cdn.discordapp.com/guilds/${member.guild_id}/users/${user.id}/avatars/${member.avatar}.png?size=${AVATAR_SIZE}`;
   }
 
-  return avatarUrl(user, size);
+  return avatarUrl(user);
 }
 
 export function renderCard(props) {

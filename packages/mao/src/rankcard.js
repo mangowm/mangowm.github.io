@@ -287,7 +287,7 @@ function hintNode() {
 }
 
 function avatarNode(member, size, marginRight) {
-  const src = member?.avatar || member?.user?.avatar ? memberAvatarUrl(member, size) : null;
+  const src = member?.avatar || member?.user?.avatar ? memberAvatarUrl(member) : null;
 
   if (src) {
     return image({
