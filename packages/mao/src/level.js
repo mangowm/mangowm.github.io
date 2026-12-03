@@ -5,15 +5,23 @@ const XP_MIN = 15;
 const XP_MAX = 40;
 const XP_COOLDOWN = 60_000;
 const MESSAGE_TYPES = new Set([0, 19, 21]);
+const REACTION_XP = 25;
+const REACTION_COOLDOWN = 300_000;
 
 export function ensureLevels(sql) {
   sql.exec(
     `CREATE TABLE IF NOT EXISTS levels (
       user_id TEXT PRIMARY KEY,
       xp INTEGER NOT NULL,
-      last_xp_at INTEGER NOT NULL
+      last_xp_at INTEGER NOT NULL,
+      last_reaction_at INTEGER NOT NULL DEFAULT 0
     ) WITHOUT ROWID`,
   );
+
+  const columns = sql.exec("PRAGMA table_info(levels)").toArray();
+  if (!columns.some((column) => column.name === "last_reaction_at")) {
+    sql.exec("ALTER TABLE levels ADD COLUMN last_reaction_at INTEGER NOT NULL DEFAULT 0");
+  }
 }
 
 // Inverts the total-XP curve 50L² + 25L.
@@ -42,20 +50,42 @@ export function levelBody(message, level, hasCard) {
   return { content: `${levelName(message)} reached level ${level}` };
 }
 
-export async function levelUp(message, env, sql) {
+export async function messageXp(message, env, sql) {
   const channelId = env.LEVEL_CHANNEL_ID;
   if (!channelId) return "no-channel";
-  if (!eligible(message)) return "ignored";
+  if (!eligibleMessage(message)) return "ignored";
 
-  const level = awardXp(sql, message);
+  const xp = XP_MIN + Math.floor(Math.random() * (XP_MAX - XP_MIN + 1));
+  const level = awardXp(sql, message.author.id, xp, "last_xp_at", XP_COOLDOWN);
   if (!level) return "no-level";
 
+  return postLevel(env, channelId, message, level);
+}
+
+export async function reactionXp(reaction, env, sql) {
+  const channelId = env.LEVEL_CHANNEL_ID;
+  if (!channelId) return "no-channel";
+  if (!eligibleReaction(reaction)) return "ignored";
+
+  const level = awardXp(sql, reaction.user_id, REACTION_XP, "last_reaction_at", REACTION_COOLDOWN);
+  if (!level) return "no-level";
+
+  const message = {
+    guild_id: reaction.guild_id,
+    member: reaction.member,
+    author: reaction.member.user,
+  };
+
+  return postLevel(env, channelId, message, level);
+}
+
+async function postLevel(env, channelId, message, level) {
   const card = await cardAttachment(levelProps(message, level));
   const response = await postCard(env, channelId, levelBody(message, level, Boolean(card)), card);
   return response.ok ? "posted" : `post ${response.status}`;
 }
 
-function eligible(message) {
+function eligibleMessage(message) {
   return Boolean(
     message.guild_id &&
     !message.author?.bot &&
@@ -65,24 +95,29 @@ function eligible(message) {
   );
 }
 
-function awardXp(sql, message) {
-  const row = sql
-    .exec("SELECT xp, last_xp_at FROM levels WHERE user_id = ?", message.author.id)
-    .toArray()[0];
+function eligibleReaction(reaction) {
+  return Boolean(
+    reaction.guild_id && reaction.user_id && reaction.member?.user && !reaction.member.user.bot,
+  );
+}
+
+function awardXp(sql, userId, xp, column, cooldown) {
+  const row = sql.exec(`SELECT xp, ${column} FROM levels WHERE user_id = ?`, userId).toArray()[0];
 
   const now = Date.now();
-  if (row && now - row.last_xp_at < XP_COOLDOWN) return null;
+  if (row && now - row[column] < cooldown) return null;
 
   const before = row?.xp ?? 0;
-  const after = before + XP_MIN + Math.floor(Math.random() * (XP_MAX - XP_MIN + 1));
+  const after = before + xp;
   const level = levelFromXp(after);
 
   sql.exec(
-    `INSERT INTO levels (user_id, xp, last_xp_at) VALUES (?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET xp = excluded.xp, last_xp_at = excluded.last_xp_at`,
-    message.author.id,
+    `INSERT INTO levels (user_id, xp, last_xp_at, last_reaction_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET xp = excluded.xp, ${column} = excluded.${column}`,
+    userId,
     after,
-    now,
+    column === "last_xp_at" ? now : 0,
+    column === "last_reaction_at" ? now : 0,
   );
 
   return level > levelFromXp(before) ? level : null;

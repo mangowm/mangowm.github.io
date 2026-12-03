@@ -1,11 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { boostMessage, isBoost } from "./boost.js";
-import { ensureLevels, levelUp } from "./level.js";
+import { ensureLevels, messageXp, reactionXp } from "./level.js";
 import { previewMessage } from "./preview.js";
 import { welcomeMember } from "./welcome.js";
 
 const GATEWAY = "wss://gateway.discord.gg";
-const INTENTS = (1 << 0) | (1 << 1) | (1 << 9) | (1 << 15);
+const INTENTS = (1 << 0) | (1 << 1) | (1 << 9) | (1 << 10) | (1 << 15);
 const MAX_DELAY = 60_000;
 const KEEPALIVE = 60_000;
 const SEEN_LIMIT = 200;
@@ -25,6 +25,7 @@ export class Gateway extends DurableObject {
   lastWelcome = null;
   lastBoost = null;
   lastLevel = null;
+  lastReaction = null;
   seen = new Set();
 
   constructor(ctx, env) {
@@ -93,6 +94,7 @@ export class Gateway extends DurableObject {
       lastWelcome: this.lastWelcome,
       lastBoost: this.lastBoost,
       lastLevel: this.lastLevel,
+      lastReaction: this.lastReaction,
     };
   }
 
@@ -178,9 +180,10 @@ export class Gateway extends DurableObject {
       if (isBoost(data)) this.boost(data);
       else {
         this.preview(data);
-        this.level(data);
+        this.message(data);
       }
     }
+    if (type === "MESSAGE_REACTION_ADD") this.reaction(data);
     if (type === "GUILD_MEMBER_ADD") this.welcome(data);
   }
 
@@ -265,15 +268,28 @@ export class Gateway extends DurableObject {
     );
   }
 
-  level(data) {
+  message(data) {
     this.ctx.waitUntil(
-      levelUp(data, this.env, this.ctx.storage.sql)
+      messageXp(data, this.env, this.ctx.storage.sql)
         .then((outcome) => {
           this.lastLevel = { at: Date.now(), outcome };
         })
         .catch((error) => {
           this.lastLevel = { at: Date.now(), outcome: "failed" };
           console.error("level failed", error);
+        }),
+    );
+  }
+
+  reaction(data) {
+    this.ctx.waitUntil(
+      reactionXp(data, this.env, this.ctx.storage.sql)
+        .then((outcome) => {
+          this.lastReaction = { at: Date.now(), outcome };
+        })
+        .catch((error) => {
+          this.lastReaction = { at: Date.now(), outcome: "failed" };
+          console.error("reaction failed", error);
         }),
     );
   }
