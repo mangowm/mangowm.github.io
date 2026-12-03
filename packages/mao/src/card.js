@@ -1,5 +1,5 @@
 import { render } from "takumi-js";
-import { container, image, text } from "takumi-js/helpers";
+import { container, googleFonts, image, text } from "takumi-js/helpers";
 import { post, postFiles } from "./discord.js";
 
 const CARD_WIDTH = 800;
@@ -18,7 +18,8 @@ const IMAGES = {
   maxBytes: 2 * 1024 * 1024,
   allowUrl: (url) => {
     try {
-      return new URL(url).hostname === "cdn.discordapp.com";
+      const host = new URL(url).hostname;
+      return host === "cdn.discordapp.com" || host === "cdn.jsdelivr.net";
     } catch {
       return false;
     }
@@ -26,12 +27,59 @@ const IMAGES = {
   throwOnError: false,
 };
 
+const BODY_FONT = "Geist";
+const DISPLAY_FONT = "Bricolage Grotesque";
+const MONO_FONT = "Geist Mono";
+
+const NOTO_FONTS = [
+  "Noto Sans",
+  "Noto Sans JP",
+  "Noto Sans KR",
+  "Noto Sans SC",
+  "Noto Sans TC",
+  "Noto Sans Arabic",
+  "Noto Sans Hebrew",
+  "Noto Sans Thai",
+  "Noto Sans Devanagari",
+];
+
+const FONT_FAMILIES = [BODY_FONT, ...NOTO_FONTS];
+
+export const FONT_FAMILY = FONT_FAMILIES.join(", ");
+export const DISPLAY_FAMILY = [DISPLAY_FONT, ...FONT_FAMILIES].join(", ");
+export const MONO_FAMILY = [MONO_FONT, ...FONT_FAMILIES].join(", ");
+
+// Geist ships with Takumi. Every other family is fetched explicitly.
+const WEB_FONTS = [
+  { name: DISPLAY_FONT, weight: 700 },
+  { name: MONO_FONT, weight: "400..700" },
+  ...NOTO_FONTS.map((name) => ({ name, weight: "400..700" })),
+];
+
 const OPTIONS = {
-  width: CARD_WIDTH,
-  height: CARD_HEIGHT,
   format: "webp",
   images: IMAGES,
 };
+
+let fontsPromise;
+
+function webFonts() {
+  fontsPromise ??= googleFonts({ families: WEB_FONTS }).catch((error) => {
+    fontsPromise = undefined;
+    throw error;
+  });
+
+  return fontsPromise;
+}
+
+function renderOptions(width, height) {
+  return {
+    ...OPTIONS,
+    width,
+    height,
+    fonts: webFonts(),
+  };
+}
 
 const LIMITS = { eyebrow: 32, title: 64, subtitle: 120 };
 
@@ -60,17 +108,25 @@ export function memberAvatarUrl(member, size = 128) {
 }
 
 export function renderCard(props) {
-  return render(cardTree(props), OPTIONS);
+  return renderGraphic(cardTree(props), CARD_WIDTH, CARD_HEIGHT);
 }
 
-export async function cardAttachment(props) {
+export function renderGraphic(tree, width, height) {
+  return render(tree, renderOptions(width, height));
+}
+
+export async function graphicAttachment(tree, width, height, filename) {
   try {
-    const data = await renderCard(props);
-    return { data, filename: "card.webp", type: "image/webp" };
+    const data = await renderGraphic(tree, width, height);
+    return { data, filename, type: "image/webp" };
   } catch (error) {
     console.error("card render failed", error?.message ?? error);
     return null;
   }
+}
+
+export function cardAttachment(props) {
+  return graphicAttachment(cardTree(props), CARD_WIDTH, CARD_HEIGHT, "card.webp");
 }
 
 export function postCard(env, channelId, body, card) {
@@ -99,7 +155,7 @@ function cardTree({ eyebrow, title, subtitle, avatar }) {
       padding: "0 44px",
       overflow: "hidden",
       backgroundColor: COLORS.background,
-      fontFamily: "Geist",
+      fontFamily: FONT_FAMILY,
     },
     children: [avatar && avatarNode(avatar), details({ eyebrow, title, subtitle })].filter(Boolean),
   });
@@ -135,6 +191,7 @@ function details({ eyebrow, title, subtitle }) {
     children: [
       label && eyebrowNode(label),
       text(heading, {
+        fontFamily: DISPLAY_FAMILY,
         fontSize: 40,
         fontWeight: 700,
         letterSpacing: "-0.02em",
@@ -168,6 +225,7 @@ function eyebrowNode(label) {
         },
       }),
       text(label, {
+        fontFamily: MONO_FAMILY,
         fontSize: 12,
         fontWeight: 600,
         letterSpacing: "0.16em",
