@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { boostMessage, isBoost } from "./boost.js";
-import { ensureLevels, messageXp, reactionXp } from "./level.js";
+import { ensureLevels, messageXp, reactionXp, restoreLevelRole } from "./level.js";
 import { previewMessage } from "./preview.js";
 import { welcomeMember } from "./welcome.js";
 
@@ -30,10 +30,10 @@ export class Gateway extends DurableObject {
 
   constructor(ctx, env) {
     super(ctx, env);
-    if (!env.DISCORD_BOT_TOKEN) return;
 
     ctx.blockConcurrencyWhile(async () => {
       ensureLevels(this.ctx.storage.sql);
+      if (!env.DISCORD_BOT_TOKEN) return;
       await this.keepalive();
       this.dial();
     });
@@ -252,6 +252,14 @@ export class Gateway extends DurableObject {
           this.lastWelcome = { at: Date.now(), outcome: "failed" };
           console.error("welcome failed", error);
         }),
+    );
+
+    this.ctx.waitUntil(
+      restoreLevelRole(data, this.env, this.ctx.storage.sql)
+        .then((tier) => {
+          if (tier) this.lastLevel = { at: Date.now(), outcome: `restored ${tier.name}` };
+        })
+        .catch((error) => console.error("level role restore failed", error)),
     );
   }
 

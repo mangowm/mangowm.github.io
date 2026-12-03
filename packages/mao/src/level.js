@@ -1,4 +1,7 @@
 import { cardAttachment, memberAvatarUrl, postCard } from "./card.js";
+import { roleChanges, tierFor, tiersFromEnv } from "./levelroles.js";
+import { applyRole } from "./roles.js";
+import { levelFromXp } from "./xp.js";
 
 export const LEVEL_COLOR = 0xffba1d;
 const XP_MIN = 15;
@@ -24,24 +27,26 @@ export function ensureLevels(sql) {
   }
 }
 
-// Total XP needed to reach a level on the 50L² + 25L curve.
-export function xpForLevel(level) {
-  return 50 * level * level + 25 * level;
-}
-
-// Inverts the total-XP curve 50L² + 25L.
-export function levelFromXp(xp) {
-  return Math.floor((-25 + Math.sqrt(625 + 200 * xp)) / 100);
-}
-
-export function levelName(message) {
+function levelName(message) {
   return message.member?.nick || message.author.global_name || message.author.username;
 }
 
-export function levelProps(message, level) {
+/** @typedef {{ tier?: { name: string } | null, rank?: number | null }} LevelOptions */
+
+/**
+ * @param {object} message
+ * @param {number} level
+ * @param {LevelOptions} [options]
+ */
+export function levelProps(message, level, { tier = null, rank = null } = {}) {
+  const subtitle = [tier ? `Earned ${tier.name}` : null, rank ? `Rank #${rank}` : null]
+    .filter(Boolean)
+    .join(" · ");
+
   return {
     eyebrow: "Level up",
     title: `${levelName(message)} reached level ${level}`,
+    ...(subtitle ? { subtitle } : {}),
     avatar: memberAvatarUrl({
       ...message.member,
       guild_id: message.guild_id,
@@ -50,43 +55,101 @@ export function levelProps(message, level) {
   };
 }
 
-export function levelBody(message, level, hasCard) {
-  if (hasCard) return { embeds: [{ color: LEVEL_COLOR }] };
-  return { content: `${levelName(message)} reached level ${level}` };
+/**
+ * @param {object} message
+ * @param {number} level
+ * @param {boolean} hasCard
+ * @param {LevelOptions} [options]
+ */
+export function levelBody(message, level, hasCard, { tier = null, rank = null } = {}) {
+  const parts = [`${levelName(message)} reached level ${level}`];
+  if (tier) parts.push(`earned ${tier.name}`);
+  if (rank) parts.push(`rank #${rank}`);
+  const detail = parts.join(" · ");
+
+  if (hasCard) return { embeds: [{ color: LEVEL_COLOR, description: detail }] };
+  return { content: detail };
 }
 
 export async function messageXp(message, env, sql) {
-  const channelId = env.LEVEL_CHANNEL_ID;
-  if (!channelId) return "no-channel";
   if (!eligibleMessage(message)) return "ignored";
 
   const xp = XP_MIN + Math.floor(Math.random() * (XP_MAX - XP_MIN + 1));
-  const level = awardXp(sql, message.author.id, xp, "last_xp_at", XP_COOLDOWN);
-  if (!level) return "no-level";
+  const result = awardXp(sql, message.author.id, xp, "last_xp_at", XP_COOLDOWN);
+  if (!result) return "no-level";
 
-  return postLevel(env, channelId, message, level);
+  return announce(env, env.LEVEL_CHANNEL_ID || message.channel_id, message, result);
 }
 
 export async function reactionXp(reaction, env, sql) {
-  const channelId = env.LEVEL_CHANNEL_ID;
-  if (!channelId) return "no-channel";
   if (!eligibleReaction(reaction)) return "ignored";
 
-  const level = awardXp(sql, reaction.user_id, REACTION_XP, "last_reaction_at", REACTION_COOLDOWN);
-  if (!level) return "no-level";
+  const result = awardXp(sql, reaction.user_id, REACTION_XP, "last_reaction_at", REACTION_COOLDOWN);
+  if (!result) return "no-level";
 
   const message = {
     guild_id: reaction.guild_id,
+    channel_id: reaction.channel_id,
     member: reaction.member,
     author: reaction.member.user,
   };
 
-  return postLevel(env, channelId, message, level);
+  return announce(env, env.LEVEL_CHANNEL_ID || reaction.channel_id, message, result);
 }
 
-async function postLevel(env, channelId, message, level) {
-  const card = await cardAttachment(levelProps(message, level));
-  const response = await postCard(env, channelId, levelBody(message, level, Boolean(card)), card);
+async function syncLevelRole(env, { guildId, userId, memberRoles, level }) {
+  const tiers = tiersFromEnv(env);
+  const earned = tierFor(level, tiers);
+  if (!earned) return null;
+
+  const { add, remove } = roleChanges(memberRoles, earned, tiers);
+  const reason = `Level ${level} reward`;
+
+  for (const roleId of add) {
+    const result = await applyRole(env, { guildId, userId, roleId, action: "add", reason });
+    if (result.error) return earned;
+  }
+
+  for (const roleId of remove) {
+    await applyRole(env, { guildId, userId, roleId, action: "remove", reason });
+  }
+
+  return earned;
+}
+
+export async function restoreLevelRole(member, env, sql) {
+  if (!member?.user?.id || member.user.bot) return null;
+
+  const row = sql.exec("SELECT xp FROM levels WHERE user_id = ?", member.user.id).toArray()[0];
+  if (!row) return null;
+
+  return syncLevelRole(env, {
+    guildId: member.guild_id,
+    userId: member.user.id,
+    memberRoles: member.roles,
+    level: levelFromXp(row.xp),
+  });
+}
+
+async function announce(env, channelId, message, result) {
+  let tier = null;
+  try {
+    tier = await syncLevelRole(env, {
+      guildId: message.guild_id,
+      userId: message.author.id,
+      memberRoles: message.member?.roles,
+      level: result.level,
+    });
+  } catch (error) {
+    console.error("level role failed", error);
+  }
+
+  if (!channelId) return "no-channel";
+
+  const card = await cardAttachment(levelProps(message, result.level, { tier, rank: result.rank }));
+  const body = levelBody(message, result.level, Boolean(card), { tier, rank: result.rank });
+  const response = await postCard(env, channelId, body, card);
+
   return response.ok ? "posted" : `post ${response.status}`;
 }
 
@@ -125,5 +188,20 @@ function awardXp(sql, userId, xp, column, cooldown) {
     column === "last_reaction_at" ? now : 0,
   );
 
-  return level > levelFromXp(before) ? level : null;
+  if (level <= levelFromXp(before)) return null;
+
+  return { level, xp: after, rank: rankFor(sql, after, userId) };
+}
+
+function rankFor(sql, xp, userId) {
+  const row = sql
+    .exec(
+      "SELECT COUNT(*) AS ahead FROM levels WHERE xp > ? OR (xp = ? AND user_id < ?)",
+      xp,
+      xp,
+      userId,
+    )
+    .toArray()[0];
+
+  return Number(row?.ahead ?? 0) + 1;
 }

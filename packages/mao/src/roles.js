@@ -187,7 +187,10 @@ function actionReply(roleId, has) {
   return has ? `Removed <@&${roleId}>.` : `Added <@&${roleId}>.`;
 }
 
-export async function applyRole(env, { guildId, userId, roleId, action }) {
+export async function applyRole(
+  env,
+  { guildId, userId, roleId, action, reason = "Self-assigned via role panel" },
+) {
   const path = `/guilds/${guildId}/members/${userId}/roles/${roleId}`;
   const method = action === "add" ? "PUT" : "DELETE";
 
@@ -195,7 +198,7 @@ export async function applyRole(env, { guildId, userId, roleId, action }) {
   try {
     response = await call(env, path, {
       method,
-      headers: { "x-audit-log-reason": encodeURIComponent("Self-assigned via role panel") },
+      headers: { "x-audit-log-reason": encodeURIComponent(reason) },
     });
   } catch (error) {
     console.error("role update failed", error);

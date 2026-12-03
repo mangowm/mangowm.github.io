@@ -6,7 +6,7 @@ import {
   memberAvatarUrl,
   MONO_FAMILY,
 } from "./card.js";
-import { levelFromXp, xpForLevel } from "./level.js";
+import { levelFromXp, xpForLevel } from "./xp.js";
 
 const WIDTH = 720;
 const PAD = 36;
