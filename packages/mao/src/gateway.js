@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { boostMessage, isBoost } from "./boost.js";
+import { ensureLevels, levelUp } from "./level.js";
 import { previewMessage } from "./preview.js";
 import { welcomeMember } from "./welcome.js";
 
@@ -23,6 +24,7 @@ export class Gateway extends DurableObject {
   lastPreview = null;
   lastWelcome = null;
   lastBoost = null;
+  lastLevel = null;
   seen = new Set();
 
   constructor(ctx, env) {
@@ -30,6 +32,7 @@ export class Gateway extends DurableObject {
     if (!env.DISCORD_BOT_TOKEN) return;
 
     ctx.blockConcurrencyWhile(async () => {
+      ensureLevels(this.ctx.storage.sql);
       await this.keepalive();
       this.dial();
     });
@@ -46,6 +49,28 @@ export class Gateway extends DurableObject {
 
   async state() {
     return this.snapshot();
+  }
+
+  importLevels(rows) {
+    const sql = this.ctx.storage.sql;
+    ensureLevels(sql);
+
+    for (const [userId, xp] of rows) {
+      sql.exec(
+        `INSERT INTO levels (user_id, xp, last_xp_at) VALUES (?, ?, 0)
+         ON CONFLICT(user_id) DO UPDATE SET xp = MAX(levels.xp, excluded.xp)`,
+        userId,
+        xp,
+      );
+    }
+
+    return rows.length;
+  }
+
+  exportLevels() {
+    const sql = this.ctx.storage.sql;
+    ensureLevels(sql);
+    return sql.exec("SELECT user_id, xp FROM levels ORDER BY xp DESC").toArray();
   }
 
   async alarm() {
@@ -67,6 +92,7 @@ export class Gateway extends DurableObject {
       lastPreview: this.lastPreview,
       lastWelcome: this.lastWelcome,
       lastBoost: this.lastBoost,
+      lastLevel: this.lastLevel,
     };
   }
 
@@ -150,7 +176,10 @@ export class Gateway extends DurableObject {
     if (type === "RESUMED") this.tries = 0;
     if (type === "MESSAGE_CREATE" && this.isNew(data.id)) {
       if (isBoost(data)) this.boost(data);
-      else this.preview(data);
+      else {
+        this.preview(data);
+        this.level(data);
+      }
     }
     if (type === "GUILD_MEMBER_ADD") this.welcome(data);
   }
@@ -232,6 +261,19 @@ export class Gateway extends DurableObject {
         .catch((error) => {
           this.lastBoost = { at: Date.now(), outcome: "failed" };
           console.error("boost failed", error);
+        }),
+    );
+  }
+
+  level(data) {
+    this.ctx.waitUntil(
+      levelUp(data, this.env, this.ctx.storage.sql)
+        .then((outcome) => {
+          this.lastLevel = { at: Date.now(), outcome };
+        })
+        .catch((error) => {
+          this.lastLevel = { at: Date.now(), outcome: "failed" };
+          console.error("level failed", error);
         }),
     );
   }

@@ -1,5 +1,6 @@
 import { handleGithub } from "./github.js";
 import { editMessage } from "./edit.js";
+import { exportLevels, importLevels } from "./levels-csv.js";
 import { handlePanelComponent } from "./panel.js";
 import { docsUrl, embed, sectionFor } from "./preview.js";
 import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.js";
@@ -46,6 +47,22 @@ export async function handle(request, env, deps) {
     }
 
     return editMessage(request, env);
+  }
+
+  if (request.method === "POST" && url.pathname === "/levels/import") {
+    if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
+      return new Response("unauthorized", { status: 401 });
+    }
+
+    return importLevels(request, deps.getGateway(env));
+  }
+
+  if (request.method === "GET" && url.pathname === "/levels/export") {
+    if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
+      return new Response("unauthorized", { status: 401 });
+    }
+
+    return exportLevels(deps.getGateway(env));
   }
 
   if (request.method === "POST" && url.pathname === "/roles/panel") {
