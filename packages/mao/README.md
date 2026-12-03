@@ -7,7 +7,7 @@ Discord app for the mangowm server.
 - A new member gets a welcome card in the welcome channel.
 - A server boost gets a thanks card in the boost channel.
 - Messages and reactions earn XP; a level-up gets a card in the channel.
-- `/leaderboard [user]` shows the top 10 and a member's rank.
+- `/leaderboard [user]` renders the top 10 and a member's rank as a card.
 - Github feed activites: push, pull request, issue, discussion and release
 - `POST /send` posts validated embeds to a channel.
 - `PATCH /messages` edits an embed message the bot sent.

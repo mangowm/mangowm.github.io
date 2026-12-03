@@ -1,6 +1,8 @@
 import { memberAvatarUrl } from "./card.js";
+import { editOriginal, editOriginalFiles, guildMembers } from "./discord.js";
 import { levelFromXp, LEVEL_COLOR, xpForLevel } from "./level.js";
-import { ephemeral } from "./responses.js";
+import { leaderboardCard, memberCard } from "./rankcard.js";
+import { deferred, ephemeral } from "./responses.js";
 
 const TOP_LIMIT = 10;
 
@@ -10,35 +12,107 @@ export async function leaderboard(interaction, env, deps) {
   const caller = interaction.member?.user?.id;
   if (!caller) return ephemeral("The leaderboard only works inside the server.");
 
-  let rows;
-  try {
-    rows = await deps.getGateway(env).exportLevels();
-  } catch (error) {
-    console.error("leaderboard failed", error);
-    return ephemeral("The leaderboard is unavailable right now. Try again in a moment.");
+  const target = interaction.data?.options?.find((option) => option.name === "user")?.value;
+  const work = respond(interaction, env, deps, caller, target);
+
+  if (deps.ctx?.waitUntil) {
+    deps.ctx.waitUntil(work);
+    return deferred();
   }
 
-  const ranked = rankRows(rows);
-  const target = interaction.data?.options?.find((option) => option.name === "user")?.value;
-
-  if (target) return memberReply(interaction, ranked, target);
-
-  return ephemeral(undefined, {
-    embeds: [
-      {
-        color: LEVEL_COLOR,
-        title: "Leaderboard",
-        description: topLines(ranked),
-        footer: { text: callerLine(ranked, caller) },
-      },
-    ],
-  });
+  await work;
+  return deferred();
 }
 
-function memberReply(interaction, ranked, target) {
-  const user = interaction.data?.resolved?.users?.[target];
-  if (user?.bot) return ephemeral("Bots don't earn XP.");
+async function respond(interaction, env, deps, caller, target) {
+  const applicationId = interaction.application_id;
+  const token = interaction.token;
+  const resolved = interaction.data?.resolved;
 
+  try {
+    const rows = await deps.getGateway(env).exportLevels();
+    const ranked = rankRows(rows);
+
+    if (resolved?.users?.[target]?.bot) {
+      return editOriginal(env, applicationId, token, { content: "Bots don't earn XP." });
+    }
+
+    if (!ranked.length) {
+      return editOriginal(env, applicationId, token, { content: "No one has earned XP yet." });
+    }
+
+    let members;
+    try {
+      members = await memberMap(env, interaction.guild_id);
+    } catch (error) {
+      console.error("leaderboard members failed", error);
+      return editOriginal(
+        env,
+        applicationId,
+        token,
+        fallbackBody(interaction, ranked, caller, target),
+      );
+    }
+
+    const card = target
+      ? await memberCard(ranked, target, members, resolved?.users?.[target])
+      : await leaderboardCard(ranked, caller, members);
+
+    if (!card) {
+      return editOriginal(
+        env,
+        applicationId,
+        token,
+        fallbackBody(interaction, ranked, caller, target),
+      );
+    }
+
+    return editOriginalFiles(
+      env,
+      applicationId,
+      token,
+      {
+        embeds: [{ color: LEVEL_COLOR, image: { url: `attachment://${card.filename}` } }],
+        attachments: [{ id: 0, filename: card.filename }],
+      },
+      [card],
+    );
+  } catch (error) {
+    console.error("leaderboard failed", error);
+    return editOriginal(env, applicationId, token, {
+      content: "The leaderboard is unavailable right now. Try again in a moment.",
+    });
+  }
+}
+
+async function memberMap(env, guildId) {
+  const list = await guildMembers(env, guildId);
+  return new Map(list.map((member) => [member.user.id, { ...member, guild_id: guildId }]));
+}
+
+function fallbackBody(interaction, ranked, caller, target) {
+  const body = target
+    ? memberFallback(interaction, ranked, target)
+    : leaderboardFallback(ranked, caller);
+
+  return { ...body, allowed_mentions: { parse: [] } };
+}
+
+function leaderboardFallback(ranked, caller) {
+  const embed = {
+    color: LEVEL_COLOR,
+    title: "XP leaderboard",
+    description: topLines(ranked),
+  };
+
+  const index = ranked.findIndex((row) => row.user_id === caller);
+  if (index < 0 || index >= TOP_LIMIT) embed.footer = { text: callerLine(ranked, caller) };
+
+  return { embeds: [embed] };
+}
+
+function memberFallback(interaction, ranked, target) {
+  const user = interaction.data?.resolved?.users?.[target];
   const row = ranked.find((entry) => entry.user_id === target);
   const xp = row?.xp ?? 0;
   const level = levelFromXp(xp);
@@ -47,23 +121,14 @@ function memberReply(interaction, ranked, target) {
 
   const embed = {
     color: LEVEL_COLOR,
-    title: row ? `Rank #${row.rank}` : "Unranked",
-    description: `<@${target}>`,
-    fields: [
-      { name: "Level", value: String(level), inline: true },
-      { name: "XP", value: formatXp(xp), inline: true },
-      {
-        name: "To next level",
-        value: row ? `${formatXp(xpForLevel(level + 1) - xp)} XP` : "—",
-        inline: true,
-      },
-    ],
-    footer: { text: progressLine(xp, level) },
+    title: row ? `Rank #${row.rank} of ${ranked.length}` : "Unranked",
+    description: `<@${target}>\n${row ? `Level ${level} · ${formatXp(xp)} XP` : "No XP yet."}`,
+    footer: { text: row ? progressLine(xp, level) : "Messages and reactions earn XP." },
   };
 
   if (avatar) embed.thumbnail = { url: avatar };
 
-  return ephemeral(undefined, { embeds: [embed] });
+  return { embeds: [embed] };
 }
 
 function rankRows(rows) {
@@ -84,26 +149,23 @@ function rankRows(rows) {
 }
 
 function topLines(ranked) {
-  if (!ranked.length) return "No one has earned XP yet.";
-
   return ranked
     .slice(0, TOP_LIMIT)
     .map(
       (row) =>
-        `${row.rank}. <@${row.user_id}> — Level ${levelFromXp(row.xp)} · ${formatXp(row.xp)} XP`,
+        `**${row.rank}** <@${row.user_id}> · Level ${levelFromXp(row.xp)} · ${formatXp(row.xp)} XP`,
     )
     .join("\n");
 }
 
 function callerLine(ranked, caller) {
   const row = ranked.find((entry) => entry.user_id === caller);
-  if (!row) return "You: unranked";
-  return `You: #${row.rank} · Level ${levelFromXp(row.xp)} · ${formatXp(row.xp)} XP`;
+  if (!row) return "You are unranked.";
+
+  return `Your rank: #${row.rank} of ${ranked.length} · Level ${levelFromXp(row.xp)} · ${formatXp(row.xp)} XP`;
 }
 
 function progressLine(xp, level) {
-  if (!xp) return "No XP yet.";
-
   const start = xpForLevel(level);
   const next = xpForLevel(level + 1);
   return `${formatXp(xp - start)} / ${formatXp(next - start)} XP to level ${level + 1}`;
