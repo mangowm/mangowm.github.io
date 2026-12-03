@@ -12,6 +12,7 @@
     "check": "vp check --fix",
     "preview": "vp preview",
     "og": "vp run --filter @mangowm/og build && node scripts/generate-og.ts",
+    "banner": "node scripts/generate-banner.ts",
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
