@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev",
-    "predev": "vp run og",
-    "prebuild": "vp run og",
+    "predev": "vp run og && vp run banner",
+    "prebuild": "vp run og && vp run banner",
     "build": "vp build",
     "showcase:generate": "node scripts/generate-showcase.ts",
     "check": "vp check --fix",
