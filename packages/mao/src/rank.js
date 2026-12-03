@@ -1,5 +1,5 @@
 import { memberAvatarUrl } from "./card.js";
-import { editOriginal, editOriginalFiles, guildMembers } from "./discord.js";
+import { editOriginal, editOriginalFiles, getUser, guildMember } from "./discord.js";
 import { levelFromXp, LEVEL_COLOR, xpForLevel } from "./level.js";
 import { leaderboardCard, memberCard } from "./rankcard.js";
 import { deferred, ephemeral } from "./responses.js";
@@ -43,7 +43,8 @@ async function respond(interaction, env, deps, caller, target) {
 
     let members;
     try {
-      members = await memberMap(env, interaction.guild_id);
+      const ids = target ? [target] : ranked.slice(0, TOP_LIMIT).map((row) => row.user_id);
+      members = await memberMap(env, interaction.guild_id, ids);
     } catch (error) {
       console.error("leaderboard members failed", error);
       return editOriginal(
@@ -85,9 +86,25 @@ async function respond(interaction, env, deps, caller, target) {
   }
 }
 
-async function memberMap(env, guildId) {
-  const list = await guildMembers(env, guildId);
-  return new Map(list.map((member) => [member.user.id, { ...member, guild_id: guildId }]));
+async function memberMap(env, guildId, ids) {
+  const unique = [...new Set(ids)].filter(Boolean);
+  const entries = await Promise.all(
+    unique.map(async (id) => {
+      try {
+        const member = await guildMember(env, guildId, id);
+        return [id, { ...member, guild_id: guildId }];
+      } catch {
+        try {
+          const user = await getUser(env, id);
+          return [id, { user, guild_id: guildId }];
+        } catch {
+          return null;
+        }
+      }
+    }),
+  );
+
+  return new Map(entries.filter(Boolean));
 }
 
 function fallbackBody(interaction, ranked, caller, target) {

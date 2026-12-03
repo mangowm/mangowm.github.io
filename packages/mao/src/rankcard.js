@@ -8,9 +8,9 @@ import {
 } from "./card.js";
 import { levelFromXp, xpForLevel } from "./level.js";
 
-const WIDTH = 880;
-const PAD = 44;
-const ROW = 60;
+const WIDTH = 720;
+const PAD = 36;
+const ROW = 64;
 const TOP_LIMIT = 10;
 
 const COLORS = {
@@ -38,8 +38,6 @@ export function leaderboardCard(ranked, caller, members) {
       flexDirection: "column",
       padding: `${PAD}px`,
       backgroundColor: COLORS.background,
-      backgroundImage:
-        "radial-gradient(ellipse 70% 45% at 88% -8%, rgba(255,186,29,0.07), transparent 70%)",
       fontFamily: FONT_FAMILY,
     },
     children: [
@@ -71,8 +69,6 @@ export function memberCard(ranked, target, members, resolvedUser) {
       gap: 30,
       padding: `0 ${PAD}px`,
       backgroundColor: COLORS.background,
-      backgroundImage:
-        "radial-gradient(ellipse 70% 80% at 92% 0%, rgba(255,186,29,0.07), transparent 70%)",
       fontFamily: FONT_FAMILY,
     },
     children: [
@@ -127,13 +123,13 @@ function header(ranked) {
     children: [
       text("Leaderboard", {
         fontFamily: DISPLAY_FAMILY,
-        fontSize: 40,
+        fontSize: 38,
         fontWeight: 700,
         letterSpacing: "-0.025em",
         lineHeight: 1.1,
         color: COLORS.ink,
       }),
-      text(meta, { fontFamily: MONO_FAMILY, fontSize: 13, color: COLORS.muted }),
+      text(meta, { fontFamily: MONO_FAMILY, fontSize: 14, color: COLORS.muted }),
     ],
   });
 }
@@ -141,7 +137,7 @@ function header(ranked) {
 function labels() {
   const style = {
     fontFamily: MONO_FAMILY,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: 600,
     letterSpacing: "0.12em",
     textTransform: "uppercase",
@@ -157,8 +153,8 @@ function labels() {
     },
     children: [
       text("Member", { ...style, marginLeft: 100, flexGrow: 1 }),
-      text("Level", { ...style, width: 56, textAlign: "right" }),
-      text("XP", { ...style, width: 96, textAlign: "right" }),
+      text("Level", { ...style, width: 56, marginLeft: 12, flexShrink: 0, textAlign: "right" }),
+      text("XP", { ...style, width: 96, marginLeft: 12, flexShrink: 0, textAlign: "right" }),
     ],
   });
 }
@@ -178,6 +174,7 @@ function rowNode(row, member, last) {
         fontFamily: MONO_FAMILY,
         width: 34,
         marginRight: 12,
+        flexShrink: 0,
         textAlign: "right",
         fontSize: 16,
         fontWeight: 600,
@@ -187,8 +184,9 @@ function rowNode(row, member, last) {
       avatarNode(member, 40, 14),
       text(displayName(member), {
         flexGrow: 1,
+        flexBasis: 0,
         minWidth: 0,
-        fontSize: 21,
+        fontSize: 22,
         fontWeight: 500,
         lineClamp: 1,
         overflowWrap: "anywhere",
@@ -197,6 +195,8 @@ function rowNode(row, member, last) {
       text(`Lv ${level}`, {
         fontFamily: MONO_FAMILY,
         width: 56,
+        marginLeft: 12,
+        flexShrink: 0,
         textAlign: "right",
         fontSize: 14,
         fontVariantNumeric: "tabular-nums",
@@ -205,8 +205,10 @@ function rowNode(row, member, last) {
       text(formatXp(row.xp), {
         fontFamily: MONO_FAMILY,
         width: 96,
+        marginLeft: 12,
+        flexShrink: 0,
         textAlign: "right",
-        fontSize: 18,
+        fontSize: 19,
         fontWeight: 500,
         fontVariantNumeric: "tabular-nums",
         color: COLORS.ink,
@@ -285,38 +287,55 @@ function hintNode() {
 }
 
 function avatarNode(member, size, marginRight) {
-  const src = memberAvatarUrl(member, size);
+  const src = member?.avatar || member?.user?.avatar ? memberAvatarUrl(member, size) : null;
 
-  if (!src) {
-    return container({
+  if (src) {
+    return image({
+      src,
+      width: size,
+      height: size,
       style: {
-        width: size,
-        height: size,
         flexShrink: 0,
         marginRight,
         borderRadius: size / 2,
-        backgroundColor: "rgba(247,238,216,0.08)",
+        border: `1px solid ${COLORS.line}`,
+        boxSizing: "border-box",
+        objectFit: "cover",
       },
     });
   }
 
-  return image({
-    src,
-    width: size,
-    height: size,
+  return container({
     style: {
+      width: size,
+      height: size,
       flexShrink: 0,
       marginRight,
       borderRadius: size / 2,
       border: `1px solid ${COLORS.line}`,
       boxSizing: "border-box",
-      objectFit: "cover",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(247,238,216,0.06)",
     },
+    children: [
+      text(initial(member), {
+        fontSize: Math.round(size * 0.36),
+        fontWeight: 600,
+        lineHeight: 1,
+        color: COLORS.muted,
+      }),
+    ],
   });
 }
 
+function initial(member) {
+  return [...displayName(member)][0]?.toUpperCase() ?? "?";
+}
+
 function displayName(member) {
-  return member?.nick || member?.user?.global_name || member?.user?.username || "Former member";
+  return member?.nick || member?.user?.global_name || member?.user?.username || "Unknown member";
 }
 
 function formatXp(xp) {
