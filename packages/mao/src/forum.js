@@ -1,18 +1,26 @@
 import { createForumThread, createForumThreadFiles, getChannel } from "./discord.js";
 import { buildEmbeds } from "./embed.js";
+import { readMultipartRequest } from "./uploads.js";
 import { json } from "./responses.js";
 
 const SNOWFLAKE = /^\d{17,20}$/;
 const FORUM_TYPES = new Set([15, 16]);
 const FIELDS = new Set(["channelId", "name", "content", "embeds", "tags"]);
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const MAX_PNG = 10 * 1024 * 1024;
+const MAX_PNG = 20 * 1024 * 1024;
 
 export async function createForumPost(request, env) {
-  const parsed = await readRequest(request);
+  const parsed = await readMultipartRequest(request, {
+    maxFiles: 1,
+    maxFileSize: MAX_PNG,
+    fileLabel: "image",
+  });
   if (parsed.error) return bad(parsed.error);
+  const { body, files } = parsed;
 
-  const { body, image } = parsed;
+  const imageResult = files.length ? validatePng(files[0]) : { image: null };
+  if (imageResult.error) return bad(imageResult.error);
+  const image = imageResult.image;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return bad("expected an object");
   }
@@ -133,49 +141,13 @@ export async function createForumPost(request, env) {
   );
 }
 
-async function readRequest(request) {
-  const type = request.headers.get("content-type") ?? "";
-  if (!type.startsWith("multipart/form-data")) {
-    try {
-      return { body: await request.json() };
-    } catch {
-      return { error: "invalid json" };
-    }
-  }
-
-  let data;
-  try {
-    data = await request.formData();
-  } catch {
-    return { error: "invalid form data" };
-  }
-
-  const payload = data.get("payload_json");
-  if (typeof payload !== "string") return { error: "missing payload_json" };
-
-  let body;
-  try {
-    body = JSON.parse(payload);
-  } catch {
-    return { error: "invalid payload_json" };
-  }
-
-  if (data.has("files[1]")) return { error: "only one image is supported" };
-
-  const upload = data.get("files[0]");
-  if (!upload || typeof upload === "string") return { body, image: null };
-  if (typeof upload.arrayBuffer !== "function") return { error: "invalid image" };
-
-  if (upload.size === 0) return { error: "image is empty" };
-  if (upload.size > MAX_PNG) return { error: "image must be 10 MiB or smaller" };
-
-  const bytes = new Uint8Array(await upload.arrayBuffer());
-  if (!PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
+function validatePng(file) {
+  if (!PNG_SIGNATURE.every((byte, index) => file.data[index] === byte)) {
     return { error: "image must be a PNG" };
   }
 
-  const filename = /\.png$/i.test(upload.name) ? upload.name : "image.png";
-  return { body, image: { data: bytes, filename } };
+  const filename = /\.png$/i.test(file.filename) ? file.filename : "image.png";
+  return { image: { ...file, filename } };
 }
 
 function bad(error) {

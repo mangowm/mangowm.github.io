@@ -24,6 +24,8 @@ describe("builder assets", () => {
     expect(html).toContain("multiple");
     expect(script).toContain("formData.append(`files[${index}]`");
     expect(script).toContain("MAX_TOTAL_FILE_SIZE");
+    expect(script).toContain("MAX_FILE_SIZE = 20 * 1024 * 1024");
+    expect(script).toContain("MAX_TOTAL_FILE_SIZE = MAX_REQUEST_SIZE - MAX_FILE_SIZE");
   });
 
   it("ships a strict content security policy", () => {

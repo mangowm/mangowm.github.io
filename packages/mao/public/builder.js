@@ -29,10 +29,11 @@ const SECRET_KEY = "mao.embed.secret";
 const DEFAULT_COLOR = "#d97706";
 const DEFAULT_PANEL_EMBED = { title: "Roles", description: "Choose your roles." };
 const MAX_ROLES = 25;
-const MAX_PNG = 10 * 1024 * 1024;
+const MAX_FILE_SIZE = 20 * 1024 * 1024;
+const MAX_PNG = MAX_FILE_SIZE;
 const MAX_FILES = 10;
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
-const MAX_TOTAL_FILE_SIZE = 25 * 1024 * 1024;
+const MAX_REQUEST_SIZE = 25 * 1024 * 1024;
+const MAX_TOTAL_FILE_SIZE = MAX_REQUEST_SIZE - MAX_FILE_SIZE;
 const ROLE_ID = /^\d{17,20}$/;
 const TEXT_KEYS = [
   "channel",
@@ -655,7 +656,7 @@ const send = async () => {
     }
 
     if (forumPng && forumPng.size > MAX_PNG) {
-      note("PNG must be 10 MiB or smaller.", "bad");
+      note("PNG must be 20 MiB or smaller.", "bad");
       return;
     }
     if (!data.embeds?.[0] && !forumPng) {
@@ -684,11 +685,11 @@ const send = async () => {
       return;
     }
     if (attachments.some((file) => file.size > MAX_FILE_SIZE)) {
-      note("Each file must be 10 MiB or smaller.", "bad");
+      note("Each file must be 20 MiB or smaller.", "bad");
       return;
     }
     if (attachments.reduce((total, file) => total + file.size, 0) > MAX_TOTAL_FILE_SIZE) {
-      note("Combined file size must be 25 MiB or smaller.", "bad");
+      note("Combined file size must be 24 MiB or smaller.", "bad");
       return;
     }
   }
@@ -888,7 +889,7 @@ forumPngInput.addEventListener("change", () => {
   }
   if (file.size > MAX_PNG) {
     forumPngInput.value = "";
-    note("PNG must be 10 MiB or smaller.", "bad");
+    note("PNG must be 20 MiB or smaller.", "bad");
     schedule();
     return;
   }

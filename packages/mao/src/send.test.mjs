@@ -122,6 +122,27 @@ describe("send endpoint", () => {
     expect(calls[0].init.body.get("files[1]").name).toBe("second.txt");
   });
 
+  it("accepts Discord-compatible sparse file indexes", async () => {
+    const calls = stubDiscord();
+    const form = new FormData();
+    form.set("payload_json", JSON.stringify({ channelId: CHANNEL, embeds: EMBEDS }));
+    form.set("files[42]", new Blob(["sparse"]), "sparse.txt");
+    const response = await run(
+      new Request("https://worker.test/send", {
+        method: "POST",
+        headers: { "x-gateway-secret": SECRET },
+        body: form,
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(JSON.parse(calls[0].init.body.get("payload_json"))).toEqual({
+      embeds: EMBEDS,
+      attachments: [{ id: 0, filename: "sparse.txt" }],
+    });
+    expect(calls[0].init.body.get("files[0]").name).toBe("sparse.txt");
+  });
+
   it("rejects more than ten files", async () => {
     const calls = stubDiscord();
     const form = new FormData();
