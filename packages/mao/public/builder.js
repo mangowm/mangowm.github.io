@@ -14,6 +14,8 @@ const endpointEl = document.querySelector("#endpoint");
 const jsonEndpointEl = document.querySelector("#json-endpoint");
 const panelSection = document.querySelector("#panel-section");
 const forumSection = document.querySelector("#forum-section");
+const forumPngInput = document.querySelector("#forumPng");
+const forumPngClear = document.querySelector("#forumPngClear");
 const placeholderField = document.querySelector("#placeholder-field");
 const messageField = document.querySelector("#message-field");
 const editLastButton = document.querySelector("#edit-last");
@@ -23,6 +25,7 @@ const SECRET_KEY = "mao.embed.secret";
 const DEFAULT_COLOR = "#d97706";
 const DEFAULT_PANEL_EMBED = { title: "Roles", description: "Choose your roles." };
 const MAX_ROLES = 25;
+const MAX_PNG = 10 * 1024 * 1024;
 const ROLE_ID = /^\d{17,20}$/;
 const TEXT_KEYS = [
   "channel",
@@ -44,6 +47,8 @@ const TEXT_KEYS = [
 ];
 
 let lastMessage = null;
+let forumPng = null;
+let forumPngUrl = null;
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -181,22 +186,29 @@ const panelPayload = () => {
   return data;
 };
 
-const payload = () => {
-  const forum = isForum();
-  const data = isPanel()
-    ? panelPayload()
-    : forum
-      ? {
-          channelId: field("channel").value.trim(),
-          name: field("forumName").value.trim(),
-          embeds: [buildEmbed()],
-        }
-      : { channelId: field("channel").value.trim(), embeds: [buildEmbed()] };
+const forumPayload = () => {
+  const data = {
+    channelId: field("channel").value.trim(),
+    name: field("forumName").value.trim(),
+  };
 
-  const tags = forum ? readTags() : [];
+  const embed = buildEmbed();
+  if (hasContent(embed)) data.embeds = [embed];
+
+  const tags = readTags();
   if (tags.length) data.tags = tags;
 
-  if (isEdit() && !forum) data.messageId = field("message").value.trim();
+  return data;
+};
+
+const payload = () => {
+  const data = isPanel()
+    ? panelPayload()
+    : isForum()
+      ? forumPayload()
+      : { channelId: field("channel").value.trim(), embeds: [buildEmbed()] };
+
+  if (isEdit() && !isForum()) data.messageId = field("message").value.trim();
   return data;
 };
 
@@ -418,11 +430,18 @@ const render = () => {
     title.textContent = name || "Forum post title";
     title.classList.toggle("empty", !name);
     previewEl.append(title);
+
+    if (forumPngUrl) {
+      const image = node("img", "forum-image");
+      image.src = forumPngUrl;
+      image.alt = forumPng?.name ?? "Attached PNG";
+      previewEl.append(image);
+    }
   }
 
   if (hasContent(shown)) {
     previewEl.append(embedNode(shown, color));
-  } else {
+  } else if (!forum || !forumPngUrl) {
     const placeholder = node("div", "placeholder");
     const title = node("strong");
     title.textContent = "Nothing to preview yet";
@@ -476,6 +495,18 @@ const saveSecret = () => {
   try {
     sessionStorage.setItem(SECRET_KEY, field("secret").value);
   } catch {}
+};
+
+const releaseForumPng = () => {
+  if (forumPngUrl) URL.revokeObjectURL(forumPngUrl);
+  forumPng = null;
+  forumPngUrl = null;
+  forumPngClear.hidden = true;
+};
+
+const clearForumPng = () => {
+  releaseForumPng();
+  forumPngInput.value = "";
 };
 
 const schedule = () => {
@@ -597,11 +628,15 @@ const send = async () => {
       return;
     }
 
-    if (!hasContent(data.embeds[0])) {
-      note("Add a title, description, or field first.", "bad");
+    if (forumPng && forumPng.size > MAX_PNG) {
+      note("PNG must be 10 MiB or smaller.", "bad");
       return;
     }
-    if (embedLength(data.embeds[0]) > 6000) {
+    if (!data.embeds?.[0] && !forumPng) {
+      note("Add an embed or attach a PNG image first.", "bad");
+      return;
+    }
+    if (data.embeds?.[0] && embedLength(data.embeds[0]) > 6000) {
       note("The embed is over the 6,000 character limit.", "bad");
       return;
     }
@@ -632,12 +667,23 @@ const send = async () => {
   sendButton.textContent = busy;
   note(busy);
 
+  const withImage = forum && forumPng;
+  let headers = { "content-type": "application/json", "x-gateway-secret": secret };
+  let requestBody = JSON.stringify(data);
+  if (withImage) {
+    const formData = new FormData();
+    formData.set("payload_json", JSON.stringify(data));
+    formData.append("files[0]", forumPng, forumPng.name || "image.png");
+    headers = { "x-gateway-secret": secret };
+    requestBody = formData;
+  }
+
   try {
     const response = await fetch(path, {
       method: editing ? "PATCH" : "POST",
-      headers: { "content-type": "application/json", "x-gateway-secret": secret },
-      body: JSON.stringify(data),
-      signal: AbortSignal.timeout(15000),
+      headers,
+      body: requestBody,
+      signal: AbortSignal.timeout(withImage ? 60000 : 15000),
     });
     const result = await response.json().catch(() => null);
     if (response.ok) {
@@ -714,6 +760,7 @@ const openJson = () => {
 
 const reset = () => {
   form.reset();
+  clearForumPng();
   fieldsEl.replaceChildren();
   field("color").value = DEFAULT_COLOR;
   field("colorHex").value = DEFAULT_COLOR;
@@ -764,6 +811,40 @@ fieldsEl.addEventListener("click", (event) => {
 
 document.querySelector("#add-field").addEventListener("click", () => {
   addField();
+  schedule();
+});
+
+forumPngInput.addEventListener("change", () => {
+  const file = forumPngInput.files?.[0];
+  releaseForumPng();
+  if (!file) {
+    schedule();
+    return;
+  }
+
+  if (file.type !== "image/png" && !/\.png$/i.test(file.name)) {
+    forumPngInput.value = "";
+    note("Choose a PNG image.", "bad");
+    schedule();
+    return;
+  }
+  if (file.size > MAX_PNG) {
+    forumPngInput.value = "";
+    note("PNG must be 10 MiB or smaller.", "bad");
+    schedule();
+    return;
+  }
+
+  forumPng = file;
+  forumPngUrl = URL.createObjectURL(file);
+  forumPngClear.hidden = false;
+  note("Attached " + file.name + ".", "ok");
+  schedule();
+});
+
+forumPngClear.addEventListener("click", () => {
+  clearForumPng();
+  note();
   schedule();
 });
 

@@ -769,6 +769,33 @@
     white-space: nowrap;
   }
 
+  .file-row {
+    display: flex;
+    align-items: end;
+    gap: 8px;
+  }
+
+  .file-row label {
+    flex: 1;
+  }
+
+  input[type="file"] {
+    inline-size: 100%;
+    color: var(--ink-muted);
+    font: 13px/1.4 var(--font-sans);
+  }
+
+  input[type="file"]::file-selector-button {
+    margin-inline-end: 10px;
+    padding: 7px 10px;
+    color: var(--ink);
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    font: 500 12px/1 var(--font-sans);
+    cursor: pointer;
+  }
+
   .forum-name {
     max-inline-size: 520px;
     padding: 10px 12px;
@@ -783,6 +810,14 @@
   .forum-name.empty {
     color: #949ba4;
     font-weight: 500;
+  }
+
+  .forum-image {
+    max-inline-size: 520px;
+    max-block-size: 360px;
+    object-fit: contain;
+    border-radius: 4px;
+    background: #2b2d31;
   }
 
   .placeholder {

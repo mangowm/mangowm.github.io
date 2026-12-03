@@ -46,6 +46,13 @@ export function createForumThread(env, channelId, body) {
   });
 }
 
+export function createForumThreadFiles(env, channelId, body, files) {
+  return call(env, `/channels/${channelId}/threads`, {
+    method: "POST",
+    body: form(body, files),
+  });
+}
+
 export function getChannel(env, channelId) {
   return call(env, `/channels/${channelId}`, { quiet: true });
 }
