@@ -1,5 +1,6 @@
 import { handleGithub } from "./github.js";
 import { editMessage } from "./edit.js";
+import { createForumPost } from "./forum.js";
 import { exportLevels, importLevels } from "./levels-csv.js";
 import { handlePanelComponent } from "./panel.js";
 import { docsUrl, embed, sectionFor } from "./preview.js";
@@ -51,6 +52,14 @@ export async function handle(request, env, deps) {
     }
 
     return editMessage(request, env);
+  }
+
+  if (request.method === "POST" && url.pathname === "/forum/posts") {
+    if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
+      return new Response("unauthorized", { status: 401 });
+    }
+
+    return createForumPost(request, env);
   }
 
   if (request.method === "POST" && url.pathname === "/levels/import") {

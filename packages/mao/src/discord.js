@@ -39,6 +39,17 @@ export function postFiles(env, channelId, body, files) {
   });
 }
 
+export function createForumThread(env, channelId, body) {
+  return call(env, `/channels/${channelId}/threads`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function getChannel(env, channelId) {
+  return call(env, `/channels/${channelId}`, { quiet: true });
+}
+
 export function edit(env, channelId, messageId, body) {
   return call(env, `/channels/${channelId}/messages/${messageId}`, {
     method: "PATCH",
