@@ -1,8 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { previewMessage } from "./preview.js";
+import { welcomeMember } from "./welcome.js";
 
 const GATEWAY = "wss://gateway.discord.gg";
-const INTENTS = (1 << 0) | (1 << 9) | (1 << 15);
+const INTENTS = (1 << 0) | (1 << 1) | (1 << 9) | (1 << 15);
 const MAX_DELAY = 60_000;
 const KEEPALIVE = 60_000;
 const SEEN_LIMIT = 200;
@@ -19,6 +20,7 @@ export class Gateway extends DurableObject {
   tries = 0;
   error = null;
   lastPreview = null;
+  lastWelcome = null;
   seen = new Set();
 
   constructor(ctx, env) {
@@ -61,6 +63,7 @@ export class Gateway extends DurableObject {
       tries: this.tries,
       error: this.error,
       lastPreview: this.lastPreview,
+      lastWelcome: this.lastWelcome,
     };
   }
 
@@ -143,6 +146,7 @@ export class Gateway extends DurableObject {
 
     if (type === "RESUMED") this.tries = 0;
     if (type === "MESSAGE_CREATE" && this.isNew(data.id)) this.preview(data);
+    if (type === "GUILD_MEMBER_ADD") this.welcome(data);
   }
 
   isNew(id) {
@@ -197,6 +201,22 @@ export class Gateway extends DurableObject {
     );
   }
 
+  welcome(data) {
+    const key = `join:${data.guild_id}:${data.user?.id}:${data.joined_at}`;
+    if (!this.isNew(key)) return;
+
+    this.ctx.waitUntil(
+      welcomeMember(data, this.env)
+        .then((outcome) => {
+          this.lastWelcome = { at: Date.now(), outcome };
+        })
+        .catch((error) => {
+          this.lastWelcome = { at: Date.now(), outcome: "failed" };
+          console.error("welcome failed", error);
+        }),
+    );
+  }
+
   retry(delay = this.backoff()) {
     const socket = this.socket;
     this.socket = null;
@@ -229,7 +249,10 @@ export class Gateway extends DurableObject {
     this.beatTimer = null;
 
     if (code === 4004) return this.fail("discord rejected the bot token");
-    if (code === 4013 || code === 4014) return this.fail("enable the message content intent");
+    if (code === 4013) return this.fail("invalid gateway intents");
+    if (code === 4014) {
+      return this.fail("enable the server members and message content intents");
+    }
 
     if (code === 4003 || code === 4007 || code === 4009) {
       this.sessionId = null;

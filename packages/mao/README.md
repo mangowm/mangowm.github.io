@@ -4,6 +4,7 @@ Discord app for the mangowm server.
 
 - `/preview url:<link>` posts a docs section as an image.
 - A message that contains a docs link gets the same image automatically.
+- A new member gets a welcome card in the welcome channel.
 - Github feed activites: push, pull request, issue, discussion and release
 - `POST /send` posts validated embeds to a channel.
 - `PATCH /messages` edits an embed message the bot sent.

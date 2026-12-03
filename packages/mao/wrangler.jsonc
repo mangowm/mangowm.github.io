@@ -33,6 +33,7 @@
   "vars": {
     "GITHUB_ORG": "mangowm",
     "GITHUB_CHANNEL_ID": "1439384293645226044",
+    "WELCOME_CHANNEL_ID": "1577714747619541183",
   },
   "durable_objects": {
     "bindings": [{ "name": "GATEWAY", "class_name": "Gateway" }],

@@ -42,8 +42,21 @@ export function avatarUrl(user, size = 128) {
     return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=${size}`;
   }
 
-  const index = Number((BigInt(user.id) >> 22n) % 6n);
+  const legacy = user.discriminator && user.discriminator !== "0";
+  const index = legacy ? Number(user.discriminator) % 5 : Number((BigInt(user.id) >> 22n) % 6n);
+
   return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
+}
+
+export function memberAvatarUrl(member, size = 128) {
+  const user = member?.user;
+  if (!user?.id) return null;
+
+  if (member.avatar && member.guild_id) {
+    return `https://cdn.discordapp.com/guilds/${member.guild_id}/users/${user.id}/avatars/${member.avatar}.png?size=${size}`;
+  }
+
+  return avatarUrl(user, size);
 }
 
 export function renderCard(props) {
