@@ -16,6 +16,10 @@ const panelSection = document.querySelector("#panel-section");
 const forumSection = document.querySelector("#forum-section");
 const forumPngInput = document.querySelector("#forumPng");
 const forumPngClear = document.querySelector("#forumPngClear");
+const attachmentsInput = document.querySelector("#attachments");
+const attachmentsClear = document.querySelector("#attachmentsClear");
+const attachmentsSection = document.querySelector("#attachments-section");
+const attachmentsList = document.querySelector("#attachments-list");
 const placeholderField = document.querySelector("#placeholder-field");
 const messageField = document.querySelector("#message-field");
 const editLastButton = document.querySelector("#edit-last");
@@ -26,6 +30,9 @@ const DEFAULT_COLOR = "#d97706";
 const DEFAULT_PANEL_EMBED = { title: "Roles", description: "Choose your roles." };
 const MAX_ROLES = 25;
 const MAX_PNG = 10 * 1024 * 1024;
+const MAX_FILES = 10;
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_TOTAL_FILE_SIZE = 25 * 1024 * 1024;
 const ROLE_ID = /^\d{17,20}$/;
 const TEXT_KEYS = [
   "channel",
@@ -49,6 +56,7 @@ const TEXT_KEYS = [
 let lastMessage = null;
 let forumPng = null;
 let forumPngUrl = null;
+let attachments = [];
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -345,6 +353,7 @@ const syncMode = () => {
   const editing = !forum && isEdit();
   panelSection.hidden = !panel;
   forumSection.hidden = !forum;
+  attachmentsSection.hidden = panel || forum || editing;
   placeholderField.hidden = !panel || field("layout").value !== "select";
   messageField.hidden = !editing;
 
@@ -509,6 +518,23 @@ const clearForumPng = () => {
   forumPngInput.value = "";
 };
 
+const clearAttachments = () => {
+  attachments = [];
+  attachmentsInput.value = "";
+  attachmentsList.replaceChildren();
+  attachmentsClear.hidden = true;
+};
+
+const renderAttachments = () => {
+  attachmentsList.replaceChildren();
+  for (const file of attachments) {
+    const item = document.createElement("li");
+    item.textContent = `${file.name} · ${(file.size / (1024 * 1024)).toFixed(2)} MiB`;
+    attachmentsList.append(item);
+  }
+  attachmentsClear.hidden = attachments.length === 0;
+};
+
 const schedule = () => {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(() => {
@@ -649,6 +675,22 @@ const send = async () => {
       note("The embed is over the 6,000 character limit.", "bad");
       return;
     }
+    if (attachments.length > MAX_FILES) {
+      note(`Choose at most ${MAX_FILES} files.`, "bad");
+      return;
+    }
+    if (attachments.some((file) => file.size === 0)) {
+      note("Remove empty files before sending.", "bad");
+      return;
+    }
+    if (attachments.some((file) => file.size > MAX_FILE_SIZE)) {
+      note("Each file must be 10 MiB or smaller.", "bad");
+      return;
+    }
+    if (attachments.reduce((total, file) => total + file.size, 0) > MAX_TOTAL_FILE_SIZE) {
+      note("Combined file size must be 25 MiB or smaller.", "bad");
+      return;
+    }
   }
 
   const secret = field("secret").value.trim();
@@ -668,12 +710,16 @@ const send = async () => {
   note(busy);
 
   const withImage = forum && forumPng;
+  const withAttachments = !panel && !forum && !editing && attachments.length > 0;
   let headers = { "content-type": "application/json", "x-gateway-secret": secret };
   let requestBody = JSON.stringify(data);
-  if (withImage) {
+  if (withImage || withAttachments) {
     const formData = new FormData();
     formData.set("payload_json", JSON.stringify(data));
-    formData.append("files[0]", forumPng, forumPng.name || "image.png");
+    if (withImage) formData.append("files[0]", forumPng, forumPng.name || "image.png");
+    if (withAttachments) {
+      attachments.forEach((file, index) => formData.append(`files[${index}]`, file, file.name));
+    }
     headers = { "x-gateway-secret": secret };
     requestBody = formData;
   }
@@ -683,7 +729,7 @@ const send = async () => {
       method: editing ? "PATCH" : "POST",
       headers,
       body: requestBody,
-      signal: AbortSignal.timeout(withImage ? 60000 : 15000),
+      signal: AbortSignal.timeout(withImage || withAttachments ? 60000 : 15000),
     });
     const result = await response.json().catch(() => null);
     if (response.ok) {
@@ -761,6 +807,7 @@ const openJson = () => {
 const reset = () => {
   form.reset();
   clearForumPng();
+  clearAttachments();
   fieldsEl.replaceChildren();
   field("color").value = DEFAULT_COLOR;
   field("colorHex").value = DEFAULT_COLOR;
@@ -811,6 +858,17 @@ fieldsEl.addEventListener("click", (event) => {
 
 document.querySelector("#add-field").addEventListener("click", () => {
   addField();
+  schedule();
+});
+
+attachmentsInput.addEventListener("change", () => {
+  attachments = Array.from(attachmentsInput.files ?? []);
+  renderAttachments();
+  schedule();
+});
+
+attachmentsClear.addEventListener("click", () => {
+  clearAttachments();
   schedule();
 });
 

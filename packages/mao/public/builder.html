@@ -301,6 +301,24 @@
           </div>
         </fieldset>
 
+        <fieldset id="attachments-section" class="section">
+          <legend class="section-head">
+            <span class="section-index">07</span>
+            <span class="section-title">Attachments</span>
+          </legend>
+          <div class="file-row">
+            <label>
+              <span>Files</span>
+              <input id="attachments" name="attachments" type="file" multiple />
+            </label>
+            <button id="attachmentsClear" class="btn quiet" type="button" hidden>Remove</button>
+          </div>
+          <p id="attachments-hint" class="hint">
+            Up to 10 files. Each file can be up to 10 MiB; combined size up to 25 MiB.
+          </p>
+          <ul id="attachments-list" class="attachment-list" aria-live="polite"></ul>
+        </fieldset>
+
         <fieldset class="section">
           <legend class="section-head">
             <span class="section-index">06</span>

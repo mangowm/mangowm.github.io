@@ -796,6 +796,16 @@
     cursor: pointer;
   }
 
+  .attachment-list {
+    display: grid;
+    gap: 4px;
+    margin: 8px 0 0;
+    padding-inline-start: 20px;
+    color: var(--ink-muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
   .forum-name {
     max-inline-size: 520px;
     padding: 10px 12px;

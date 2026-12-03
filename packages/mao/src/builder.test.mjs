@@ -16,6 +16,16 @@ describe("builder assets", () => {
     expect(html).not.toContain("<style");
   });
 
+  it("includes the multi-file attachment picker", () => {
+    const html = asset("builder.html");
+    const script = asset("builder.js");
+
+    expect(html).toContain('id="attachments"');
+    expect(html).toContain("multiple");
+    expect(script).toContain("formData.append(`files[${index}]`");
+    expect(script).toContain("MAX_TOTAL_FILE_SIZE");
+  });
+
   it("ships a strict content security policy", () => {
     const headers = asset("_headers");
 

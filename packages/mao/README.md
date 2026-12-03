@@ -14,4 +14,4 @@ Discord app for the mangowm server.
 - `POST /levels/import` and `GET /levels/export` move XP in and out as `user_id,xp` CSV.
 - `POST /roles/panel` posts an embed with buttons or a select menu that add, remove or swap server roles.
 - `PATCH /roles/panel` updates an existing role panel and its components.
-- `GET /builder` opens an interactive embed and role panel builder with a live preview.
+- `GET /builder` opens an interactive embed and role panel builder with a live preview and multi-file attachments.
