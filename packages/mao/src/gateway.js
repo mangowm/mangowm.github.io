@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { boostMessage, isBoost } from "./boost.js";
 import { previewMessage } from "./preview.js";
 import { welcomeMember } from "./welcome.js";
 
@@ -21,6 +22,7 @@ export class Gateway extends DurableObject {
   error = null;
   lastPreview = null;
   lastWelcome = null;
+  lastBoost = null;
   seen = new Set();
 
   constructor(ctx, env) {
@@ -64,6 +66,7 @@ export class Gateway extends DurableObject {
       error: this.error,
       lastPreview: this.lastPreview,
       lastWelcome: this.lastWelcome,
+      lastBoost: this.lastBoost,
     };
   }
 
@@ -145,7 +148,10 @@ export class Gateway extends DurableObject {
     }
 
     if (type === "RESUMED") this.tries = 0;
-    if (type === "MESSAGE_CREATE" && this.isNew(data.id)) this.preview(data);
+    if (type === "MESSAGE_CREATE" && this.isNew(data.id)) {
+      if (isBoost(data)) this.boost(data);
+      else this.preview(data);
+    }
     if (type === "GUILD_MEMBER_ADD") this.welcome(data);
   }
 
@@ -213,6 +219,19 @@ export class Gateway extends DurableObject {
         .catch((error) => {
           this.lastWelcome = { at: Date.now(), outcome: "failed" };
           console.error("welcome failed", error);
+        }),
+    );
+  }
+
+  boost(data) {
+    this.ctx.waitUntil(
+      boostMessage(data, this.env)
+        .then((outcome) => {
+          this.lastBoost = { at: Date.now(), outcome };
+        })
+        .catch((error) => {
+          this.lastBoost = { at: Date.now(), outcome: "failed" };
+          console.error("boost failed", error);
         }),
     );
   }
