@@ -23,20 +23,22 @@ const byName = (name) => tiers.find((tier) => tier.name === name);
 describe("levelroles", () => {
   it("only accepts snowflake role ids", () => {
     expect(tiersFromEnv({ LEVEL_ROLE_BUD: "123", LEVEL_ROLE_SPROUT: ROLES.SPROUT })).toEqual([
-      { level: 40, name: "Sprout", key: "LEVEL_ROLE_SPROUT", roleId: ROLES.SPROUT },
+      { level: 15, name: "Sprout", key: "LEVEL_ROLE_SPROUT", roleId: ROLES.SPROUT },
     ]);
     expect(tiersFromEnv({})).toEqual([]);
   });
 
   it("picks the highest tier reached", () => {
-    expect(tierFor(19, tiers)).toBeNull();
-    expect(tierFor(20, tiers)?.name).toBe("Bud");
-    expect(tierFor(39, tiers)?.name).toBe("Bud");
-    expect(tierFor(40, tiers)?.name).toBe("Sprout");
-    expect(tierFor(60, tiers)?.name).toBe("Sapling");
-    expect(tierFor(80, tiers)?.name).toBe("Lofty");
-    expect(tierFor(99, tiers)?.name).toBe("Lofty");
-    expect(tierFor(100, tiers)?.name).toBe("Canopy");
+    expect(tierFor(4, tiers)).toBeNull();
+    expect(tierFor(5, tiers)?.name).toBe("Bud");
+    expect(tierFor(14, tiers)?.name).toBe("Bud");
+    expect(tierFor(15, tiers)?.name).toBe("Sprout");
+    expect(tierFor(29, tiers)?.name).toBe("Sprout");
+    expect(tierFor(30, tiers)?.name).toBe("Sapling");
+    expect(tierFor(49, tiers)?.name).toBe("Sapling");
+    expect(tierFor(50, tiers)?.name).toBe("Lofty");
+    expect(tierFor(79, tiers)?.name).toBe("Lofty");
+    expect(tierFor(80, tiers)?.name).toBe("Canopy");
     expect(tierFor(250, tiers)?.name).toBe("Canopy");
   });
 

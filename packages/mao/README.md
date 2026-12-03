@@ -7,7 +7,7 @@ Discord app for the mangowm server.
 - A new member gets a welcome card in the welcome channel.
 - A server boost gets a thanks card in the boost channel.
 - Messages and reactions earn XP. A level-up card posts in the channel where it happened, or in `LEVEL_CHANNEL_ID` when set.
-- Level-ups also grant the highest tier role: Bud (20), Sprout (40), Sapling (60), Lofty (80), Canopy (100).
+- Level-ups also grant the highest tier role: Bud (5), Sprout (15), Sapling (30), Lofty (50), Canopy (80).
 - `/leaderboard [user]` renders the top 10 and a member's rank as a card.
 - GitHub feed activities: push, pull request, issue, discussion and release.
 - `POST /send` posts validated embeds and up to 10 file attachments (20 MiB each, within Discord's 25 MiB request limit) to a channel.

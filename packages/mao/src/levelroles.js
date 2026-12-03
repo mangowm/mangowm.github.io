@@ -1,11 +1,11 @@
 const SNOWFLAKE = /^\d{17,20}$/;
 
 const TIERS = [
-  { level: 20, name: "Bud", key: "LEVEL_ROLE_BUD" },
-  { level: 40, name: "Sprout", key: "LEVEL_ROLE_SPROUT" },
-  { level: 60, name: "Sapling", key: "LEVEL_ROLE_SAPLING" },
-  { level: 80, name: "Lofty", key: "LEVEL_ROLE_LOFTY" },
-  { level: 100, name: "Canopy", key: "LEVEL_ROLE_CANOPY" },
+  { level: 5, name: "Bud", key: "LEVEL_ROLE_BUD" },
+  { level: 15, name: "Sprout", key: "LEVEL_ROLE_SPROUT" },
+  { level: 30, name: "Sapling", key: "LEVEL_ROLE_SAPLING" },
+  { level: 50, name: "Lofty", key: "LEVEL_ROLE_LOFTY" },
+  { level: 80, name: "Canopy", key: "LEVEL_ROLE_CANOPY" },
 ];
 
 export function tiersFromEnv(env) {

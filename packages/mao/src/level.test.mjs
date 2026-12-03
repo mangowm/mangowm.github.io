@@ -10,22 +10,22 @@ const message = {
 
 describe("level announcements", () => {
   it("includes level, tier and rank in one message", () => {
-    const body = levelBody(message, 40, false, { tier: { name: "Sprout" }, rank: 7 });
+    const body = levelBody(message, 15, false, { tier: { name: "Sprout" }, rank: 7 });
 
-    expect(body.content).toContain("level 40");
+    expect(body.content).toContain("level 15");
     expect(body.content).toContain("Sprout");
     expect(body.content).toContain("#7");
   });
 
   it("puts the tier and rank on the card subtitle", () => {
-    const props = levelProps(message, 40, { tier: { name: "Sprout" }, rank: 7 });
+    const props = levelProps(message, 15, { tier: { name: "Sprout" }, rank: 7 });
 
-    expect(props.title).toBe("atheeq reached level 40");
+    expect(props.title).toBe("atheeq reached level 15");
     expect(props.subtitle).toBe("Earned Sprout · Rank #7");
   });
 
   it("still shows a rank before the first tier", () => {
-    const props = levelProps(message, 5, { rank: 50 });
+    const props = levelProps(message, 4, { rank: 50 });
 
     expect(props.subtitle).toBe("Rank #50");
   });
