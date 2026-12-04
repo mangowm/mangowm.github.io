@@ -597,7 +597,7 @@
   .role-row {
     padding: 12px;
     display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.9fr) auto;
     align-items: end;
     gap: 12px;
     background: var(--surface-2);
@@ -614,13 +614,17 @@
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-areas:
         "id remove"
-        "label label";
+        "label label"
+        "grants grants";
     }
     .role-row label:first-child {
       grid-area: id;
     }
     .role-row label:nth-child(2) {
       grid-area: label;
+    }
+    .role-row label:nth-child(3) {
+      grid-area: grants;
     }
     .role-row .icon {
       grid-area: remove;

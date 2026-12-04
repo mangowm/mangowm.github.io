@@ -36,8 +36,18 @@ describe("builder assets", () => {
     expect(html).toContain('id="add-role"');
     expect(script).toContain('idInput.dataset.roleField = "id"');
     expect(script).toContain('labelInput.dataset.roleField = "label"');
+    expect(script).toContain('grantsInput.dataset.roleField = "grants"');
     expect(script).toContain("renderRoleRows");
     expect(script).not.toContain('field("role-details")');
+  });
+
+  it("includes a role's extra grants in the panel payload", () => {
+    const html = asset("builder.html");
+    const script = asset("builder.js");
+
+    expect(html).toContain("Also grants");
+    expect(script).toContain("grants[entry.id] = extra");
+    expect(script).toContain("...(Object.keys(grants).length ? { grants } : {})");
   });
 
   it("lets each panel override its reply text", () => {

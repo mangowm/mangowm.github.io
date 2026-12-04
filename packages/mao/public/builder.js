@@ -190,14 +190,30 @@ const parseRoleInput = (value) => {
   return { ids: [...new Set(ids)], labels };
 };
 
+const parseGrantInput = (value) => [
+  ...new Set(
+    String(value ?? "")
+      .split(/[\s,]+/)
+      .map((part) => part.trim())
+      .filter(Boolean),
+  ),
+];
+
 const readRoleEntries = () => {
   if (!roleListEl) return [];
 
   return $$(".role-row", roleListEl).flatMap((row) => {
     const id = $('[data-role-field="id"]', row).value.trim();
     const label = $('[data-role-field="label"]', row).value.trim();
-    if (!id && !label) return [];
-    return [{ id, ...(label ? { label } : {}) }];
+    const grants = parseGrantInput($('[data-role-field="grants"]', row).value);
+    if (!id && !label && grants.length === 0) return [];
+    return [
+      {
+        id,
+        ...(label ? { label } : {}),
+        ...(grants.length ? { grants } : {}),
+      },
+    ];
   });
 };
 
@@ -209,7 +225,7 @@ const syncRoleLabelLimits = () => {
 
 const firstRoleField = (name = "id") => roleListEl?.querySelector(`[data-role-field="${name}"]`);
 
-const createRoleRow = ({ id = "", label = "" } = {}) => {
+const createRoleRow = ({ id = "", label = "", grants = [] } = {}) => {
   const row = node("div", "role-row");
 
   const idField = node("label");
@@ -237,6 +253,19 @@ const createRoleRow = ({ id = "", label = "" } = {}) => {
   labelInput.addEventListener("input", schedule);
   labelField.append(labelCaption, labelInput);
 
+  const grantsField = node("label");
+  const grantsCaption = node("span");
+  grantsCaption.textContent = "Also grants";
+  const grantsInput = node("input");
+  grantsInput.type = "text";
+  grantsInput.autocomplete = "off";
+  grantsInput.spellcheck = false;
+  grantsInput.placeholder = "Optional role IDs";
+  grantsInput.dataset.roleField = "grants";
+  grantsInput.value = Array.isArray(grants) ? grants.join(" ") : "";
+  grantsInput.addEventListener("input", schedule);
+  grantsField.append(grantsCaption, grantsInput);
+
   const remove = node("button", "icon");
   remove.type = "button";
   remove.dataset.removeRole = "";
@@ -244,7 +273,7 @@ const createRoleRow = ({ id = "", label = "" } = {}) => {
   remove.title = "Remove role";
   remove.textContent = "×";
 
-  row.append(idField, labelField, remove);
+  row.append(idField, labelField, grantsField, remove);
   return row;
 };
 
@@ -264,6 +293,9 @@ const restoreRoles = (data) => {
       .map((entry) => ({
         id: typeof entry.id === "string" ? entry.id : "",
         ...(typeof entry.label === "string" && entry.label ? { label: entry.label } : {}),
+        ...(Array.isArray(entry.grants) && entry.grants.length
+          ? { grants: entry.grants.filter((id) => typeof id === "string" && id) }
+          : {}),
       }));
   } else if (typeof data?.roles === "string") {
     const parsed = parseRoleInput(data.roles);
@@ -286,6 +318,14 @@ const restoreRoles = (data) => {
     }
   }
 
+  if (data?.grants && typeof data.grants === "object") {
+    for (const entry of entries) {
+      const extra = data.grants[entry.id];
+      if (!Array.isArray(extra) || extra.length === 0) continue;
+      entry.grants = extra.filter((id) => typeof id === "string" && id);
+    }
+  }
+
   renderRoleRows(entries);
 };
 
@@ -304,6 +344,12 @@ const panelPayload = () => {
   const labels = Object.fromEntries(
     entries.filter((entry) => entry.id && entry.label).map((entry) => [entry.id, entry.label]),
   );
+  const grants = {};
+  for (const entry of entries) {
+    if (!entry.id || !Array.isArray(entry.grants) || entry.grants.length === 0) continue;
+    const extra = entry.grants.filter((id) => id && id !== entry.id);
+    if (extra.length > 0) grants[entry.id] = extra;
+  }
   const replies = {};
   for (const [kind, id] of Object.entries({
     added: "roleReplyAdded",
@@ -318,6 +364,7 @@ const panelPayload = () => {
     roles: entries.map((entry) => entry.id),
     ...(Object.keys(labels).length ? { labels } : {}),
     ...(Object.keys(replies).length ? { replies } : {}),
+    ...(Object.keys(grants).length ? { grants } : {}),
     mode: field("mode").value,
     layout: field("layout").value,
   };
@@ -775,6 +822,25 @@ const send = async () => {
     if (!data.roles.every((role) => ROLE_ID.test(role))) {
       note("Role IDs must be 17–20 digits.", "bad");
       firstRoleField()?.focus();
+      return;
+    }
+    const grants = data.grants ?? {};
+    for (const [roleId, extra] of Object.entries(grants)) {
+      if (!data.roles.includes(roleId)) {
+        note("Each role grant must belong to a role on the panel.", "bad");
+        return;
+      }
+      if (extra.includes(roleId)) {
+        note("A role cannot grant itself.", "bad");
+        return;
+      }
+      if (!extra.every((id) => ROLE_ID.test(id))) {
+        note("Grant role IDs must be 17–20 digits.", "bad");
+        return;
+      }
+    }
+    if (data.mode === "unique" && Object.keys(grants).length > 0) {
+      note("Grants are not supported with unique mode.", "bad");
       return;
     }
     const maxLabel = data.layout === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
