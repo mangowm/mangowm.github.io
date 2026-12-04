@@ -1,6 +1,7 @@
 const SNOWFLAKE = /^\d{17,20}$/;
 
 const TIERS = [
+  { level: 0, name: "Seed", key: "LEVEL_ROLE_SEED" },
   { level: 5, name: "Bud", key: "LEVEL_ROLE_BUD" },
   { level: 15, name: "Sprout", key: "LEVEL_ROLE_SPROUT" },
   { level: 30, name: "Sapling", key: "LEVEL_ROLE_SAPLING" },

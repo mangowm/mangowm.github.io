@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { roleChanges, tierFor, tiersFromEnv } from "./levelroles.js";
 
 const ROLES = {
+  SEED: "666666666666666666",
   BUD: "111111111111111111",
   SPROUT: "222222222222222222",
   SAPLING: "333333333333333333",
@@ -10,6 +11,7 @@ const ROLES = {
 };
 
 const env = {
+  LEVEL_ROLE_SEED: ROLES.SEED,
   LEVEL_ROLE_BUD: ROLES.BUD,
   LEVEL_ROLE_SPROUT: ROLES.SPROUT,
   LEVEL_ROLE_SAPLING: ROLES.SAPLING,
@@ -29,7 +31,8 @@ describe("levelroles", () => {
   });
 
   it("picks the highest tier reached", () => {
-    expect(tierFor(4, tiers)).toBeNull();
+    expect(tierFor(0, tiers)?.name).toBe("Seed");
+    expect(tierFor(4, tiers)?.name).toBe("Seed");
     expect(tierFor(5, tiers)?.name).toBe("Bud");
     expect(tierFor(14, tiers)?.name).toBe("Bud");
     expect(tierFor(15, tiers)?.name).toBe("Sprout");
@@ -43,7 +46,15 @@ describe("levelroles", () => {
   });
 
   it("adds the first tier a member earns", () => {
+    expect(roleChanges([], byName("Seed"), tiers)).toEqual({ add: [ROLES.SEED], remove: [] });
     expect(roleChanges([], byName("Bud"), tiers)).toEqual({ add: [ROLES.BUD], remove: [] });
+  });
+
+  it("removes seed when bud is earned", () => {
+    expect(roleChanges([ROLES.SEED], byName("Bud"), tiers)).toEqual({
+      add: [ROLES.BUD],
+      remove: [ROLES.SEED],
+    });
   });
 
   it("swaps a lower tier for the earned one", () => {
