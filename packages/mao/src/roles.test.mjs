@@ -272,6 +272,30 @@ describe("buildRoleComponents", () => {
 
     expect(rows[0].components[0].label).toHaveLength(80);
   });
+
+  it("uses custom labels for buttons", () => {
+    const rows = buildRoleComponents([{ id: ROLE, name: "Verified", label: "Verify" }], {
+      mode: "add",
+    });
+
+    expect(rows[0].components[0].label).toBe("Verify");
+  });
+
+  it("uses custom labels for select options", () => {
+    const rows = buildRoleComponents([{ id: ROLE, name: "Verified", label: "Verify" }], {
+      layout: "select",
+    });
+
+    expect(rows[0].components[0].options[0]).toEqual({ label: "Verify", value: ROLE });
+  });
+
+  it("falls back to the role name when a label is empty", () => {
+    const rows = buildRoleComponents([{ id: ROLE, name: "Verified", label: "" }], {
+      mode: "add",
+    });
+
+    expect(rows[0].components[0].label).toBe("Verified");
+  });
 });
 
 describe("role panel endpoint", () => {
@@ -358,6 +382,85 @@ describe("role panel endpoint", () => {
     ]);
   });
 
+  it("creates a panel with custom button labels", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE, OTHER],
+        labels: { [ROLE]: "Verify" },
+        mode: "add",
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      channelId: CHANNEL,
+      messageId: MESSAGE,
+      url: `https://discord.com/channels/${GUILD}/${CHANNEL}/${MESSAGE}`,
+      roles: [ROLE, OTHER],
+      labels: { [ROLE]: "Verify" },
+      mode: "add",
+      layout: "buttons",
+    });
+
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    expect(JSON.parse(post.init.body).components[0].components).toEqual([
+      { type: 2, style: 3, label: "Verify", custom_id: `rr:a:${ROLE}` },
+      { type: 2, style: 3, label: "Blue", custom_id: `rr:a:${OTHER}` },
+    ]);
+  });
+
+  it("trims custom labels and drops empty ones", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE, OTHER],
+        labels: { [ROLE]: "  Verify  ", [OTHER]: "   " },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      labels: { [ROLE]: "Verify" },
+    });
+
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    expect(JSON.parse(post.init.body).components[0].components).toEqual([
+      { type: 2, style: 2, label: "Verify", custom_id: `rr:t:${ROLE}` },
+      { type: 2, style: 2, label: "Blue", custom_id: `rr:t:${OTHER}` },
+    ]);
+  });
+
+  it("creates a select panel with custom option labels", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE, OTHER],
+        labels: { [ROLE]: "x".repeat(100) },
+        layout: "select",
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    expect(JSON.parse(post.init.body).components[0].components[0].options).toEqual([
+      { label: "x".repeat(100), value: ROLE },
+      { label: "Blue", value: OTHER },
+    ]);
+  });
+
   it("creates an add-only panel", async () => {
     const calls = stubPanelApi();
     await handle(
@@ -411,6 +514,94 @@ describe("role panel endpoint", () => {
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: "roles must be unique" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects labels for roles outside the panel", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        labels: { [OTHER]: "Verify" },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: `label for unknown role: ${OTHER}`,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects non-object labels", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE], labels: ["Verify"] }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "labels must be an object" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects non-string labels", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({ channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE], labels: { [ROLE]: 7 } }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: `label for ${ROLE} must be a string`,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects button labels over 80 characters", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        labels: { [ROLE]: "x".repeat(81) },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: `label for ${ROLE} must be at most 80 characters`,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects multi-line labels", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        labels: { [ROLE]: "Verify\nnow" },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: `label for ${ROLE} must be a single line`,
+    });
     expect(calls).toHaveLength(0);
   });
 
@@ -612,6 +803,35 @@ describe("role panel edit endpoint", () => {
       ],
       allowed_mentions: { parse: [] },
     });
+  });
+
+  it("rebuilds components with custom labels", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      editPanel({
+        channelId: CHANNEL,
+        messageId: MESSAGE,
+        embeds: EMBEDS,
+        roles: [ROLE, OTHER],
+        labels: { [OTHER]: "Verify" },
+        mode: "add",
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      labels: { [OTHER]: "Verify" },
+    });
+
+    const patch = calls.find((call) =>
+      call.url.endsWith(`/channels/${CHANNEL}/messages/${MESSAGE}`),
+    );
+    expect(JSON.parse(patch.init.body).components[0].components).toEqual([
+      { type: 2, style: 3, label: "Red", custom_id: `rr:a:${ROLE}` },
+      { type: 2, style: 3, label: "Verify", custom_id: `rr:a:${OTHER}` },
+    ]);
   });
 
   it("rebuilds select components when the layout changes", async () => {

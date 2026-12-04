@@ -29,6 +29,8 @@ const SECRET_KEY = "mao.embed.secret";
 const DEFAULT_COLOR = "#d97706";
 const DEFAULT_PANEL_EMBED = { title: "Roles", description: "Choose your roles." };
 const MAX_ROLES = 25;
+const MAX_BUTTON_LABEL = 80;
+const MAX_SELECT_LABEL = 100;
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const MAX_PNG = MAX_FILE_SIZE;
 const MAX_FILES = 10;
@@ -155,11 +157,26 @@ const hasContent = (embed) =>
     embed.fields?.length,
   );
 
-const readRoles = () =>
+const readRoleEntries = () =>
   field("roles")
-    .value.split(/[\s,]+/)
-    .map((value) => value.trim())
-    .filter(Boolean);
+    .value.split(/\r?\n/)
+    .flatMap((line) => {
+      const text = line.trim();
+      if (!text) return [];
+
+      const bar = text.indexOf("|");
+      if (bar !== -1) {
+        const id = text.slice(0, bar).trim();
+        const label = text.slice(bar + 1).trim();
+        return [{ id, ...(label ? { label } : {}) }];
+      }
+
+      return text
+        .split(/[\s,]+/)
+        .map((value) => value.trim())
+        .filter(Boolean)
+        .map((id) => ({ id }));
+    });
 
 const readTags = () =>
   field("forumTags")
@@ -172,9 +189,14 @@ const isForum = () => field("type").value === "forum";
 const isEdit = () => field("action").value === "edit";
 
 const panelPayload = () => {
+  const entries = readRoleEntries();
+  const labels = Object.fromEntries(
+    entries.filter((entry) => entry.label).map((entry) => [entry.id, entry.label]),
+  );
   const data = {
     channelId: field("channel").value.trim(),
-    roles: readRoles(),
+    roles: entries.map((entry) => entry.id),
+    ...(Object.keys(labels).length ? { labels } : {}),
     mode: field("mode").value,
     layout: field("layout").value,
   };
@@ -391,10 +413,10 @@ const syncMode = () => {
 };
 
 const panelComponentsPreview = () => {
-  const roles = readRoles();
+  const entries = readRoleEntries();
   const wrap = node("div", "panel-components");
 
-  if (roles.length === 0) {
+  if (entries.length === 0) {
     const empty = node("div", "panel-empty");
     empty.textContent = "Add role IDs to preview the components.";
     wrap.append(empty);
@@ -415,10 +437,10 @@ const panelComponentsPreview = () => {
   const grid = node("div", "panel-buttons");
   const mode = field("mode").value;
   const variant = mode === "add" ? " add" : mode === "unique" ? " unique" : "";
-  roles.forEach((roleId, index) => {
+  entries.forEach((entry, index) => {
     const button = node("div", `panel-button${variant}`);
-    button.textContent = `Role ${index + 1}`;
-    button.title = roleId;
+    button.textContent = entry.label || `Role ${index + 1}`;
+    button.title = entry.id;
     grid.append(button);
   });
   wrap.append(grid);
@@ -627,6 +649,12 @@ const send = async () => {
     }
     if (!data.roles.every((role) => ROLE_ID.test(role))) {
       note("Role IDs must be 17–20 digits.", "bad");
+      field("roles").focus();
+      return;
+    }
+    const maxLabel = data.layout === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
+    if (Object.values(data.labels ?? {}).some((label) => label.length > maxLabel)) {
+      note(`Labels must be ${maxLabel} characters or fewer.`, "bad");
       field("roles").focus();
       return;
     }

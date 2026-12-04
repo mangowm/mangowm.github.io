@@ -28,6 +28,12 @@ describe("builder assets", () => {
     expect(script).toContain("MAX_TOTAL_FILE_SIZE = MAX_REQUEST_SIZE - MAX_FILE_SIZE");
   });
 
+  it("documents custom role labels", () => {
+    const html = asset("builder.html");
+
+    expect(html).toContain("| Label");
+  });
+
   it("ships a strict content security policy", () => {
     const headers = asset("_headers");
 

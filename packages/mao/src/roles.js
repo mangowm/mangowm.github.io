@@ -5,6 +5,8 @@ import { ephemeral, json } from "./responses.js";
 const SNOWFLAKE = /^\d{17,20}$/;
 const MANAGE_ROLES = 1n << 28n;
 const MAX_ROLES = 25;
+const MAX_BUTTON_LABEL = 80;
+const MAX_SELECT_LABEL = 100;
 const DEFAULT_PLACEHOLDER = "Choose a role";
 const PRIMARY = 1;
 const SECONDARY = 2;
@@ -38,7 +40,7 @@ export function buildRoleComponents(
       customId: panelId(ROLE_NAMESPACE, key),
       placeholder: placeholder || DEFAULT_PLACEHOLDER,
       options: roles.map((role) => ({
-        label: truncate(role.name || role.id, 100),
+        label: truncate(role.label || role.name || role.id, MAX_SELECT_LABEL),
         value: role.id,
       })),
     });
@@ -46,7 +48,7 @@ export function buildRoleComponents(
 
   return buttonRows(
     roles.map((role) => ({
-      label: truncate(role.name || role.id, 80),
+      label: truncate(role.label || role.name || role.id, MAX_BUTTON_LABEL),
       customId: panelId(ROLE_NAMESPACE, key, role.id),
       style: mode === "add" ? SUCCESS : mode === "unique" ? PRIMARY : SECONDARY,
     })),
@@ -72,7 +74,7 @@ async function saveRolePanel(request, env, editing) {
   const checked = validateRolePanel(body, editing);
   if (checked.error) return bad(checked.error);
 
-  const { channelId, messageId, embeds, roles, mode, layout, placeholder } = checked.value;
+  const { channelId, messageId, embeds, roles, labels, mode, layout, placeholder } = checked.value;
 
   let channel;
   try {
@@ -98,7 +100,7 @@ async function saveRolePanel(request, env, editing) {
 
   if (!Array.isArray(guildRoles)) return json({ error: "could not read server roles" }, 502);
 
-  const valid = validateGuildRoles(roles, channel.guild_id, guildRoles);
+  const valid = validateGuildRoles(roles, labels, channel.guild_id, guildRoles);
   if (valid.error) return bad(valid.error);
 
   const components = buildRoleComponents(valid.roles, { mode, layout, placeholder });
@@ -113,6 +115,7 @@ async function saveRolePanel(request, env, editing) {
     messageId: result.message.id,
     url: `https://discord.com/channels/${channel.guild_id}/${channelId}/${result.message.id}`,
     roles,
+    ...(Object.keys(labels).length ? { labels } : {}),
     mode,
     layout,
   });
@@ -300,7 +303,7 @@ function validateRolePanel(body, editing = false) {
     return { error: "expected an object" };
   }
 
-  const allowed = ["channelId", "embeds", "roles", "mode", "layout", "placeholder"];
+  const allowed = ["channelId", "embeds", "roles", "labels", "mode", "layout", "placeholder"];
   if (editing) allowed.push("messageId");
   const unknown = Object.keys(body).filter((key) => !allowed.includes(key));
   if (unknown.length > 0) return { error: `unsupported fields: ${unknown.join(", ")}` };
@@ -310,6 +313,7 @@ function validateRolePanel(body, editing = false) {
     messageId,
     embeds = DEFAULT_EMBEDS,
     roles,
+    labels = {},
     mode = "toggle",
     layout = "buttons",
     placeholder = DEFAULT_PLACEHOLDER,
@@ -336,6 +340,31 @@ function validateRolePanel(body, editing = false) {
   if (!LAYOUTS.has(layout)) return { error: "layout must be buttons or select" };
   if (typeof placeholder !== "string") return { error: "placeholder must be a string" };
   if (placeholder.length > 150) return { error: "placeholder must be at most 150 characters" };
+  if (labels === null || typeof labels !== "object" || Array.isArray(labels)) {
+    return { error: "labels must be an object" };
+  }
+
+  const custom = {};
+  const maxLabel = layout === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
+  for (const [roleId, label] of Object.entries(labels)) {
+    if (!SNOWFLAKE.test(roleId) || !roles.includes(roleId)) {
+      return { error: `label for unknown role: ${roleId}` };
+    }
+    if (typeof label !== "string") {
+      return { error: `label for ${roleId} must be a string` };
+    }
+
+    const text = label.trim();
+    if (!text) continue;
+    if (text.length > maxLabel) {
+      return { error: `label for ${roleId} must be at most ${maxLabel} characters` };
+    }
+    if (/[\r\n]/.test(text)) {
+      return { error: `label for ${roleId} must be a single line` };
+    }
+
+    custom[roleId] = text;
+  }
 
   return {
     value: {
@@ -343,6 +372,7 @@ function validateRolePanel(body, editing = false) {
       ...(editing ? { messageId } : {}),
       embeds,
       roles,
+      labels: custom,
       mode,
       layout,
       placeholder,
@@ -350,7 +380,7 @@ function validateRolePanel(body, editing = false) {
   };
 }
 
-function validateGuildRoles(requested, guildId, guildRoles) {
+function validateGuildRoles(requested, labels, guildId, guildRoles) {
   const byId = new Map(guildRoles.map((role) => [role.id, role]));
   const roles = [];
 
@@ -359,7 +389,11 @@ function validateGuildRoles(requested, guildId, guildRoles) {
     if (!role) return { error: `unknown role: ${roleId}` };
     if (role.id === guildId) return { error: "the @everyone role cannot be self-assigned" };
     if (role.managed) return { error: `role ${role.name} is managed by an integration` };
-    roles.push({ id: role.id, name: role.name });
+    roles.push({
+      id: role.id,
+      name: role.name,
+      ...(labels[role.id] ? { label: labels[role.id] } : {}),
+    });
   }
 
   return { roles };
