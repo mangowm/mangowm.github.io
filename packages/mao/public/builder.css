@@ -590,6 +590,10 @@
     gap: 12px;
   }
 
+  .message-editor {
+    margin-block-start: 16px;
+  }
+
   .role-row {
     padding: 12px;
     display: grid;

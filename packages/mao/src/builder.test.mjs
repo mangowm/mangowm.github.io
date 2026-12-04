@@ -40,6 +40,17 @@ describe("builder assets", () => {
     expect(script).not.toContain('field("role-details")');
   });
 
+  it("lets each panel override its reply text", () => {
+    const html = asset("builder.html");
+    const script = asset("builder.js");
+
+    expect(html).toContain('id="roleReplyAdded"');
+    expect(html).toContain('id="roleReplyRemoved"');
+    expect(html).toContain('id="roleReplyAlready"');
+    expect(script).toContain('added: "roleReplyAdded"');
+    expect(script).toContain("replies[kind] = text");
+  });
+
   it("ships a strict content security policy", () => {
     const headers = asset("_headers");
 

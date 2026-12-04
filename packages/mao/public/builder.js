@@ -55,6 +55,9 @@ const TEXT_KEYS = [
   "placeholder",
   "forumName",
   "forumTags",
+  "roleReplyAdded",
+  "roleReplyRemoved",
+  "roleReplyAlready",
 ];
 
 let lastMessage = null;
@@ -301,10 +304,20 @@ const panelPayload = () => {
   const labels = Object.fromEntries(
     entries.filter((entry) => entry.id && entry.label).map((entry) => [entry.id, entry.label]),
   );
+  const replies = {};
+  for (const [kind, id] of Object.entries({
+    added: "roleReplyAdded",
+    removed: "roleReplyRemoved",
+    already: "roleReplyAlready",
+  })) {
+    const text = field(id).value.trim();
+    if (text) replies[kind] = text;
+  }
   const data = {
     channelId: field("channel").value.trim(),
     roles: entries.map((entry) => entry.id),
     ...(Object.keys(labels).length ? { labels } : {}),
+    ...(Object.keys(replies).length ? { replies } : {}),
     mode: field("mode").value,
     layout: field("layout").value,
   };

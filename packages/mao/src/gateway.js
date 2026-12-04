@@ -11,6 +11,15 @@ const KEEPALIVE = 60_000;
 const SEEN_LIMIT = 200;
 const decoder = new TextDecoder();
 
+function ensurePanelConfig(sql) {
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS panel_config (
+      message_id TEXT PRIMARY KEY,
+      config TEXT NOT NULL
+    ) WITHOUT ROWID`,
+  );
+}
+
 export class Gateway extends DurableObject {
   socket = null;
   resumeUrl = null;
@@ -33,6 +42,7 @@ export class Gateway extends DurableObject {
 
     ctx.blockConcurrencyWhile(async () => {
       ensureLevels(this.ctx.storage.sql);
+      ensurePanelConfig(this.ctx.storage.sql);
       if (!env.DISCORD_BOT_TOKEN) return;
       await this.keepalive();
       this.dial();
@@ -72,6 +82,39 @@ export class Gateway extends DurableObject {
     const sql = this.ctx.storage.sql;
     ensureLevels(sql);
     return sql.exec("SELECT user_id, xp FROM levels ORDER BY xp DESC").toArray();
+  }
+
+  getPanelConfig(messageId) {
+    const sql = this.ctx.storage.sql;
+    ensurePanelConfig(sql);
+
+    const row = sql
+      .exec("SELECT config FROM panel_config WHERE message_id = ?", messageId)
+      .toArray()[0];
+    if (!row) return null;
+
+    try {
+      return JSON.parse(row.config);
+    } catch {
+      return null;
+    }
+  }
+
+  savePanelConfig(messageId, config) {
+    const sql = this.ctx.storage.sql;
+    ensurePanelConfig(sql);
+    sql.exec(
+      `INSERT INTO panel_config (message_id, config) VALUES (?, ?)
+       ON CONFLICT(message_id) DO UPDATE SET config = excluded.config`,
+      messageId,
+      JSON.stringify(config),
+    );
+  }
+
+  deletePanelConfig(messageId) {
+    const sql = this.ctx.storage.sql;
+    ensurePanelConfig(sql);
+    sql.exec("DELETE FROM panel_config WHERE message_id = ?", messageId);
   }
 
   async alarm() {

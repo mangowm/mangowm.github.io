@@ -127,6 +127,52 @@
             </div>
             <div id="role-list" class="role-list" aria-live="polite"></div>
           </div>
+          <div class="role-editor message-editor">
+            <div class="role-editor-head">
+              <span>Replies</span>
+            </div>
+            <div class="row three">
+              <label>
+                <span>Added</span>
+                <input
+                  id="roleReplyAdded"
+                  name="roleReplyAdded"
+                  type="text"
+                  maxlength="2000"
+                  placeholder="You now have the {role} role."
+                />
+              </label>
+              <label>
+                <span>Removed</span>
+                <input
+                  id="roleReplyRemoved"
+                  name="roleReplyRemoved"
+                  type="text"
+                  maxlength="2000"
+                  placeholder="You no longer have the {role} role."
+                />
+              </label>
+              <label>
+                <span>Already have</span>
+                <input
+                  id="roleReplyAlready"
+                  name="roleReplyAlready"
+                  type="text"
+                  maxlength="2000"
+                  placeholder="You already have the {role} role."
+                />
+              </label>
+            </div>
+            <p class="hint">
+              Leave blank for the default reply.
+              <code>{role}</code>
+              is the display name,
+              <code>{roleId}</code>
+              is the role ID, and
+              <code>{user}</code>
+              mentions the member.
+            </p>
+          </div>
           <div class="row three">
             <label>
               <span>Mode</span>

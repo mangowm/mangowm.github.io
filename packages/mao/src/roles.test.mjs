@@ -939,7 +939,7 @@ describe("role panel interactions", () => {
     await expect(response.json()).resolves.toEqual({
       type: 4,
       data: {
-        content: `Added <@&${ROLE}>.`,
+        content: `You now have the <@&${ROLE}> role.`,
         flags: 64,
         allowed_mentions: { parse: [] },
       },
@@ -955,6 +955,187 @@ describe("role panel interactions", () => {
     );
   });
 
+  it("uses the custom button label in the reply", async () => {
+    stubDiscord(() => new Response(null, { status: 204 }));
+    const response = await handle(
+      interaction(
+        component(`rr:t:${ROLE}`, {
+          message: {
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:t:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You now have the Verify role.");
+  });
+
+  it("uses the custom select label in the reply", async () => {
+    stubDiscord(() => new Response(null, { status: 204 }));
+    const response = await handle(
+      interaction(
+        component("rr:t", {
+          componentType: 3,
+          values: [ROLE],
+          message: {
+            components: [
+              {
+                type: 1,
+                components: [
+                  {
+                    type: 3,
+                    custom_id: "rr:t",
+                    options: [{ label: "Verify", value: ROLE }],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      ),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You now have the Verify role.");
+  });
+
+  it("uses the custom label when the add-only role is already held", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(
+      interaction(
+        component(`rr:a:${ROLE}`, {
+          roles: [ROLE],
+          message: {
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:a:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      env,
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You already have the Verify role.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("uses the panel's stored reply overrides", async () => {
+    stubDiscord(() => new Response(null, { status: 204 }));
+    const gateway = {
+      getPanelConfig: async (messageId) =>
+        messageId === MESSAGE ? { replies: { added: "You are verified." } } : null,
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:t:${ROLE}`, {
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:t:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You are verified.");
+  });
+
+  it("renders reply override tokens", async () => {
+    stubDiscord(() => new Response(null, { status: 204 }));
+    const gateway = {
+      getPanelConfig: async () => ({
+        replies: { removed: "You are no longer {role}, {user}." },
+      }),
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:t:${ROLE}`, {
+          roles: [ROLE],
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:t:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe(`You are no longer Verify, <@${USER}>.`);
+  });
+
+  it("stores reply overrides with the panel message", async () => {
+    stubPanelApi();
+    const saved = [];
+    const gateway = {
+      savePanelConfig: async (messageId, config) => saved.push([messageId, config]),
+      deletePanelConfig: async () => {},
+    };
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        replies: { added: "You are verified." },
+      }),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      messageId: MESSAGE,
+      replies: { added: "You are verified." },
+    });
+    expect(saved).toEqual([[MESSAGE, { replies: { added: "You are verified." } }]]);
+  });
+
+  it("rejects unknown reply keys", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        replies: { nope: "x" },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "unsupported reply: nope" });
+    expect(calls).toHaveLength(0);
+  });
+
   it("removes a role the member already has", async () => {
     const calls = stubDiscord(() => new Response(null, { status: 204 }));
     const response = await handle(
@@ -964,7 +1145,7 @@ describe("role panel interactions", () => {
     );
 
     const body = await response.json();
-    expect(body.data.content).toBe(`Removed <@&${ROLE}>.`);
+    expect(body.data.content).toBe(`You no longer have the <@&${ROLE}> role.`);
     expect(calls[0].init.method).toBe("DELETE");
   });
 
@@ -979,7 +1160,7 @@ describe("role panel interactions", () => {
     );
 
     const body = await response.json();
-    expect(body.data.content).toBe(`Removed <@&${ROLE}>.`);
+    expect(body.data.content).toBe(`You no longer have the <@&${ROLE}> role.`);
   });
 
   it("does not call Discord when an add-only member already has the role", async () => {
@@ -991,7 +1172,7 @@ describe("role panel interactions", () => {
     );
 
     const body = await response.json();
-    expect(body.data.content).toBe(`You already have <@&${ROLE}>.`);
+    expect(body.data.content).toBe(`You already have the <@&${ROLE}> role.`);
     expect(calls).toHaveLength(0);
   });
 
@@ -1016,7 +1197,7 @@ describe("role panel interactions", () => {
     );
 
     const body = await response.json();
-    expect(body.data.content).toBe(`Added <@&${ROLE}>.`);
+    expect(body.data.content).toBe(`You now have the <@&${ROLE}> role.`);
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(`https://discord.com/api/v10/guilds/${GUILD}/members/${USER}`);
     expect(calls[0].init.method).toBe("PATCH");
@@ -1040,7 +1221,7 @@ describe("role panel interactions", () => {
     );
 
     const body = await response.json();
-    expect(body.data.content).toBe(`Removed <@&${ROLE}>.`);
+    expect(body.data.content).toBe(`You no longer have the <@&${ROLE}> role.`);
     expect(JSON.parse(calls[0].init.body)).toEqual({ roles: [EXTRA] });
   });
 
@@ -1085,7 +1266,7 @@ describe("role panel interactions", () => {
     const response = await handle(interaction(component(`rr:u:${ROLE}`)), env, deps);
 
     const body = await response.json();
-    expect(body.data.content).toBe(`Added <@&${ROLE}>.`);
+    expect(body.data.content).toBe(`You now have the <@&${ROLE}> role.`);
     expect(calls[0].init.method).toBe("PUT");
   });
 
@@ -1118,7 +1299,7 @@ describe("role panel interactions", () => {
     );
 
     const body = await response.json();
-    expect(body.data.content).toBe(`Added <@&${ROLE}>.`);
+    expect(body.data.content).toBe(`You now have the <@&${ROLE}> role.`);
     expect(calls[0].url).toContain(`/roles/${ROLE}`);
   });
 

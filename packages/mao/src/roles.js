@@ -1,4 +1,5 @@
 import { call } from "./discord.js";
+import { ROLE_REPLY_KEYS, roleReply } from "./replies.js";
 import { buttonRows, editPanel, panelId, parsePanelId, postPanel, selectRow } from "./panel.js";
 import { ephemeral, json } from "./responses.js";
 
@@ -74,7 +75,8 @@ async function saveRolePanel(request, env, editing) {
   const checked = validateRolePanel(body, editing);
   if (checked.error) return bad(checked.error);
 
-  const { channelId, messageId, embeds, roles, labels, mode, layout, placeholder } = checked.value;
+  const { channelId, messageId, embeds, roles, labels, replies, mode, layout, placeholder } =
+    checked.value;
 
   let channel;
   try {
@@ -110,12 +112,15 @@ async function saveRolePanel(request, env, editing) {
 
   if (result.error) return json({ error: result.error }, result.status ?? 502);
 
+  await storePanelReplies(env, result.message.id, replies);
+
   return json({
     channelId,
     messageId: result.message.id,
     url: `https://discord.com/channels/${channel.guild_id}/${channelId}/${result.message.id}`,
     roles,
     ...(Object.keys(labels).length ? { labels } : {}),
+    ...(Object.keys(replies).length ? { replies } : {}),
     mode,
     layout,
   });
@@ -152,6 +157,10 @@ export async function handleRoleComponent(interaction, env, parts) {
   if (roleId === interaction.guild_id) return ephemeral("That role can't be self-assigned.");
 
   const has = Array.isArray(member.roles) && member.roles.includes(roleId);
+  // Match the reply to the clicked label, which can differ from the Discord role name.
+  const roleName = roleLabelFromMessage(interaction.message, roleId) || `<@&${roleId}>`;
+  const replies = await panelReplies(env, interaction.message?.id);
+  const vars = { role: roleName, roleId, user: `<@${member.user.id}>`, userId: member.user.id };
 
   if (parsed.mode === "unique") {
     const result = await applyUniqueRole(env, {
@@ -164,12 +173,12 @@ export async function handleRoleComponent(interaction, env, parts) {
     });
 
     if (result.error) return ephemeral(result.error);
-    return ephemeral(actionReply(roleId, has));
+    return ephemeral(roleReply(has ? "removed" : "added", vars, replies));
   }
 
   let action;
   if (parsed.mode === "add") {
-    if (has) return ephemeral(`You already have <@&${roleId}>.`);
+    if (has) return ephemeral(roleReply("already", vars, replies));
     action = "add";
   } else {
     action = has ? "remove" : "add";
@@ -183,11 +192,57 @@ export async function handleRoleComponent(interaction, env, parts) {
   });
 
   if (result.error) return ephemeral(result.error);
-  return ephemeral(actionReply(roleId, has));
+  return ephemeral(roleReply(has ? "removed" : "added", vars, replies));
 }
 
-function actionReply(roleId, has) {
-  return has ? `Removed <@&${roleId}>.` : `Added <@&${roleId}>.`;
+async function panelReplies(env, messageId) {
+  if (!messageId) return {};
+
+  try {
+    const config = await env?.GATEWAY?.getByName("mao")?.getPanelConfig(messageId);
+    return config?.replies && typeof config.replies === "object" ? config.replies : {};
+  } catch (error) {
+    console.error("panel reply config load failed", error);
+    return {};
+  }
+}
+
+async function storePanelReplies(env, messageId, replies) {
+  try {
+    const gateway = env?.GATEWAY?.getByName("mao");
+    if (!gateway) return;
+
+    if (Object.keys(replies).length > 0) {
+      await gateway.savePanelConfig(messageId, { replies });
+    } else {
+      await gateway.deletePanelConfig(messageId);
+    }
+  } catch (error) {
+    console.error("panel reply config save failed", error);
+  }
+}
+
+function roleLabelFromMessage(message, roleId) {
+  const rows = Array.isArray(message?.components) ? message.components : [];
+
+  for (const row of rows) {
+    const components = Array.isArray(row?.components) ? row.components : [];
+    for (const component of components) {
+      if (component.type === 2) {
+        const parsed = parsePanelId(component.custom_id);
+        if (parsed?.namespace !== ROLE_NAMESPACE) continue;
+        const role = parseRoleId(parsed.parts);
+        if (role?.roleId === roleId && typeof component.label === "string") {
+          return component.label;
+        }
+      } else if (component.type === 3 && Array.isArray(component.options)) {
+        const option = component.options.find((entry) => entry?.value === roleId);
+        if (option && typeof option.label === "string") return option.label;
+      }
+    }
+  }
+
+  return null;
 }
 
 export async function applyRole(
@@ -303,7 +358,16 @@ function validateRolePanel(body, editing = false) {
     return { error: "expected an object" };
   }
 
-  const allowed = ["channelId", "embeds", "roles", "labels", "mode", "layout", "placeholder"];
+  const allowed = [
+    "channelId",
+    "embeds",
+    "roles",
+    "labels",
+    "replies",
+    "mode",
+    "layout",
+    "placeholder",
+  ];
   if (editing) allowed.push("messageId");
   const unknown = Object.keys(body).filter((key) => !allowed.includes(key));
   if (unknown.length > 0) return { error: `unsupported fields: ${unknown.join(", ")}` };
@@ -314,6 +378,7 @@ function validateRolePanel(body, editing = false) {
     embeds = DEFAULT_EMBEDS,
     roles,
     labels = {},
+    replies = {},
     mode = "toggle",
     layout = "buttons",
     placeholder = DEFAULT_PLACEHOLDER,
@@ -366,6 +431,27 @@ function validateRolePanel(body, editing = false) {
     custom[roleId] = text;
   }
 
+  if (replies === null || typeof replies !== "object" || Array.isArray(replies)) {
+    return { error: "replies must be an object" };
+  }
+
+  const customReplies = {};
+  for (const [key, value] of Object.entries(replies)) {
+    if (!ROLE_REPLY_KEYS.includes(key)) {
+      return { error: `unsupported reply: ${key}` };
+    }
+    if (typeof value !== "string") {
+      return { error: `reply ${key} must be a string` };
+    }
+
+    const text = value.trim();
+    if (!text) continue;
+    if (text.length > 2000) {
+      return { error: `reply ${key} must be at most 2000 characters` };
+    }
+    customReplies[key] = text;
+  }
+
   return {
     value: {
       channelId,
@@ -373,6 +459,7 @@ function validateRolePanel(body, editing = false) {
       embeds,
       roles,
       labels: custom,
+      replies: customReplies,
       mode,
       layout,
       placeholder,
