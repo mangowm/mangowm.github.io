@@ -491,6 +491,112 @@ describe("role panel endpoint", () => {
     });
   });
 
+  it("creates a panel with role grants", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        grants: { [ROLE]: [OTHER] },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      roles: [ROLE],
+      grants: { [ROLE]: [OTHER] },
+    });
+
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    expect(JSON.parse(post.init.body).components[0].components).toEqual([
+      { type: 2, style: 2, label: "Red", custom_id: `rr:t:${ROLE}` },
+    ]);
+  });
+
+  it("rejects grants for roles outside the panel", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        grants: { [OTHER]: [EXTRA] },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: `grant for unknown role: ${OTHER}`,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects grants for unknown guild roles", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        grants: { [ROLE]: [EXTRA] },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: `unknown role: ${EXTRA}` });
+    expect(calls.some((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))).toBe(false);
+  });
+
+  it("rejects managed grant roles", async () => {
+    const calls = stubPanelApi({
+      roles: [...guildRoles(), { id: EXTRA, name: "Bot", managed: true }],
+    });
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        grants: { [ROLE]: [EXTRA] },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "role Bot is managed by an integration",
+    });
+    expect(calls.some((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))).toBe(false);
+  });
+
+  it("rejects grants with unique mode", async () => {
+    const calls = stubPanelApi();
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        mode: "unique",
+        grants: { [ROLE]: [OTHER] },
+      }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "grants are not supported with unique mode",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   it("rejects unsupported fields", async () => {
     const calls = stubPanelApi();
     const response = await handle(
@@ -1116,6 +1222,156 @@ describe("role panel interactions", () => {
       replies: { added: "You are verified." },
     });
     expect(saved).toEqual([[MESSAGE, { replies: { added: "You are verified." } }]]);
+  });
+
+  it("stores grants with the panel message", async () => {
+    stubPanelApi();
+    const saved = [];
+    const gateway = {
+      savePanelConfig: async (messageId, config) => saved.push([messageId, config]),
+      deletePanelConfig: async () => {},
+    };
+    const response = await handle(
+      panel({
+        channelId: CHANNEL,
+        embeds: EMBEDS,
+        roles: [ROLE],
+        grants: { [ROLE]: [OTHER] },
+      }),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      messageId: MESSAGE,
+      grants: { [ROLE]: [OTHER] },
+    });
+    expect(saved).toEqual([[MESSAGE, { grants: { [ROLE]: [OTHER] } }]]);
+  });
+
+  it("adds granted roles with the clicked role", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const gateway = {
+      getPanelConfig: async () => ({ grants: { [ROLE]: [OTHER] } }),
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:a:${ROLE}`, {
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:a:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You now have the Verify role.");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`https://discord.com/api/v10/guilds/${GUILD}/members/${USER}`);
+    expect(calls[0].init.method).toBe("PATCH");
+    expect(JSON.parse(calls[0].init.body)).toEqual({ roles: [ROLE, OTHER] });
+  });
+
+  it("adds only the missing granted role", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const gateway = {
+      getPanelConfig: async () => ({ grants: { [ROLE]: [OTHER] } }),
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:a:${ROLE}`, {
+          roles: [ROLE],
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:a:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You now have the Verify role.");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].init.method).toBe("PATCH");
+    expect(JSON.parse(calls[0].init.body)).toEqual({ roles: [ROLE, OTHER] });
+  });
+
+  it("replies already when the clicked role and its grants are held", async () => {
+    const calls = stubNoFetch();
+    const gateway = {
+      getPanelConfig: async () => ({ grants: { [ROLE]: [OTHER] } }),
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:a:${ROLE}`, {
+          roles: [ROLE, OTHER],
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:a:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You already have the Verify role.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("removes only the clicked role when grants are configured", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const gateway = {
+      getPanelConfig: async () => ({ grants: { [ROLE]: [OTHER] } }),
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:t:${ROLE}`, {
+          roles: [ROLE, OTHER],
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:t:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You no longer have the Verify role.");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(
+      `https://discord.com/api/v10/guilds/${GUILD}/members/${USER}/roles/${ROLE}`,
+    );
+    expect(calls[0].init.method).toBe("DELETE");
   });
 
   it("rejects unknown reply keys", async () => {

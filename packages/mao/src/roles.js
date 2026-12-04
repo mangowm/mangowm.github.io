@@ -75,8 +75,18 @@ async function saveRolePanel(request, env, editing) {
   const checked = validateRolePanel(body, editing);
   if (checked.error) return bad(checked.error);
 
-  const { channelId, messageId, embeds, roles, labels, replies, mode, layout, placeholder } =
-    checked.value;
+  const {
+    channelId,
+    messageId,
+    embeds,
+    roles,
+    labels,
+    replies,
+    grants,
+    mode,
+    layout,
+    placeholder,
+  } = checked.value;
 
   let channel;
   try {
@@ -102,7 +112,7 @@ async function saveRolePanel(request, env, editing) {
 
   if (!Array.isArray(guildRoles)) return json({ error: "could not read server roles" }, 502);
 
-  const valid = validateGuildRoles(roles, labels, channel.guild_id, guildRoles);
+  const valid = validateGuildRoles(roles, labels, channel.guild_id, guildRoles, grants);
   if (valid.error) return bad(valid.error);
 
   const components = buildRoleComponents(valid.roles, { mode, layout, placeholder });
@@ -112,7 +122,7 @@ async function saveRolePanel(request, env, editing) {
 
   if (result.error) return json({ error: result.error }, result.status ?? 502);
 
-  await storePanelReplies(env, result.message.id, replies);
+  await storePanelConfig(env, result.message.id, { replies, grants });
 
   return json({
     channelId,
@@ -121,6 +131,7 @@ async function saveRolePanel(request, env, editing) {
     roles,
     ...(Object.keys(labels).length ? { labels } : {}),
     ...(Object.keys(replies).length ? { replies } : {}),
+    ...(Object.keys(grants).length ? { grants } : {}),
     mode,
     layout,
   });
@@ -156,10 +167,13 @@ export async function handleRoleComponent(interaction, env, parts) {
   if (typeof roleId !== "string" || !SNOWFLAKE.test(roleId)) return ephemeral("Unknown role.");
   if (roleId === interaction.guild_id) return ephemeral("That role can't be self-assigned.");
 
-  const has = Array.isArray(member.roles) && member.roles.includes(roleId);
+  const memberRoles = Array.isArray(member.roles) ? member.roles : [];
+  const has = memberRoles.includes(roleId);
   // Match the reply to the clicked label, which can differ from the Discord role name.
   const roleName = roleLabelFromMessage(interaction.message, roleId) || `<@&${roleId}>`;
-  const replies = await panelReplies(env, interaction.message?.id);
+  const config = await panelConfig(env, interaction.message?.id);
+  const replies = config.replies && typeof config.replies === "object" ? config.replies : {};
+  const grants = config.grants && typeof config.grants === "object" ? config.grants : {};
   const vars = { role: roleName, roleId, user: `<@${member.user.id}>`, userId: member.user.id };
 
   if (parsed.mode === "unique") {
@@ -168,7 +182,7 @@ export async function handleRoleComponent(interaction, env, parts) {
       userId: member.user.id,
       roleId,
       has,
-      memberRoles: member.roles,
+      memberRoles,
       panelRoles: roleIdsFromMessage(interaction.message),
     });
 
@@ -176,49 +190,78 @@ export async function handleRoleComponent(interaction, env, parts) {
     return ephemeral(roleReply(has ? "removed" : "added", vars, replies));
   }
 
-  let action;
+  const extra = Array.isArray(grants[roleId]) ? grants[roleId] : [];
+  const targets = [roleId, ...extra];
+
   if (parsed.mode === "add") {
-    if (has) return ephemeral(roleReply("already", vars, replies));
-    action = "add";
-  } else {
-    action = has ? "remove" : "add";
+    const missing = targets.filter((id) => !memberRoles.includes(id));
+    if (missing.length === 0) return ephemeral(roleReply("already", vars, replies));
+
+    const result = await addRoles(env, {
+      guildId: interaction.guild_id,
+      userId: member.user.id,
+      roleId,
+      missing,
+      memberRoles,
+    });
+
+    if (result.error) return ephemeral(result.error);
+    return ephemeral(roleReply("added", vars, replies));
   }
 
-  const result = await applyRole(env, {
+  if (has) {
+    const result = await applyRole(env, {
+      guildId: interaction.guild_id,
+      userId: member.user.id,
+      roleId,
+      action: "remove",
+    });
+
+    if (result.error) return ephemeral(result.error);
+    return ephemeral(roleReply("removed", vars, replies));
+  }
+
+  const missing = targets.filter((id) => !memberRoles.includes(id));
+  const result = await addRoles(env, {
     guildId: interaction.guild_id,
     userId: member.user.id,
     roleId,
-    action,
+    missing,
+    memberRoles,
   });
 
   if (result.error) return ephemeral(result.error);
-  return ephemeral(roleReply(has ? "removed" : "added", vars, replies));
+  return ephemeral(roleReply("added", vars, replies));
 }
 
-async function panelReplies(env, messageId) {
+async function panelConfig(env, messageId) {
   if (!messageId) return {};
 
   try {
     const config = await env?.GATEWAY?.getByName("mao")?.getPanelConfig(messageId);
-    return config?.replies && typeof config.replies === "object" ? config.replies : {};
+    return config && typeof config === "object" ? config : {};
   } catch (error) {
-    console.error("panel reply config load failed", error);
+    console.error("panel config load failed", error);
     return {};
   }
 }
 
-async function storePanelReplies(env, messageId, replies) {
+async function storePanelConfig(env, messageId, { replies, grants }) {
   try {
     const gateway = env?.GATEWAY?.getByName("mao");
     if (!gateway) return;
 
-    if (Object.keys(replies).length > 0) {
-      await gateway.savePanelConfig(messageId, { replies });
+    const config = {};
+    if (Object.keys(replies).length > 0) config.replies = replies;
+    if (Object.keys(grants).length > 0) config.grants = grants;
+
+    if (Object.keys(config).length > 0) {
+      await gateway.savePanelConfig(messageId, config);
     } else {
       await gateway.deletePanelConfig(messageId);
     }
   } catch (error) {
-    console.error("panel reply config save failed", error);
+    console.error("panel config save failed", error);
   }
 }
 
@@ -272,6 +315,15 @@ export async function applyRole(
   return roleFailure(response.status);
 }
 
+async function addRoles(env, { guildId, userId, roleId, missing, memberRoles }) {
+  if (missing.length === 1 && missing[0] === roleId) {
+    return applyRole(env, { guildId, userId, roleId, action: "add" });
+  }
+
+  const roles = [...new Set([...memberRoles, ...missing])];
+  return patchMemberRoles(env, { guildId, userId, roles });
+}
+
 export async function applyUniqueRole(
   env,
   { guildId, userId, roleId, has, memberRoles, panelRoles },
@@ -292,13 +344,17 @@ export async function applyUniqueRole(
   const next = memberRoles.filter((id) => !exposed.has(id));
   if (!has) next.push(roleId);
 
+  return patchMemberRoles(env, { guildId, userId, roles: next });
+}
+
+async function patchMemberRoles(env, { guildId, userId, roles }) {
   const path = `/guilds/${guildId}/members/${userId}`;
 
   let response;
   try {
     response = await call(env, path, {
       method: "PATCH",
-      body: JSON.stringify({ roles: next }),
+      body: JSON.stringify({ roles }),
       headers: { "x-audit-log-reason": encodeURIComponent("Self-assigned via role panel") },
     });
   } catch (error) {
@@ -364,6 +420,7 @@ function validateRolePanel(body, editing = false) {
     "roles",
     "labels",
     "replies",
+    "grants",
     "mode",
     "layout",
     "placeholder",
@@ -379,6 +436,7 @@ function validateRolePanel(body, editing = false) {
     roles,
     labels = {},
     replies = {},
+    grants = {},
     mode = "toggle",
     layout = "buttons",
     placeholder = DEFAULT_PLACEHOLDER,
@@ -452,6 +510,40 @@ function validateRolePanel(body, editing = false) {
     customReplies[key] = text;
   }
 
+  if (grants === null || typeof grants !== "object" || Array.isArray(grants)) {
+    return { error: "grants must be an object" };
+  }
+
+  const customGrants = {};
+  for (const [roleId, extra] of Object.entries(grants)) {
+    if (!SNOWFLAKE.test(roleId) || !roles.includes(roleId)) {
+      return { error: `grant for unknown role: ${roleId}` };
+    }
+    if (!Array.isArray(extra)) {
+      return { error: `grants for ${roleId} must be an array` };
+    }
+    if (new Set(extra).size !== extra.length) {
+      return { error: `duplicate grant for ${roleId}` };
+    }
+
+    const ids = [];
+    for (const id of extra) {
+      if (typeof id !== "string" || !SNOWFLAKE.test(id)) {
+        return { error: `invalid grant role for ${roleId}` };
+      }
+      if (id === roleId) {
+        return { error: "a role cannot grant itself" };
+      }
+      ids.push(id);
+    }
+
+    if (ids.length > 0) customGrants[roleId] = ids;
+  }
+
+  if (mode === "unique" && Object.keys(customGrants).length > 0) {
+    return { error: "grants are not supported with unique mode" };
+  }
+
   return {
     value: {
       channelId,
@@ -460,6 +552,7 @@ function validateRolePanel(body, editing = false) {
       roles,
       labels: custom,
       replies: customReplies,
+      grants: customGrants,
       mode,
       layout,
       placeholder,
@@ -467,7 +560,7 @@ function validateRolePanel(body, editing = false) {
   };
 }
 
-function validateGuildRoles(requested, labels, guildId, guildRoles) {
+function validateGuildRoles(requested, labels, guildId, guildRoles, grants = {}) {
   const byId = new Map(guildRoles.map((role) => [role.id, role]));
   const roles = [];
 
@@ -481,6 +574,15 @@ function validateGuildRoles(requested, labels, guildId, guildRoles) {
       name: role.name,
       ...(labels[role.id] ? { label: labels[role.id] } : {}),
     });
+  }
+
+  for (const extra of Object.values(grants)) {
+    for (const roleId of extra) {
+      const role = byId.get(roleId);
+      if (!role) return { error: `unknown role: ${roleId}` };
+      if (role.id === guildId) return { error: "the @everyone role cannot be granted" };
+      if (role.managed) return { error: `role ${role.name} is managed by an integration` };
+    }
   }
 
   return { roles };
