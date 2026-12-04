@@ -12,3 +12,15 @@
 .dark {
   --color-fd-primary: oklch(0.82 0.15 80);
 }
+
+#nd-docs-layout {
+  --fd-layout-width: 100%;
+}
+
+#nd-page {
+  max-width: 70rem;
+}
+
+#nd-page[data-full="true"] {
+  max-width: 90rem;
+}
