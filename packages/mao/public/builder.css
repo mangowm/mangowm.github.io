@@ -567,6 +567,62 @@
     gap: 8px;
   }
 
+  .role-editor {
+    display: grid;
+    gap: 12px;
+  }
+
+  .role-editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .role-editor-head > span {
+    color: var(--ink-muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .role-list {
+    display: grid;
+    gap: 12px;
+  }
+
+  .role-row {
+    padding: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+
+  .role-row label {
+    min-inline-size: 0;
+  }
+
+  @media (max-width: 640px) {
+    .role-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "id remove"
+        "label label";
+    }
+    .role-row label:first-child {
+      grid-area: id;
+    }
+    .role-row label:nth-child(2) {
+      grid-area: label;
+    }
+    .role-row .icon {
+      grid-area: remove;
+    }
+  }
+
   .panel-components {
     display: grid;
     gap: 6px;

@@ -9,6 +9,7 @@
       content="Compose and preview a Discord embed, role panel or forum post, then send it to a channel."
     />
     <title>mao embed builder</title>
+    <link rel="icon" href="/avatar.png" type="image/png" />
     <link rel="stylesheet" href="/builder.css" />
   </head>
   <body>
@@ -119,16 +120,13 @@
             <span class="section-index">02</span>
             <span class="section-title">Role panel</span>
           </legend>
-          <label>
-            <span>Roles</span>
-            <textarea
-              id="roles"
-              name="roles"
-              rows="4"
-              spellcheck="false"
-              placeholder="111111111111111111&#10;222222222222222222 | Verify"
-            ></textarea>
-          </label>
+          <div class="role-editor">
+            <div class="role-editor-head">
+              <span>Roles</span>
+              <button id="add-role" class="btn ghost" type="button">+ Add role</button>
+            </div>
+            <div id="role-list" class="role-list" aria-live="polite"></div>
+          </div>
           <div class="row three">
             <label>
               <span>Mode</span>
@@ -157,11 +155,10 @@
             </label>
           </div>
           <p class="hint">
-            One role per line. Add
-            <code>| Label</code>
-            to override the button or option text; Discord shows the real role name otherwise.
-            Toggle lets members pick any number, Unique keeps only one of these roles, and Add only
-            never removes. The bot needs
+            Each row maps one role ID to the text shown on the button or select option. Leave the
+            display name empty to use the Discord role name; it never changes which role is
+            assigned. Toggle lets members pick any number, Unique keeps only one of these roles, and
+            Add only never removes. The bot needs
             <strong>Manage Roles</strong>
             and its highest role must be above every listed role. Leave the embed empty to use the
             default “Roles” embed.

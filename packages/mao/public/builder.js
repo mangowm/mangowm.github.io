@@ -23,6 +23,8 @@ const attachmentsList = document.querySelector("#attachments-list");
 const placeholderField = document.querySelector("#placeholder-field");
 const messageField = document.querySelector("#message-field");
 const editLastButton = document.querySelector("#edit-last");
+const roleListEl = document.querySelector("#role-list");
+const addRoleButton = document.querySelector("#add-role");
 
 const DRAFT_KEY = "mao.embed.draft";
 const SECRET_KEY = "mao.embed.secret";
@@ -50,7 +52,6 @@ const TEXT_KEYS = [
   "footerIcon",
   "image",
   "thumbnail",
-  "roles",
   "placeholder",
   "forumName",
   "forumTags",
@@ -157,26 +158,133 @@ const hasContent = (embed) =>
     embed.fields?.length,
   );
 
-const readRoleEntries = () =>
-  field("roles")
-    .value.split(/\r?\n/)
-    .flatMap((line) => {
-      const text = line.trim();
-      if (!text) return [];
+const parseRoleInput = (value) => {
+  const ids = [];
+  const labels = {};
 
-      const bar = text.indexOf("|");
-      if (bar !== -1) {
-        const id = text.slice(0, bar).trim();
-        const label = text.slice(bar + 1).trim();
-        return [{ id, ...(label ? { label } : {}) }];
-      }
+  for (const line of String(value ?? "").split(/\r?\n/)) {
+    const text = line.trim();
+    if (!text) continue;
 
-      return text
+    const bar = text.indexOf("|");
+    if (bar !== -1) {
+      const id = text.slice(0, bar).trim();
+      const label = text.slice(bar + 1).trim();
+      if (!id) continue;
+      ids.push(id);
+      if (label) labels[id] = label;
+      continue;
+    }
+
+    ids.push(
+      ...text
         .split(/[\s,]+/)
-        .map((value) => value.trim())
-        .filter(Boolean)
-        .map((id) => ({ id }));
-    });
+        .map((part) => part.trim())
+        .filter(Boolean),
+    );
+  }
+
+  return { ids: [...new Set(ids)], labels };
+};
+
+const readRoleEntries = () => {
+  if (!roleListEl) return [];
+
+  return $$(".role-row", roleListEl).flatMap((row) => {
+    const id = $('[data-role-field="id"]', row).value.trim();
+    const label = $('[data-role-field="label"]', row).value.trim();
+    if (!id && !label) return [];
+    return [{ id, ...(label ? { label } : {}) }];
+  });
+};
+
+const syncRoleLabelLimits = () => {
+  if (!roleListEl) return;
+  const maxLabel = field("layout").value === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
+  for (const input of $$('[data-role-field="label"]', roleListEl)) input.maxLength = maxLabel;
+};
+
+const firstRoleField = (name = "id") => roleListEl?.querySelector(`[data-role-field="${name}"]`);
+
+const createRoleRow = ({ id = "", label = "" } = {}) => {
+  const row = node("div", "role-row");
+
+  const idField = node("label");
+  const idCaption = node("span");
+  idCaption.textContent = "Role ID";
+  const idInput = node("input");
+  idInput.type = "text";
+  idInput.inputMode = "numeric";
+  idInput.autocomplete = "off";
+  idInput.spellcheck = false;
+  idInput.placeholder = "123456789012345678";
+  idInput.dataset.roleField = "id";
+  idInput.value = id;
+  idInput.addEventListener("input", schedule);
+  idField.append(idCaption, idInput);
+
+  const labelField = node("label");
+  const labelCaption = node("span");
+  labelCaption.textContent = "Display name";
+  const labelInput = node("input");
+  labelInput.type = "text";
+  labelInput.placeholder = "Use Discord role name";
+  labelInput.dataset.roleField = "label";
+  labelInput.value = label;
+  labelInput.addEventListener("input", schedule);
+  labelField.append(labelCaption, labelInput);
+
+  const remove = node("button", "icon");
+  remove.type = "button";
+  remove.dataset.removeRole = "";
+  remove.setAttribute("aria-label", "Remove role");
+  remove.title = "Remove role";
+  remove.textContent = "×";
+
+  row.append(idField, labelField, remove);
+  return row;
+};
+
+const renderRoleRows = (entries = []) => {
+  if (!roleListEl) return;
+  const list = entries.length ? entries : [{}];
+  roleListEl.replaceChildren(...list.map((entry) => createRoleRow(entry)));
+  syncRoleLabelLimits();
+};
+
+const restoreRoles = (data) => {
+  let entries = [];
+
+  if (Array.isArray(data?.roles)) {
+    entries = data.roles
+      .filter((entry) => entry && typeof entry === "object")
+      .map((entry) => ({
+        id: typeof entry.id === "string" ? entry.id : "",
+        ...(typeof entry.label === "string" && entry.label ? { label: entry.label } : {}),
+      }));
+  } else if (typeof data?.roles === "string") {
+    const parsed = parseRoleInput(data.roles);
+    entries = parsed.ids.map((id) => ({
+      id,
+      ...(parsed.labels[id] ? { label: parsed.labels[id] } : {}),
+    }));
+  }
+
+  if (data?.roleDetails && typeof data.roleDetails === "object") {
+    for (const entry of entries) {
+      if (!entry.label && typeof data.roleDetails[entry.id] === "string") {
+        entry.label = data.roleDetails[entry.id];
+      }
+    }
+    if (!entries.length) {
+      entries = Object.entries(data.roleDetails)
+        .filter(([id]) => id)
+        .map(([id, label]) => ({ id, ...(label ? { label } : {}) }));
+    }
+  }
+
+  renderRoleRows(entries);
+};
 
 const readTags = () =>
   field("forumTags")
@@ -191,7 +299,7 @@ const isEdit = () => field("action").value === "edit";
 const panelPayload = () => {
   const entries = readRoleEntries();
   const labels = Object.fromEntries(
-    entries.filter((entry) => entry.label).map((entry) => [entry.id, entry.label]),
+    entries.filter((entry) => entry.id && entry.label).map((entry) => [entry.id, entry.label]),
   );
   const data = {
     channelId: field("channel").value.trim(),
@@ -418,7 +526,7 @@ const panelComponentsPreview = () => {
 
   if (entries.length === 0) {
     const empty = node("div", "panel-empty");
-    empty.textContent = "Add role IDs to preview the components.";
+    empty.textContent = "Add a role to preview the components.";
     wrap.append(empty);
     return wrap;
   }
@@ -439,7 +547,7 @@ const panelComponentsPreview = () => {
   const variant = mode === "add" ? " add" : mode === "unique" ? " unique" : "";
   entries.forEach((entry, index) => {
     const button = node("div", `panel-button${variant}`);
-    button.textContent = entry.label || `Role ${index + 1}`;
+    button.textContent = entry.label || entry.id || `Role ${index + 1}`;
     button.title = entry.id;
     grid.append(button);
   });
@@ -501,6 +609,7 @@ const draft = () => {
     fields: [],
   };
   for (const key of TEXT_KEYS) data[key] = field(key).value;
+  data.roles = readRoleEntries();
   for (const row of $$(".field-row", fieldsEl)) {
     data.fields.push({
       name: $('[data-k="name"]', row).value,
@@ -567,10 +676,12 @@ const schedule = () => {
 };
 
 const restore = () => {
+  let data = null;
+
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
     if (raw) {
-      const data = JSON.parse(raw);
+      data = JSON.parse(raw);
       for (const key of TEXT_KEYS) {
         if (typeof data[key] === "string") field(key).value = data[key];
       }
@@ -596,6 +707,7 @@ const restore = () => {
   } catch {}
 
   if (!fieldsEl.children.length) addField();
+  restoreRoles(data);
   syncMode();
   render();
 };
@@ -636,7 +748,7 @@ const send = async () => {
   if (panel) {
     if (data.roles.length === 0) {
       note("Add at least one role ID.", "bad");
-      field("roles").focus();
+      firstRoleField()?.focus();
       return;
     }
     if (data.roles.length > MAX_ROLES) {
@@ -649,13 +761,13 @@ const send = async () => {
     }
     if (!data.roles.every((role) => ROLE_ID.test(role))) {
       note("Role IDs must be 17–20 digits.", "bad");
-      field("roles").focus();
+      firstRoleField()?.focus();
       return;
     }
     const maxLabel = data.layout === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
     if (Object.values(data.labels ?? {}).some((label) => label.length > maxLabel)) {
       note(`Labels must be ${maxLabel} characters or fewer.`, "bad");
-      field("roles").focus();
+      firstRoleField("label")?.focus();
       return;
     }
     if (data.embeds && embedLength(data.embeds[0]) > 6000) {
@@ -851,6 +963,7 @@ const reset = () => {
   lastMessage = null;
   editLastButton.hidden = true;
   note();
+  renderRoleRows();
   syncMode();
   schedule();
   field("channel").focus();
@@ -862,6 +975,7 @@ form.addEventListener("input", (event) => {
     invalidate(id, false);
   }
   if (id === "type" || id === "layout" || id === "action") syncMode();
+  if (id === "layout") syncRoleLabelLimits();
   if (id === "color") field("colorHex").value = event.target.value;
   else if (id === "colorHex") {
     const color = normalizeHex(event.target.value);
@@ -889,6 +1003,27 @@ document.querySelector("#add-field").addEventListener("click", () => {
   addField();
   schedule();
 });
+
+if (addRoleButton && roleListEl) {
+  addRoleButton.addEventListener("click", () => {
+    const row = createRoleRow();
+    roleListEl.append(row);
+    syncRoleLabelLimits();
+    row.querySelector('[data-role-field="id"]').focus();
+    schedule();
+  });
+
+  roleListEl.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-role]");
+    if (!button) return;
+    button.closest(".role-row").remove();
+    if (!roleListEl.children.length) {
+      roleListEl.append(createRoleRow());
+      syncRoleLabelLimits();
+    }
+    schedule();
+  });
+}
 
 attachmentsInput.addEventListener("change", () => {
   attachments = Array.from(attachmentsInput.files ?? []);

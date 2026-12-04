@@ -28,10 +28,16 @@ describe("builder assets", () => {
     expect(script).toContain("MAX_TOTAL_FILE_SIZE = MAX_REQUEST_SIZE - MAX_FILE_SIZE");
   });
 
-  it("documents custom role labels", () => {
+  it("renders role ID and display-name fields for each panel role", () => {
     const html = asset("builder.html");
+    const script = asset("builder.js");
 
-    expect(html).toContain("| Label");
+    expect(html).toContain('id="role-list"');
+    expect(html).toContain('id="add-role"');
+    expect(script).toContain('idInput.dataset.roleField = "id"');
+    expect(script).toContain('labelInput.dataset.roleField = "label"');
+    expect(script).toContain("renderRoleRows");
+    expect(script).not.toContain('field("role-details")');
   });
 
   it("ships a strict content security policy", () => {
