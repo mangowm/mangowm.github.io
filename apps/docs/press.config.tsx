@@ -47,12 +47,14 @@ function Docs(props: RenderPageProps<typeof app, "docs">) {
 
   return (
     <DocsLayout {...layoutProps}>
-      <DocsPage toc={toc} full={pageData.full}>
-        <DocsTitle>{pageData.title}</DocsTitle>
-        <DocsDescription>{pageData.description}</DocsDescription>
-        <DocsBody>{body}</DocsBody>
-        {pageData.lastModified && <PageLastUpdate date={pageData.lastModified} />}
-      </DocsPage>
+      <div className="docs-card">
+        <DocsPage toc={toc} full={pageData.full}>
+          <DocsTitle>{pageData.title}</DocsTitle>
+          <DocsDescription>{pageData.description}</DocsDescription>
+          <DocsBody>{body}</DocsBody>
+          {pageData.lastModified && <PageLastUpdate date={pageData.lastModified} />}
+        </DocsPage>
+      </div>
     </DocsLayout>
   );
 }
