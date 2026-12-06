@@ -21,11 +21,14 @@ export function docsUrl(input) {
 }
 
 export function firstDocsLink(content) {
+  let fallback = null;
   for (const match of content.matchAll(URL_RE)) {
     const url = docsUrl(match[0].replace(/[.,;:!?)\]]+$/, ""));
-    if (url && url.hash.length > 1) return url;
+    if (!url) continue;
+    if (url.hash.length > 1) return url;
+    fallback ??= url;
   }
-  return null;
+  return fallback;
 }
 
 export async function sectionFor(url) {
@@ -50,6 +53,16 @@ export const embed = (base, section, part, url) => ({
   image: { url: base + part },
 });
 
+function correction(error, url, message) {
+  const content = error === "page" ? "Page not found." : `No section \`#${url.hash.slice(1)}\`.`;
+
+  return {
+    content,
+    message_reference: { message_id: message.id, fail_if_not_exists: false },
+    allowed_mentions: { parse: [], replied_user: false },
+  };
+}
+
 export async function previewMessage(message, env) {
   if (message.author?.bot || message.webhook_id) return "bot";
   if (!message.content) return "empty";
@@ -64,7 +77,12 @@ export async function previewMessage(message, env) {
     console.warn("index failed", error?.message ?? error);
     return "index";
   }
-  if (found.error) return found.error;
+  if (found.error === "anchor") return "anchor";
+  if (found.error === "page" && /\/v\d+\./.test(url.pathname)) return "page";
+  if (found.error) {
+    const response = await post(env, message.channel_id, correction(found.error, url, message));
+    return response.ok ? found.error : `post ${response.status}`;
+  }
 
   const response = await post(env, message.channel_id, {
     embeds: [embed(found.base, found.section, found.part, url)],

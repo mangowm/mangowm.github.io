@@ -26,6 +26,7 @@ const manifest = {
         configuration: { title: "Configuration", parts: ["bar/configuration/configuration.webp"] },
       },
     },
+    "/docs/wm/configuration/": { title: "Configuration", sections: {} },
   },
 };
 
@@ -74,7 +75,12 @@ function interaction(payload, signature) {
   });
 }
 
-const message = (content) => ({ content, channel_id: "123", author: { bot: false } });
+const message = (content) => ({
+  id: "456",
+  content,
+  channel_id: "123",
+  author: { bot: false },
+});
 
 const preview = (url) => ({
   type: 2,
@@ -223,6 +229,65 @@ describe("worker", () => {
     const calls = stubApi();
     await previewMessage(message("no link here"), env);
     expect(calls).toHaveLength(0);
+  });
+
+  it("replies to a docs page that does not exist", async () => {
+    const calls = stubApi();
+    await previewMessage(message("https://mangowm.github.io/docs/wm/nope/"), env);
+
+    const post = calls.find(
+      (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
+    );
+    expect(post).toBeTruthy();
+    const body = JSON.parse(post.init.body);
+    expect(body.content).toBe("Page not found.");
+    expect(body.message_reference).toEqual({ message_id: "456", fail_if_not_exists: false });
+    expect(body.allowed_mentions).toEqual({ parse: [], replied_user: false });
+  });
+
+  it("replies to an unknown section", async () => {
+    const calls = stubApi();
+    await previewMessage(message("https://mangowm.github.io/docs/wm/quick-start/#nope"), env);
+
+    const post = calls.find(
+      (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
+    );
+    expect(post).toBeTruthy();
+    const body = JSON.parse(post.init.body);
+    expect(body.content).toBe("No section `#nope`.");
+  });
+
+  it("stays quiet for a docs page without a section", async () => {
+    const calls = stubApi();
+    await previewMessage(message("https://mangowm.github.io/docs/wm/quick-start/"), env);
+
+    const post = calls.find(
+      (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
+    );
+    expect(post).toBeUndefined();
+  });
+
+  it("stays quiet for a docs page without sections", async () => {
+    const calls = stubApi();
+    await previewMessage(message("https://mangowm.github.io/docs/wm/configuration/"), env);
+
+    const post = calls.find(
+      (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
+    );
+    expect(post).toBeUndefined();
+  });
+
+  it("stays quiet for a versioned docs link", async () => {
+    const calls = stubApi();
+    await previewMessage(
+      message("https://mangowm.github.io/docs/wm/v0.19.10/quick-start/#initial-setup"),
+      env,
+    );
+
+    const post = calls.find(
+      (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
+    );
+    expect(post).toBeUndefined();
   });
 
   it("ignores other bots", async () => {
