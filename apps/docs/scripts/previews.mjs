@@ -85,6 +85,10 @@ function readAnchors(html) {
   return anchors;
 }
 
+function readTitle(html) {
+  return /<title>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() ?? "";
+}
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -439,10 +443,10 @@ async function main() {
   if (!pages.length) throw new Error(`no pages found under ${distDir}`);
 
   const parsed = await Promise.all(
-    pages.map(async (page) => ({
-      ...page,
-      anchors: readAnchors(await readFile(page.file, "utf8")),
-    })),
+    pages.map(async (page) => {
+      const html = await readFile(page.file, "utf8");
+      return { ...page, anchors: readAnchors(html), title: readTitle(html) };
+    }),
   );
 
   const invalid = parsed.flatMap((page) =>
@@ -486,6 +490,12 @@ async function main() {
     partHeight: PART_HEIGHT,
     pages: only ? await readManifestPages(join(outDir, "index.json")) : {},
   };
+
+  for (const page of parsed) {
+    if (!page.anchors.length) {
+      manifest.pages[page.path] = { title: page.title || page.path, sections: {} };
+    }
+  }
 
   let images = 0;
   let bytes = 0;
