@@ -14,6 +14,7 @@ permissions:
 
 concurrency:
   group: pages
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -31,6 +32,13 @@ jobs:
         run: pnpm --filter docs exec playwright install --with-deps --only-shell chromium
       - name: generate section previews
         run: vp run --filter docs previews:generate
+      - name: verify generated config schemas are committed
+        run: |
+          if [ -n "$(git status --porcelain -- packages/config/schemas)" ]; then
+            git status --short -- packages/config/schemas
+            echo "Run 'vp run --filter @mangowm.github.io/config build' and commit the result." >&2
+            exit 1
+          fi
       - run: |
           mkdir -p dist/docs dist/settings dist/config
           cp -r apps/site/.output/public/. dist/
@@ -46,5 +54,8 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/deploy-pages@v5
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
