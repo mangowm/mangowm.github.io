@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ready:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version: "26"
+          cache: true
+      - run: vp run ready
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: install chromium
+        run: pnpm --filter docs exec playwright install --with-deps --only-shell chromium
+      - name: generate section previews
+        run: vp run --filter docs previews:generate
+      - name: verify generated config schemas are committed
+        run: |
+          if [ -n "$(git status --porcelain -- packages/config/schemas)" ]; then
+            git status --short -- packages/config/schemas
+            echo "Run 'vp run --filter @mangowm.github.io/config build' and commit the result." >&2
+            exit 1
+          fi
