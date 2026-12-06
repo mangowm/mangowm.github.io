@@ -8,7 +8,6 @@
     "predev": "vp run og && vp run banner",
     "prebuild": "vp run og && vp run banner",
     "build": "vp build",
-    "showcase:generate": "node scripts/generate-showcase.ts",
     "check": "vp check --fix",
     "preview": "vp preview",
     "og": "vp run --filter @mangowm/og build && node scripts/generate-og.ts",

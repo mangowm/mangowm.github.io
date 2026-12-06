@@ -7,6 +7,14 @@ import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
 
 export default defineConfig({
+  run: {
+    tasks: {
+      "showcase:generate": {
+        command: "node scripts/generate-showcase.ts",
+        cache: false,
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),

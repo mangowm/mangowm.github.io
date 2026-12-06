@@ -17,6 +17,7 @@ import {
 
 const ENTRIES_URL = "https://raw.githubusercontent.com/mangowm/mango-showcase/HEAD/entries.yml";
 const API = "https://api.github.com";
+const IS_CI = process.env.CI === "true";
 const DISCOVERY_CONCURRENCY = 5;
 const ENTRY_CONCURRENCY = 4;
 const USERNAME_RE = /^[A-Za-z0-9-]+$/;
@@ -286,6 +287,8 @@ async function loadEntries(): Promise<ResolvedEntry[]> {
   const raw = parse(await response.text()) as unknown;
   if (!Array.isArray(raw)) throw new Error("entries.yml did not parse to a list");
 
+  if (raw.length === 0) throw new Error("entries.yml returned no entries");
+
   const resolved = await mapLimit(raw as RawEntry[], DISCOVERY_CONCURRENCY, resolveEntry);
   const entries = resolved
     .filter((entry): entry is ResolvedEntry => entry !== null)
@@ -320,6 +323,8 @@ async function main() {
     await writeFile(OUTPUT_FILE, `${JSON.stringify(entries, null, 2)}\n`);
     console.log(`Showcase: wrote ${entries.length} entries to src/data/showcase.json`);
   } catch (error) {
+    if (IS_CI) throw error;
+
     if (await outputExists()) {
       console.warn("Showcase: generation failed, keeping existing data.", error);
       return;
