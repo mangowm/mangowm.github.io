@@ -129,6 +129,24 @@ function startServer(root) {
   });
 }
 
+// The docs shell scrolls inside an element sized to the viewport, so the
+// document is only one screen tall. Grow the viewport by the hidden content so
+// the whole article becomes part of the document before measuring.
+async function unclipViewport(tab) {
+  const hidden = await tab.evaluate(() => {
+    let element = document.querySelector("#nd-page");
+    while ((element = element?.parentElement)) {
+      if (/(auto|scroll)/.test(getComputedStyle(element).overflowY)) {
+        return Math.max(0, element.scrollHeight - element.clientHeight);
+      }
+    }
+    return 0;
+  });
+
+  if (hidden <= 0) return;
+  await tab.setViewportSize({ width: VIEWPORT.width, height: VIEWPORT.height + hidden });
+}
+
 // Runs inside the page. Cuts a section into cards, preferring authored dividers,
 // then sub-headings, then lead-in lines, and falling back to size.
 function measure({ partHeight, hardHeight, minPart, maxParts, padX }) {
@@ -202,6 +220,8 @@ function measure({ partHeight, hardHeight, minPart, maxParts, padX }) {
       }
     }
     end = Math.min(end, proseBottom);
+    // A heading followed closely by a sibling would otherwise end above itself.
+    end = Math.max(end, heading.bottom);
 
     const owned = blocks.filter(
       (block) =>
@@ -477,6 +497,7 @@ async function main() {
     for (const page of parsed) {
       if (!page.anchors.length) continue;
 
+      await tab.setViewportSize(VIEWPORT);
       await tab.goto(`http://127.0.0.1:${port}${page.path}`, { waitUntil: "domcontentloaded" });
       await tab.waitForSelector("#nd-page", { state: "attached" });
       await tab.evaluate(() => document.fonts.ready);
@@ -485,6 +506,7 @@ async function main() {
         document.documentElement.setAttribute("data-theme", "dark");
         document.documentElement.style.colorScheme = "dark";
       });
+      await unclipViewport(tab);
       await tab.waitForTimeout(200);
 
       const measured = await tab.evaluate(measure, {
@@ -511,12 +533,17 @@ async function main() {
           }
 
           const name = index === 0 ? section.anchor : `${section.anchor}.${index + 1}`;
+          const height = Math.min(part.bottom, measured.pageHeight) - part.top;
+          if (height <= 0) {
+            problems.push(`${page.path}#${section.anchor} part ${index + 1}: empty clip`);
+            continue;
+          }
           const webp = await tab.screenshot({
             clip: {
               x: measured.column.x,
               y: part.top,
               width: measured.column.width,
-              height: Math.min(part.bottom, measured.pageHeight) - part.top,
+              height,
             },
             fullPage: true,
             type: "webp",
@@ -532,6 +559,7 @@ async function main() {
           images += 1;
         }
 
+        if (!files.length) continue;
         if (files.length > 1) splitSections += 1;
         sections[section.anchor] = {
           title: section.title,
