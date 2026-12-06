@@ -9,19 +9,37 @@ const message = {
 };
 
 describe("level announcements", () => {
-  it("includes level, tier and rank in one message", () => {
-    const body = levelBody(message, 15, false, { tier: { name: "Sprout" }, rank: 7 });
+  it("includes level, earned tier and rank in one message", () => {
+    const body = levelBody(message, 15, false, {
+      tier: { name: "Sprout" },
+      earned: true,
+      rank: 7,
+    });
 
-    expect(body.content).toContain("level 15");
-    expect(body.content).toContain("Sprout");
-    expect(body.content).toContain("#7");
+    expect(body.content).toBe("atheeq reached level 15 · earned Sprout · rank #7");
   });
 
-  it("puts the tier and rank on the card subtitle", () => {
-    const props = levelProps(message, 15, { tier: { name: "Sprout" }, rank: 7 });
+  it("shows the tier without earned when it did not change", () => {
+    const body = levelBody(message, 32, false, {
+      tier: { name: "Sapling" },
+      earned: false,
+      rank: 10,
+    });
+
+    expect(body.content).toBe("atheeq reached level 32 · Sapling · rank #10");
+  });
+
+  it("puts an earned tier and rank on the card subtitle", () => {
+    const props = levelProps(message, 15, { tier: { name: "Sprout" }, earned: true, rank: 7 });
 
     expect(props.title).toBe("atheeq reached level 15");
     expect(props.subtitle).toBe("Earned Sprout · Rank #7");
+  });
+
+  it("puts an unchanged tier and rank on the card subtitle", () => {
+    const props = levelProps(message, 32, { tier: { name: "Sapling" }, earned: false, rank: 10 });
+
+    expect(props.subtitle).toBe("Sapling · Rank #10");
   });
 
   it("still shows a rank before the first tier", () => {

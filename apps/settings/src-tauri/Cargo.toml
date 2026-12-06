@@ -18,4 +18,3 @@ tauri-plugin-opener = "2.7.3"
 tauri-plugin-fs = "2.7.1"
 tauri-plugin-shell = "2.6.0"
 tauri-plugin-dialog = "2.8.4"
-

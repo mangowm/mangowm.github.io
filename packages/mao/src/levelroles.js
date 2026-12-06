@@ -30,12 +30,12 @@ export function roleChanges(currentRoles, earned, tiers) {
     if (tier.level > (target?.level ?? -1) && current.has(tier.roleId)) target = tier;
   }
 
-  if (!target) return { add: [], remove: [] };
+  if (!target) return { add: [], remove: [], target: null };
 
   const add = current.has(target.roleId) ? [] : [target.roleId];
   const remove = tiers
     .filter((tier) => tier.roleId !== target.roleId && current.has(tier.roleId))
     .map((tier) => tier.roleId);
 
-  return { add, remove };
+  return { add, remove, target };
 }

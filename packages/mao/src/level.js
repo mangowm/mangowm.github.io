@@ -31,17 +31,16 @@ function levelName(message) {
   return message.member?.nick || message.author.global_name || message.author.username;
 }
 
-/** @typedef {{ tier?: { name: string } | null, rank?: number | null }} LevelOptions */
+/** @typedef {{ tier?: { name: string } | null, earned?: boolean, rank?: number | null }} LevelOptions */
 
 /**
  * @param {object} message
  * @param {number} level
  * @param {LevelOptions} [options]
  */
-export function levelProps(message, level, { tier = null, rank = null } = {}) {
-  const subtitle = [tier ? `Earned ${tier.name}` : null, rank ? `Rank #${rank}` : null]
-    .filter(Boolean)
-    .join(" · ");
+export function levelProps(message, level, { tier = null, earned = false, rank = null } = {}) {
+  const label = tier ? (earned ? `Earned ${tier.name}` : tier.name) : null;
+  const subtitle = [label, rank ? `Rank #${rank}` : null].filter(Boolean).join(" · ");
 
   return {
     eyebrow: "Level up",
@@ -61,9 +60,14 @@ export function levelProps(message, level, { tier = null, rank = null } = {}) {
  * @param {boolean} hasCard
  * @param {LevelOptions} [options]
  */
-export function levelBody(message, level, hasCard, { tier = null, rank = null } = {}) {
+export function levelBody(
+  message,
+  level,
+  hasCard,
+  { tier = null, earned = false, rank = null } = {},
+) {
   const parts = [`${levelName(message)} reached level ${level}`];
-  if (tier) parts.push(`earned ${tier.name}`);
+  if (tier) parts.push(earned ? `earned ${tier.name}` : tier.name);
   if (rank) parts.push(`rank #${rank}`);
   const detail = parts.join(" · ");
 
@@ -102,19 +106,19 @@ async function syncLevelRole(env, { guildId, userId, memberRoles, level }) {
   const earned = tierFor(level, tiers);
   if (!earned) return null;
 
-  const { add, remove } = roleChanges(memberRoles, earned, tiers);
+  const { add, remove, target } = roleChanges(memberRoles, earned, tiers);
   const reason = `Level ${level} reward`;
 
   for (const roleId of add) {
     const result = await applyRole(env, { guildId, userId, roleId, action: "add", reason });
-    if (result.error) return earned;
+    if (result.error) return { tier: target, earned: false };
   }
 
   for (const roleId of remove) {
     await applyRole(env, { guildId, userId, roleId, action: "remove", reason });
   }
 
-  return earned;
+  return { tier: target, earned: add.includes(target.roleId) };
 }
 
 export async function restoreLevelRole(member, env, sql) {
@@ -133,21 +137,26 @@ export async function restoreLevelRole(member, env, sql) {
 
 async function announce(env, channelId, message, result) {
   let tier = null;
+  let earned = false;
   try {
-    tier = await syncLevelRole(env, {
+    const synced = await syncLevelRole(env, {
       guildId: message.guild_id,
       userId: message.author.id,
       memberRoles: message.member?.roles,
       level: result.level,
     });
+    tier = synced?.tier ?? null;
+    earned = synced?.earned ?? false;
   } catch (error) {
     console.error("level role failed", error);
   }
 
   if (!channelId) return "no-channel";
 
-  const card = await cardAttachment(levelProps(message, result.level, { tier, rank: result.rank }));
-  const body = levelBody(message, result.level, Boolean(card), { tier, rank: result.rank });
+  const card = await cardAttachment(
+    levelProps(message, result.level, { tier, earned, rank: result.rank }),
+  );
+  const body = levelBody(message, result.level, Boolean(card), { tier, earned, rank: result.rank });
   const response = await postCard(env, channelId, body, card);
 
   return response.ok ? "posted" : `post ${response.status}`;

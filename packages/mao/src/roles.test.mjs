@@ -16,6 +16,12 @@ const USER = "424242424242424242";
 const ROLE = "111111111111111111";
 const OTHER = "222222222222222222";
 const EXTRA = "333333333333333333";
+const SEED = "666666666666666666";
+const BUD = "777777777777777777";
+const SPROUT = "888888888888888888";
+const SAPLING = "101010101010101010";
+const LOFTY = "121212121212121212";
+const CANOPY = "131313131313131313";
 const MANAGE_ROLES = "268435456";
 const EMBEDS = [{ title: "Roles" }];
 
@@ -23,6 +29,12 @@ const env = {
   DISCORD_PUBLIC_KEY: publicKeyHex,
   DISCORD_BOT_TOKEN: "bot-token",
   GATEWAY_SECRET: SECRET,
+  LEVEL_ROLE_SEED: SEED,
+  LEVEL_ROLE_BUD: BUD,
+  LEVEL_ROLE_SPROUT: SPROUT,
+  LEVEL_ROLE_SAPLING: SAPLING,
+  LEVEL_ROLE_LOFTY: LOFTY,
+  LEVEL_ROLE_CANOPY: CANOPY,
 };
 
 const deps = {
@@ -1279,6 +1291,70 @@ describe("role panel interactions", () => {
     expect(calls[0].url).toBe(`https://discord.com/api/v10/guilds/${GUILD}/members/${USER}`);
     expect(calls[0].init.method).toBe("PATCH");
     expect(JSON.parse(calls[0].init.body)).toEqual({ roles: [ROLE, OTHER] });
+  });
+
+  it("skips a lower tier grant when the member already has a higher tier", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const gateway = {
+      getPanelConfig: async () => ({ grants: { [ROLE]: [SEED] } }),
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:a:${ROLE}`, {
+          roles: [SEED, BUD],
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:a:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You now have the Verify role.");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(
+      `https://discord.com/api/v10/guilds/${GUILD}/members/${USER}/roles/${ROLE}`,
+    );
+    expect(calls[0].init.method).toBe("PUT");
+  });
+
+  it("grants seed when the member has no tier", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const gateway = {
+      getPanelConfig: async () => ({ grants: { [ROLE]: [SEED] } }),
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:a:${ROLE}`, {
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:a:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    const body = await response.json();
+    expect(body.data.content).toBe("You now have the Verify role.");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`https://discord.com/api/v10/guilds/${GUILD}/members/${USER}`);
+    expect(calls[0].init.method).toBe("PATCH");
+    expect(JSON.parse(calls[0].init.body)).toEqual({ roles: [ROLE, SEED] });
   });
 
   it("adds only the missing granted role", async () => {

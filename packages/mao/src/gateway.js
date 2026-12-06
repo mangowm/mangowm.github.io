@@ -299,8 +299,10 @@ export class Gateway extends DurableObject {
 
     this.ctx.waitUntil(
       restoreLevelRole(data, this.env, this.ctx.storage.sql)
-        .then((tier) => {
-          if (tier) this.lastLevel = { at: Date.now(), outcome: `restored ${tier.name}` };
+        .then((result) => {
+          if (result?.tier) {
+            this.lastLevel = { at: Date.now(), outcome: `restored ${result.tier.name}` };
+          }
         })
         .catch((error) => console.error("level role restore failed", error)),
     );

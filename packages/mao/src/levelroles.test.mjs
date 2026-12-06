@@ -46,14 +46,23 @@ describe("levelroles", () => {
   });
 
   it("adds the first tier a member earns", () => {
-    expect(roleChanges([], byName("Seed"), tiers)).toEqual({ add: [ROLES.SEED], remove: [] });
-    expect(roleChanges([], byName("Bud"), tiers)).toEqual({ add: [ROLES.BUD], remove: [] });
+    expect(roleChanges([], byName("Seed"), tiers)).toEqual({
+      add: [ROLES.SEED],
+      remove: [],
+      target: byName("Seed"),
+    });
+    expect(roleChanges([], byName("Bud"), tiers)).toEqual({
+      add: [ROLES.BUD],
+      remove: [],
+      target: byName("Bud"),
+    });
   });
 
   it("removes seed when bud is earned", () => {
     expect(roleChanges([ROLES.SEED], byName("Bud"), tiers)).toEqual({
       add: [ROLES.BUD],
       remove: [ROLES.SEED],
+      target: byName("Bud"),
     });
   });
 
@@ -61,6 +70,7 @@ describe("levelroles", () => {
     expect(roleChanges([ROLES.BUD], byName("Sprout"), tiers)).toEqual({
       add: [ROLES.SPROUT],
       remove: [ROLES.BUD],
+      target: byName("Sprout"),
     });
   });
 
@@ -68,18 +78,57 @@ describe("levelroles", () => {
     expect(roleChanges([ROLES.BUD, ROLES.SPROUT], byName("Canopy"), tiers)).toEqual({
       add: [ROLES.CANOPY],
       remove: [ROLES.BUD, ROLES.SPROUT],
+      target: byName("Canopy"),
     });
   });
 
   it("does nothing when the earned tier is already held", () => {
-    expect(roleChanges([ROLES.SPROUT], byName("Sprout"), tiers)).toEqual({ add: [], remove: [] });
+    expect(roleChanges([ROLES.SPROUT], byName("Sprout"), tiers)).toEqual({
+      add: [],
+      remove: [],
+      target: byName("Sprout"),
+    });
+  });
+
+  it("swaps sprout for sapling at level 30", () => {
+    expect(roleChanges([ROLES.SPROUT], byName("Sapling"), tiers)).toEqual({
+      add: [ROLES.SAPLING],
+      remove: [ROLES.SPROUT],
+      target: byName("Sapling"),
+    });
+  });
+
+  it("keeps sapling across levels 31 and 32", () => {
+    expect(roleChanges([ROLES.SAPLING], byName("Sapling"), tiers)).toEqual({
+      add: [],
+      remove: [],
+      target: byName("Sapling"),
+    });
+  });
+
+  it("cleans up a lower tier without reporting a new tier", () => {
+    expect(roleChanges([ROLES.SEED, ROLES.BUD], byName("Bud"), tiers)).toEqual({
+      add: [],
+      remove: [ROLES.SEED],
+      target: byName("Bud"),
+    });
+    expect(roleChanges([ROLES.SEED, ROLES.SAPLING], byName("Sapling"), tiers)).toEqual({
+      add: [],
+      remove: [ROLES.SEED],
+      target: byName("Sapling"),
+    });
   });
 
   it("keeps a manually granted higher tier", () => {
-    expect(roleChanges([ROLES.CANOPY], byName("Bud"), tiers)).toEqual({ add: [], remove: [] });
+    expect(roleChanges([ROLES.CANOPY], byName("Bud"), tiers)).toEqual({
+      add: [],
+      remove: [],
+      target: byName("Canopy"),
+    });
     expect(roleChanges([ROLES.CANOPY, ROLES.BUD], byName("Sprout"), tiers)).toEqual({
       add: [],
       remove: [ROLES.BUD],
+      target: byName("Canopy"),
     });
   });
 
@@ -87,11 +136,16 @@ describe("levelroles", () => {
     expect(roleChanges(["999999999999999999"], byName("Bud"), tiers)).toEqual({
       add: [ROLES.BUD],
       remove: [],
+      target: byName("Bud"),
     });
   });
 
   it("does nothing before the first tier", () => {
-    expect(roleChanges([ROLES.BUD], null, tiers)).toEqual({ add: [], remove: [] });
-    expect(roleChanges([], null, tiers)).toEqual({ add: [], remove: [] });
+    expect(roleChanges([ROLES.BUD], null, tiers)).toEqual({
+      add: [],
+      remove: [],
+      target: byName("Bud"),
+    });
+    expect(roleChanges([], null, tiers)).toEqual({ add: [], remove: [], target: null });
   });
 });

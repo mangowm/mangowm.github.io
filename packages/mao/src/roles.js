@@ -1,4 +1,5 @@
 import { call } from "./discord.js";
+import { tiersFromEnv } from "./levelroles.js";
 import { ROLE_REPLY_KEYS, roleReply } from "./replies.js";
 import { buttonRows, editPanel, panelId, parsePanelId, postPanel, selectRow } from "./panel.js";
 import { ephemeral, json } from "./responses.js";
@@ -191,7 +192,7 @@ export async function handleRoleComponent(interaction, env, parts) {
   }
 
   const extra = Array.isArray(grants[roleId]) ? grants[roleId] : [];
-  const targets = [roleId, ...extra];
+  const targets = [roleId, ...grantTargets(env, memberRoles, extra)];
 
   if (parsed.mode === "add") {
     const missing = targets.filter((id) => !memberRoles.includes(id));
@@ -232,6 +233,26 @@ export async function handleRoleComponent(interaction, env, parts) {
 
   if (result.error) return ephemeral(result.error);
   return ephemeral(roleReply("added", vars, replies));
+}
+
+// Never grant a level tier below one the member already holds.
+function grantTargets(env, memberRoles, extra) {
+  if (extra.length === 0) return extra;
+
+  const tiers = tiersFromEnv(env);
+  if (tiers.length === 0) return extra;
+
+  const held = tiers.filter((tier) => memberRoles.includes(tier.roleId));
+  const highest = held.reduce(
+    (best, tier) => (!best || tier.level > best.level ? tier : best),
+    null,
+  );
+  if (!highest) return extra;
+
+  return extra.filter((roleId) => {
+    const tier = tiers.find((entry) => entry.roleId === roleId);
+    return !tier || tier.level > highest.level;
+  });
 }
 
 async function panelConfig(env, messageId) {
