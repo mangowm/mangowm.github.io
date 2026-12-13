@@ -1,25 +1,88 @@
-import { handleGithub } from "./github.ts";
 import { editMessage } from "./edit.ts";
 import { createForumPost } from "./forum.ts";
-import { exportLevels, importLevels } from "./levels-csv.ts";
-import { handlePanelComponent } from "./panel.ts";
-import { docsUrl, embed, sectionFor } from "./preview.ts";
+import { handleGithub } from "./github.ts";
+import { exportLevels, importLevels, type LevelRow } from "./levels-csv.ts";
+import { handlePanelComponent, type PanelHandler } from "./panel.ts";
+import { docsUrl, embed, sectionFor, type SectionLookup } from "./preview.ts";
 import { leaderboard } from "./rank.ts";
+import { ephemeral, json } from "./responses.ts";
 import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.ts";
 import { sendMessage } from "./send.ts";
-import { ephemeral, json } from "./responses.ts";
 
-const commands = new Map([
+export type AppEnv = {
+  DISCORD_BOT_TOKEN: string;
+  GATEWAY_SECRET?: string;
+  DISCORD_PUBLIC_KEY?: string;
+  GITHUB_WEBHOOK_SECRET?: string;
+  GITHUB_ORG?: string;
+  GITHUB_CHANNEL_ID?: string;
+  GITHUB_REPOS?: string;
+  GITHUB_BRANCHES?: string;
+  GITHUB_FEEDS?: string;
+  GITHUB_INCLUDE_PRIVATE?: string;
+  GITHUB_SILENT_PUSH?: string;
+  GATEWAY?: {
+    getByName(name: string):
+      | {
+          getPanelConfig(messageId: string): unknown;
+          savePanelConfig(messageId: string, config: unknown): unknown;
+          deletePanelConfig(messageId: string): unknown;
+        }
+      | undefined;
+  };
+};
+
+export type GatewayLike = {
+  start(): unknown;
+  state(): unknown;
+  importLevels(rows: [string, number][]): number | Promise<number>;
+  exportLevels(): LevelRow[] | Promise<LevelRow[]>;
+};
+
+export type AppDeps = {
+  ctx?: { waitUntil(work: Promise<unknown>): void };
+  getGateway(env: AppEnv): GatewayLike;
+};
+
+export type AppInteraction = {
+  type: number;
+  application_id: string;
+  token: string;
+  guild_id?: string;
+  member?: { user?: { id?: string; bot?: boolean }; roles?: string[] };
+  data?: {
+    name?: string;
+    options?: { name: string; value?: unknown }[];
+    custom_id?: unknown;
+    component_type?: number;
+    values?: unknown[];
+  };
+  message?: { id?: string; components?: unknown[] };
+};
+
+type PreviewInteraction = {
+  data?: { options?: { name: string; value?: unknown }[] };
+};
+
+type CommandHandler = (
+  interaction: AppInteraction,
+  env: AppEnv,
+  deps: AppDeps,
+) => Response | Promise<Response>;
+
+const commands = new Map<string, CommandHandler>([
   ["preview", preview],
   ["leaderboard", leaderboard],
 ]);
-const panels = { [ROLE_NAMESPACE]: handleRoleComponent };
+const panels: Record<string, PanelHandler<AppInteraction, AppEnv>> = {
+  [ROLE_NAMESPACE]: handleRoleComponent,
+};
 
-export async function handle(request, env, deps) {
+export async function handle(request: Request, env: AppEnv, deps: AppDeps): Promise<Response> {
   const url = new URL(request.url);
 
   if (request.method === "GET" && url.pathname === "/") {
-    return Response.redirect(new URL("/builder", url), 307);
+    return Response.redirect(new URL("/builder", url).href, 307);
   }
 
   if (request.method === "POST" && url.pathname === "/connect") {
@@ -99,7 +162,7 @@ export async function handle(request, env, deps) {
   return interactions(request, env, deps);
 }
 
-async function interactions(request, env, deps) {
+async function interactions(request: Request, env: AppEnv, deps: AppDeps): Promise<Response> {
   if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
 
   const body = await request.text();
@@ -107,9 +170,9 @@ async function interactions(request, env, deps) {
     return new Response("invalid request signature", { status: 401 });
   }
 
-  let interaction;
+  let interaction: AppInteraction;
   try {
-    interaction = JSON.parse(body);
+    interaction = JSON.parse(body) as AppInteraction;
   } catch {
     return new Response("invalid payload", { status: 400 });
   }
@@ -118,13 +181,18 @@ async function interactions(request, env, deps) {
   if (interaction.type === 3) return handlePanelComponent(interaction, env, panels);
   if (interaction.type !== 2) return new Response("unsupported interaction", { status: 400 });
 
-  const command = commands.get(interaction.data?.name);
+  const name = interaction.data?.name;
+  const command = typeof name === "string" ? commands.get(name) : undefined;
   if (!command) return new Response("unknown command", { status: 404 });
 
   return command(interaction, env, deps);
 }
 
-async function verify(request, body, publicKey) {
+async function verify(
+  request: Request,
+  body: string,
+  publicKey: string | undefined,
+): Promise<boolean> {
   const signature = request.headers.get("x-signature-ed25519");
   const timestamp = request.headers.get("x-signature-timestamp");
   if (!signature || !timestamp || !publicKey) return false;
@@ -140,16 +208,16 @@ async function verify(request, body, publicKey) {
   return crypto.subtle.verify({ name: "Ed25519" }, key, decodeHex(signature), data);
 }
 
-function decodeHex(hex) {
+function decodeHex(hex: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(hex.length / 2);
   for (let index = 0; index < bytes.length; index += 1) {
-    bytes[index] = parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
   }
   return bytes;
 }
 
-async function preview(interaction) {
-  const input = interaction.data.options?.find((option) => option.name === "url")?.value;
+async function preview(interaction: PreviewInteraction): Promise<Response> {
+  const input = interaction.data?.options?.find((option) => option.name === "url")?.value;
   const url = docsUrl(input);
   if (!url) {
     return ephemeral(
@@ -157,7 +225,7 @@ async function preview(interaction) {
     );
   }
 
-  let found;
+  let found: SectionLookup;
   try {
     found = await sectionFor(url);
   } catch {

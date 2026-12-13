@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { handle } from "./app.js";
+import { handle } from "./app.ts";
 
 const CHANNEL = "123456789012345678";
 const MESSAGE = "987654321098765432";
@@ -7,7 +7,14 @@ const SECRET = "gateway-secret";
 const EMBEDS = [{ title: "Hello", description: "Edited", color: 0xd97706 }];
 
 const env = { DISCORD_BOT_TOKEN: "bot-token", GATEWAY_SECRET: SECRET };
-const deps = { getGateway: () => ({ start: async () => ({}), state: async () => ({}) }) };
+const deps = {
+  getGateway: () => ({
+    start: async () => ({}),
+    state: async () => ({}),
+    importLevels: async () => 0,
+    exportLevels: async () => [],
+  }),
+};
 
 type FetchInit = RequestInit & { headers: Record<string, string>; body: any };
 type FetchCall = { url: string; init: FetchInit };

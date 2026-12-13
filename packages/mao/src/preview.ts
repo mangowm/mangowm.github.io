@@ -32,7 +32,9 @@ export type PreviewEnv = { DISCORD_BOT_TOKEN: string };
 
 export type SectionLookup =
   | { base: string; section: PreviewSection; part: string; error?: undefined }
-  | { error: "page" | "anchor" | "section" };
+  | { error: "page"; base?: undefined; section?: undefined; part?: undefined }
+  | { error: "anchor"; base?: undefined; section?: undefined; part?: undefined }
+  | { error: "section"; base?: undefined; section?: undefined; part?: undefined };
 
 export function docsUrl(input: unknown): URL | null {
   if (typeof input !== "string") return null;

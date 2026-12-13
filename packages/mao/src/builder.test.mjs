@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
-import { handle } from "./app.js";
+import { handle } from "./app.ts";
 
 const env = { GATEWAY_SECRET: "gateway-secret" };
 const deps = { getGateway: () => ({ start: async () => ({}), state: async () => ({}) }) };

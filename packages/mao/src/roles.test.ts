@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { handle } from "./app.js";
+import { handle } from "./app.ts";
 import { buildRoleComponents, parseRoleId } from "./roles.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
@@ -39,8 +39,26 @@ const env = {
 };
 
 const deps = {
-  getGateway: () => ({ start: async () => ({}), state: async () => ({}) }),
+  getGateway: () => ({
+    start: async () => ({}),
+    state: async () => ({}),
+    importLevels: async () => 0,
+    exportLevels: async () => [],
+  }),
 };
+
+type GatewayStub = {
+  getPanelConfig?: (messageId: string) => unknown;
+  savePanelConfig?: (messageId: string, config: unknown) => unknown;
+  deletePanelConfig?: (messageId: string) => unknown;
+};
+
+const gatewayStub = (gateway: GatewayStub) => ({
+  getPanelConfig: async () => null,
+  savePanelConfig: async () => {},
+  deletePanelConfig: async () => {},
+  ...gateway,
+});
 
 function interaction(payload: Record<string, unknown>) {
   const body = JSON.stringify(payload);
@@ -1194,7 +1212,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1221,7 +1239,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1248,7 +1266,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1282,7 +1300,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1305,7 +1323,7 @@ describe("role panel interactions", () => {
         roles: [ROLE],
         replies: { added: "You are verified." },
       }),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1332,7 +1350,7 @@ describe("role panel interactions", () => {
         roles: [ROLE],
         grants: { [ROLE]: [OTHER] },
       }),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1363,7 +1381,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1395,7 +1413,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1427,7 +1445,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1459,7 +1477,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1490,7 +1508,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 
@@ -1519,7 +1537,7 @@ describe("role panel interactions", () => {
           },
         }),
       ),
-      { ...env, GATEWAY: { getByName: () => gateway } },
+      { ...env, GATEWAY: { getByName: () => gatewayStub(gateway) } },
       deps,
     );
 

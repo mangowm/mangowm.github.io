@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { handle } from "./app.js";
+import { handle } from "./app.ts";
 
 const SECRET = "github-secret";
 const CHANNEL = "123456789012345678";
@@ -14,7 +14,12 @@ const env = {
 };
 
 const deps = {
-  getGateway: () => ({ start: async () => ({}), state: async () => ({}) }),
+  getGateway: () => ({
+    start: async () => ({}),
+    state: async () => ({}),
+    importLevels: async () => 0,
+    exportLevels: async () => [],
+  }),
 };
 
 const sender = {

@@ -48,8 +48,8 @@ export type RoleEnv = TierEnv & {
     getByName(name: string):
       | {
           getPanelConfig(messageId: string): unknown;
-          savePanelConfig(messageId: string, config: unknown): void | Promise<void>;
-          deletePanelConfig(messageId: string): void | Promise<void>;
+          savePanelConfig(messageId: string, config: unknown): unknown;
+          deletePanelConfig(messageId: string): unknown;
         }
       | undefined;
   };

@@ -1,5 +1,5 @@
 export { Gateway } from "./gateway.ts";
-import { handle } from "./app.js";
+import { handle } from "./app.ts";
 
 export default {
   fetch: (request, env, ctx) =>

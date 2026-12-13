@@ -20,7 +20,9 @@ const SILENT = 1 << 12;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-type GithubEnv = Pick<Env, "GITHUB_WEBHOOK_SECRET" | "DISCORD_BOT_TOKEN"> & {
+type GithubEnv = {
+  DISCORD_BOT_TOKEN: string;
+  GITHUB_WEBHOOK_SECRET?: string;
   GITHUB_ORG?: string;
   GITHUB_CHANNEL_ID?: string;
   GITHUB_REPOS?: string;

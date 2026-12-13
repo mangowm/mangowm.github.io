@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { handle } from "./app.js";
+import { handle } from "./app.ts";
 
 const CHANNEL = "123456789012345678";
 const SECRET = "gateway-secret";
 const env = { DISCORD_BOT_TOKEN: "bot-token", GATEWAY_SECRET: SECRET };
-const deps = { getGateway: () => ({ start: async () => ({}), state: async () => ({}) }) };
+const deps = {
+  getGateway: () => ({
+    start: async () => ({}),
+    state: async () => ({}),
+    importLevels: async () => 0,
+    exportLevels: async () => [],
+  }),
+};
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 
 type Upload = { data: Uint8Array; filename: string };

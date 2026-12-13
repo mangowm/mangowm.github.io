@@ -33,9 +33,11 @@ type RankInteraction = {
   };
 };
 
+type RankEnv = { DISCORD_BOT_TOKEN: string };
+
 type RankDeps = {
   ctx?: { waitUntil(work: Promise<unknown>): void };
-  getGateway(env: Env): { exportLevels(): XpRow[] | Promise<XpRow[]> };
+  getGateway(env: RankEnv): { exportLevels(): XpRow[] | Promise<XpRow[]> };
 };
 
 type FallbackEmbed = {
@@ -48,7 +50,7 @@ type FallbackEmbed = {
 
 export async function leaderboard(
   interaction: RankInteraction,
-  env: Env,
+  env: RankEnv,
   deps: RankDeps,
 ): Promise<Response> {
   if (!interaction.guild_id) return ephemeral("The leaderboard only works inside the server.");
@@ -72,7 +74,7 @@ export async function leaderboard(
 
 async function respond(
   interaction: RankInteraction,
-  env: Env,
+  env: RankEnv,
   deps: RankDeps,
   caller: string,
   target: string | undefined,
@@ -140,7 +142,7 @@ async function respond(
 }
 
 async function memberMap(
-  env: Env,
+  env: RankEnv,
   guildId: string,
   ids: (string | undefined)[],
 ): Promise<Map<string, CardMember>> {
