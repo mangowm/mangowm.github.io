@@ -5,10 +5,39 @@ const PREVIEWS_BASE = `${DOCS_ORIGIN}/docs/_previews/`;
 const EMBED_COLOR = 0xd97706;
 const URL_RE = /https?:\/\/[^\s<>()[\]"']+/g;
 
-export function docsUrl(input) {
+export type PreviewSection = {
+  title: string;
+  parts?: string[];
+};
+
+export type PreviewPage = {
+  title?: string;
+  sections?: Record<string, PreviewSection>;
+};
+
+export type PreviewManifest = {
+  base?: string;
+  pages?: Record<string, PreviewPage>;
+};
+
+export type PreviewMessage = {
+  id: string;
+  channel_id: string;
+  content?: string | null;
+  webhook_id?: string | null;
+  author?: { bot?: boolean } | null;
+};
+
+export type PreviewEnv = { DISCORD_BOT_TOKEN: string };
+
+export type SectionLookup =
+  | { base: string; section: PreviewSection; part: string; error?: undefined }
+  | { error: "page" | "anchor" | "section" };
+
+export function docsUrl(input: unknown): URL | null {
   if (typeof input !== "string") return null;
 
-  let url;
+  let url: URL;
   try {
     url = new URL(input.trim());
   } catch {
@@ -20,8 +49,8 @@ export function docsUrl(input) {
   return url;
 }
 
-export function firstDocsLink(content) {
-  let fallback = null;
+export function firstDocsLink(content: string): URL | null {
+  let fallback: URL | null = null;
   for (const match of content.matchAll(URL_RE)) {
     const url = docsUrl(match[0].replace(/[.,;:!?)\]]+$/, ""));
     if (!url) continue;
@@ -31,7 +60,7 @@ export function firstDocsLink(content) {
   return fallback;
 }
 
-export async function sectionFor(url) {
+export async function sectionFor(url: URL): Promise<SectionLookup> {
   const manifest = await loadManifest(PREVIEWS_BASE);
   const page = manifest.pages?.[url.pathname] ?? manifest.pages?.[`${url.pathname}/`];
   if (!page) return { error: "page" };
@@ -41,19 +70,19 @@ export async function sectionFor(url) {
 
   const section = page.sections?.[anchor];
   const [part] = section?.parts ?? [];
-  if (!part) return { error: "section" };
+  if (!section || !part) return { error: "section" };
 
   return { base: manifest.base ?? PREVIEWS_BASE, section, part };
 }
 
-export const embed = (base, section, part, url) => ({
+export const embed = (base: string, section: PreviewSection, part: string, url: URL) => ({
   title: section.title,
   url: url.href,
   color: EMBED_COLOR,
   image: { url: base + part },
 });
 
-function correction(error, url, message) {
+function correction(error: "page" | "anchor" | "section", url: URL, message: PreviewMessage) {
   const content = error === "page" ? "Page not found." : `No section \`#${url.hash.slice(1)}\`.`;
 
   return {
@@ -63,18 +92,18 @@ function correction(error, url, message) {
   };
 }
 
-export async function previewMessage(message, env) {
+export async function previewMessage(message: PreviewMessage, env: PreviewEnv): Promise<string> {
   if (message.author?.bot || message.webhook_id) return "bot";
   if (!message.content) return "empty";
 
   const url = firstDocsLink(message.content);
   if (!url) return "no-link";
 
-  let found;
+  let found: SectionLookup;
   try {
     found = await sectionFor(url);
   } catch (error) {
-    console.warn("index failed", error?.message ?? error);
+    console.warn("index failed", (error as { message?: unknown } | null)?.message ?? error);
     return "index";
   }
   if (found.error === "anchor") return "anchor";
@@ -90,11 +119,11 @@ export async function previewMessage(message, env) {
   return response.ok ? "posted" : `post ${response.status}`;
 }
 
-async function loadManifest(base) {
+async function loadManifest(base: string): Promise<PreviewManifest> {
   const response = await fetch(`${base}index.json`, {
     cf: { cacheTtl: 600, cacheEverything: true },
     signal: AbortSignal.timeout(2000),
   });
   if (!response.ok) throw new Error(`index ${response.status}`);
-  return response.json();
+  return (await response.json()) as PreviewManifest;
 }

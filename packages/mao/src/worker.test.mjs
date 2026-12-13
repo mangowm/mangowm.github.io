@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { handle } from "./app.js";
-import { previewMessage } from "./preview.js";
+import { previewMessage } from "./preview.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
 const publicKeyHex = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url").toString(

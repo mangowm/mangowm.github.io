@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { boostMessage, isBoost } from "./boost.ts";
 import { ensureLevels, messageXp, reactionXp, restoreLevelRole } from "./level.ts";
-import { previewMessage } from "./preview.js";
+import { previewMessage } from "./preview.ts";
 import { welcomeMember } from "./welcome.ts";
 
 const GATEWAY = "wss://gateway.discord.gg";

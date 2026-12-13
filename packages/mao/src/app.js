@@ -3,7 +3,7 @@ import { editMessage } from "./edit.ts";
 import { createForumPost } from "./forum.ts";
 import { exportLevels, importLevels } from "./levels-csv.ts";
 import { handlePanelComponent } from "./panel.ts";
-import { docsUrl, embed, sectionFor } from "./preview.js";
+import { docsUrl, embed, sectionFor } from "./preview.ts";
 import { leaderboard } from "./rank.ts";
 import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.ts";
 import { sendMessage } from "./send.ts";
