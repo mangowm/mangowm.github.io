@@ -1,6 +1,6 @@
 import { call } from "./discord.ts";
 import { tiersFromEnv, type TierEnv } from "./levelroles.ts";
-import { ROLE_REPLY_KEYS, roleReply } from "./replies.js";
+import { ROLE_REPLY_KEYS, roleReply } from "./replies.ts";
 import {
   buttonRows,
   editPanel,
