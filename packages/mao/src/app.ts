@@ -22,13 +22,11 @@ export type AppEnv = {
   GITHUB_INCLUDE_PRIVATE?: string;
   GITHUB_SILENT_PUSH?: string;
   GATEWAY?: {
-    getByName(name: string):
-      | {
-          getPanelConfig(messageId: string): unknown;
-          savePanelConfig(messageId: string, config: unknown): unknown;
-          deletePanelConfig(messageId: string): unknown;
-        }
-      | undefined;
+    getByName(name: string): {
+      getPanelConfig(messageId: string): unknown;
+      savePanelConfig(messageId: string, config: unknown): unknown;
+      deletePanelConfig(messageId: string): unknown;
+    };
   };
 };
 
