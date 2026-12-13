@@ -9,21 +9,30 @@ const EMBEDS = [{ title: "Hello", description: "Edited", color: 0xd97706 }];
 const env = { DISCORD_BOT_TOKEN: "bot-token", GATEWAY_SECRET: SECRET };
 const deps = { getGateway: () => ({ start: async () => ({}), state: async () => ({}) }) };
 
-const edit = (body, secret = SECRET) =>
+type FetchInit = RequestInit & { headers: Record<string, string>; body: any };
+type FetchCall = { url: string; init: FetchInit };
+
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+const edit = (body: unknown, secret = SECRET): Request =>
   new Request("https://worker.test/messages", {
     method: "PATCH",
     headers: { "content-type": "application/json", "x-gateway-secret": secret },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
-const run = (request) => handle(request, env, deps);
+const run = (request: Request): Promise<Response> => handle(request, env, deps);
 
-function stubDiscord(status = 200, body = "{}") {
-  const calls = [];
+function stubDiscord(status = 200, body = "{}"): FetchCall[] {
+  const calls: FetchCall[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input, init) => {
-      calls.push({ url: String(input), init });
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: urlOf(input), init: init as FetchInit });
       return new Response(body, { status });
     }),
   );
