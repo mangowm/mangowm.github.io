@@ -1,4 +1,4 @@
-import { json } from "./responses.js";
+import { json } from "./responses.ts";
 
 const HEADER = "user_id,xp";
 

@@ -10,7 +10,7 @@ import {
   selectRow,
   type PanelRow,
 } from "./panel.ts";
-import { ephemeral, json } from "./responses.js";
+import { ephemeral, json } from "./responses.ts";
 
 const SNOWFLAKE = /^\d{17,20}$/;
 const MANAGE_ROLES = 1n << 28n;

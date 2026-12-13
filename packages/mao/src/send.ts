@@ -1,7 +1,7 @@
 import { post, postFiles } from "./discord.ts";
 import { readMultipartRequest } from "./uploads.ts";
 import { buildEmbeds } from "./embed.ts";
-import { json } from "./responses.js";
+import { json } from "./responses.ts";
 
 const CHANNEL = /^\d{17,20}$/;
 

@@ -1,6 +1,6 @@
 import { call } from "./discord.ts";
 import { buildEmbeds } from "./embed.ts";
-import { ephemeral } from "./responses.js";
+import { ephemeral } from "./responses.ts";
 
 export type ButtonInput = {
   label: string;

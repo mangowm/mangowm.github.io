@@ -1,6 +1,6 @@
 import { edit } from "./discord.ts";
 import { buildEmbeds } from "./embed.ts";
-import { json } from "./responses.js";
+import { json } from "./responses.ts";
 
 const SNOWFLAKE = /^\d{17,20}$/;
 

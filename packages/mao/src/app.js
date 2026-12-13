@@ -7,7 +7,7 @@ import { docsUrl, embed, sectionFor } from "./preview.js";
 import { leaderboard } from "./rank.ts";
 import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.ts";
 import { sendMessage } from "./send.ts";
-import { ephemeral, json } from "./responses.js";
+import { ephemeral, json } from "./responses.ts";
 
 const commands = new Map([
   ["preview", preview],

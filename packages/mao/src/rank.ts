@@ -2,7 +2,7 @@ import { memberAvatarUrl, type AvatarUser } from "./card.ts";
 import { editOriginal, editOriginalFiles, getUser, guildMember } from "./discord.ts";
 import { LEVEL_COLOR } from "./level.ts";
 import { leaderboardCard, memberCard, type CardMember, type RankedRow } from "./rankcard.ts";
-import { deferred, ephemeral } from "./responses.js";
+import { deferred, ephemeral } from "./responses.ts";
 import { levelFromXp, xpForLevel } from "./xp.ts";
 
 const TOP_LIMIT = 10;

@@ -1,7 +1,7 @@
 import { createForumThread, createForumThreadFiles, getChannel } from "./discord.ts";
 import { buildEmbeds, type BuiltEmbed } from "./embed.ts";
 import { readMultipartRequest, type UploadFile } from "./uploads.ts";
-import { json } from "./responses.js";
+import { json } from "./responses.ts";
 
 const SNOWFLAKE = /^\d{17,20}$/;
 const FORUM_TYPES = new Set([15, 16]);
