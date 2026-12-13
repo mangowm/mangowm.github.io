@@ -46,14 +46,14 @@ type ReactionUser = {
   bot?: boolean;
 };
 
-type Reaction = {
+export type Reaction = {
   guild_id?: string | null;
   channel_id?: string | null;
   user_id?: string | null;
   member?: { nick?: string | null; roles?: unknown; user: ReactionUser } | null;
 };
 
-type RestoreMember = {
+export type RestoreMember = {
   guild_id: string;
   roles?: unknown;
   user?: { id?: string; bot?: boolean } | null;

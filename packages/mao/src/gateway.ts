@@ -1,8 +1,17 @@
 import { DurableObject } from "cloudflare:workers";
-import { boostMessage, isBoost } from "./boost.ts";
-import { ensureLevels, messageXp, reactionXp, restoreLevelRole } from "./level.ts";
-import { previewMessage } from "./preview.ts";
-import { welcomeMember } from "./welcome.ts";
+import { boostMessage, isBoost, type BoostMessage } from "./boost.ts";
+import {
+  ensureLevels,
+  messageXp,
+  reactionXp,
+  restoreLevelRole,
+  type LevelMessage,
+  type Reaction,
+  type RestoreMember,
+} from "./level.ts";
+import type { LevelRow } from "./levels-csv.ts";
+import { previewMessage, type PreviewMessage } from "./preview.ts";
+import { welcomeMember, type WelcomeMember } from "./welcome.ts";
 
 const GATEWAY = "wss://gateway.discord.gg";
 const INTENTS = (1 << 0) | (1 << 1) | (1 << 9) | (1 << 10) | (1 << 15);
@@ -11,7 +20,32 @@ const KEEPALIVE = 60_000;
 const SEEN_LIMIT = 200;
 const decoder = new TextDecoder();
 
-function ensurePanelConfig(sql) {
+type LastOutcome = { at: number; outcome: string };
+
+type GatewayPayload = {
+  op: number;
+  s?: number;
+  t?: string;
+  d?: unknown;
+};
+
+type ReadyData = {
+  session_id: string;
+  resume_gateway_url?: string | null;
+};
+
+type MessageCreateData = LevelMessage &
+  PreviewMessage &
+  BoostMessage & {
+    id: string;
+  };
+
+type MemberAddData = WelcomeMember &
+  RestoreMember & {
+    joined_at?: string | null;
+  };
+
+function ensurePanelConfig(sql: SqlStorage): void {
   sql.exec(
     `CREATE TABLE IF NOT EXISTS panel_config (
       message_id TEXT PRIMARY KEY,
@@ -20,27 +54,27 @@ function ensurePanelConfig(sql) {
   );
 }
 
-export class Gateway extends DurableObject {
-  socket = null;
-  resumeUrl = null;
-  sessionId = null;
-  sequence = null;
+export class Gateway extends DurableObject<Env> {
+  socket: WebSocket | null = null;
+  resumeUrl: string | null = null;
+  sessionId: string | null = null;
+  sequence: number | null = null;
   beatMs = 0;
-  beatTimer = null;
+  beatTimer: number | null = null;
   acked = true;
   tries = 0;
-  error = null;
-  lastPreview = null;
-  lastWelcome = null;
-  lastBoost = null;
-  lastLevel = null;
-  lastReaction = null;
-  seen = new Set();
+  error: string | null = null;
+  lastPreview: LastOutcome | null = null;
+  lastWelcome: LastOutcome | null = null;
+  lastBoost: LastOutcome | null = null;
+  lastLevel: LastOutcome | null = null;
+  lastReaction: LastOutcome | null = null;
+  seen = new Set<string>();
 
-  constructor(ctx, env) {
+  constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
 
-    ctx.blockConcurrencyWhile(async () => {
+    void ctx.blockConcurrencyWhile(async () => {
       ensureLevels(this.ctx.storage.sql);
       ensurePanelConfig(this.ctx.storage.sql);
       if (!env.DISCORD_BOT_TOKEN) return;
@@ -53,7 +87,7 @@ export class Gateway extends DurableObject {
     this.error = null;
     this.tries = 0;
     this.hangup();
-    this.keepalive();
+    void this.keepalive();
     this.dial();
     return this.snapshot();
   }
@@ -62,7 +96,7 @@ export class Gateway extends DurableObject {
     return this.snapshot();
   }
 
-  importLevels(rows) {
+  importLevels(rows: [string, number][]): number {
     const sql = this.ctx.storage.sql;
     ensureLevels(sql);
 
@@ -78,29 +112,29 @@ export class Gateway extends DurableObject {
     return rows.length;
   }
 
-  exportLevels() {
+  exportLevels(): LevelRow[] {
     const sql = this.ctx.storage.sql;
     ensureLevels(sql);
-    return sql.exec("SELECT user_id, xp FROM levels ORDER BY xp DESC").toArray();
+    return sql.exec<LevelRow>("SELECT user_id, xp FROM levels ORDER BY xp DESC").toArray();
   }
 
-  getPanelConfig(messageId) {
+  getPanelConfig(messageId: string): unknown {
     const sql = this.ctx.storage.sql;
     ensurePanelConfig(sql);
 
     const row = sql
-      .exec("SELECT config FROM panel_config WHERE message_id = ?", messageId)
+      .exec<{ config: string }>("SELECT config FROM panel_config WHERE message_id = ?", messageId)
       .toArray()[0];
     if (!row) return null;
 
     try {
-      return JSON.parse(row.config);
+      return JSON.parse(row.config) as unknown;
     } catch {
       return null;
     }
   }
 
-  savePanelConfig(messageId, config) {
+  savePanelConfig(messageId: string, config: unknown): void {
     const sql = this.ctx.storage.sql;
     ensurePanelConfig(sql);
     sql.exec(
@@ -111,19 +145,19 @@ export class Gateway extends DurableObject {
     );
   }
 
-  deletePanelConfig(messageId) {
+  deletePanelConfig(messageId: string): void {
     const sql = this.ctx.storage.sql;
     ensurePanelConfig(sql);
     sql.exec("DELETE FROM panel_config WHERE message_id = ?", messageId);
   }
 
-  async alarm() {
+  alarm(): void {
     if (this.error) return;
-    this.keepalive();
+    void this.keepalive();
     this.dial();
   }
 
-  keepalive() {
+  keepalive(): Promise<void> {
     return this.ctx.storage.setAlarm(Date.now() + KEEPALIVE).catch(() => {});
   }
 
@@ -141,7 +175,7 @@ export class Gateway extends DurableObject {
     };
   }
 
-  hangup() {
+  hangup(): void {
     const socket = this.socket;
     this.socket = null;
     this.sessionId = null;
@@ -158,28 +192,28 @@ export class Gateway extends DurableObject {
     this.beatTimer = null;
   }
 
-  dial() {
+  dial(): void {
     if (this.socket && this.socket.readyState <= WebSocket.OPEN) return;
 
     const base = this.sessionId ? (this.resumeUrl ?? GATEWAY) : GATEWAY;
-    let socket;
+    let socket: WebSocket;
     try {
       socket = new WebSocket(`${base}/?v=10&encoding=json`);
     } catch (error) {
-      this.fail(String(error?.message ?? error));
+      this.fail(String((error as { message?: unknown } | null)?.message ?? error));
       return;
     }
 
     this.socket = socket;
-    socket.onmessage = (event) => this.receive(event.data);
+    socket.onmessage = (event) => this.receive(event.data as string | ArrayBuffer);
     socket.onclose = (event) => this.closed(event.code);
     socket.onerror = () => {};
   }
 
-  receive(raw) {
-    let payload;
+  receive(raw: string | ArrayBuffer): void {
+    let payload: GatewayPayload;
     try {
-      payload = JSON.parse(typeof raw === "string" ? raw : decoder.decode(raw));
+      payload = JSON.parse(typeof raw === "string" ? raw : decoder.decode(raw)) as GatewayPayload;
     } catch {
       return;
     }
@@ -199,7 +233,7 @@ export class Gateway extends DurableObject {
         this.retry(1000 + Math.round(Math.random() * 4000));
         break;
       case 10:
-        this.handshake(payload.d.heartbeat_interval);
+        this.handshake((payload.d as { heartbeat_interval: number }).heartbeat_interval);
         break;
       case 11:
         this.acked = true;
@@ -210,34 +244,41 @@ export class Gateway extends DurableObject {
     }
   }
 
-  dispatch({ t: type, d: data }) {
+  dispatch({ t: type, d: data }: GatewayPayload): void {
     if (type === "READY") {
-      this.sessionId = data.session_id;
-      this.resumeUrl = data.resume_gateway_url ?? null;
+      const ready = data as ReadyData;
+      this.sessionId = ready.session_id;
+      this.resumeUrl = ready.resume_gateway_url ?? null;
       this.tries = 0;
       this.error = null;
     }
 
     if (type === "RESUMED") this.tries = 0;
-    if (type === "MESSAGE_CREATE" && this.isNew(data.id)) {
-      if (isBoost(data)) this.boost(data);
-      else {
-        this.preview(data);
-        this.message(data);
+    if (type === "MESSAGE_CREATE") {
+      const message = data as MessageCreateData;
+      if (this.isNew(message.id)) {
+        if (isBoost(message)) this.boost(message);
+        else {
+          this.preview(message);
+          this.message(message);
+        }
       }
     }
-    if (type === "MESSAGE_REACTION_ADD") this.reaction(data);
-    if (type === "GUILD_MEMBER_ADD") this.welcome(data);
+    if (type === "MESSAGE_REACTION_ADD") this.reaction(data as Reaction);
+    if (type === "GUILD_MEMBER_ADD") this.welcome(data as MemberAddData);
   }
 
-  isNew(id) {
+  isNew(id: string): boolean {
     if (this.seen.has(id)) return false;
     this.seen.add(id);
-    if (this.seen.size > SEEN_LIMIT) this.seen.delete(this.seen.values().next().value);
+    if (this.seen.size > SEEN_LIMIT) {
+      const oldest = this.seen.values().next().value;
+      if (oldest !== undefined) this.seen.delete(oldest);
+    }
     return true;
   }
 
-  handshake(interval) {
+  handshake(interval: number): void {
     this.beatMs = interval;
 
     const data = this.sessionId
@@ -252,7 +293,7 @@ export class Gateway extends DurableObject {
     this.beat();
   }
 
-  beat() {
+  beat(): void {
     clearInterval(this.beatTimer);
     this.acked = true;
     this.beatTimer = setInterval(() => {
@@ -262,14 +303,14 @@ export class Gateway extends DurableObject {
       }
       this.acked = false;
       this.send(1, this.sequence);
-    }, this.beatMs);
+    }, this.beatMs) as unknown as number;
   }
 
-  send(op, d) {
+  send(op: number, d?: unknown): void {
     this.socket?.send(JSON.stringify({ op, d }));
   }
 
-  preview(data) {
+  preview(data: PreviewMessage): void {
     this.ctx.waitUntil(
       previewMessage(data, this.env)
         .then((outcome) => {
@@ -282,7 +323,7 @@ export class Gateway extends DurableObject {
     );
   }
 
-  welcome(data) {
+  welcome(data: MemberAddData): void {
     const key = `join:${data.guild_id}:${data.user?.id}:${data.joined_at}`;
     if (!this.isNew(key)) return;
 
@@ -308,7 +349,7 @@ export class Gateway extends DurableObject {
     );
   }
 
-  boost(data) {
+  boost(data: BoostMessage): void {
     this.ctx.waitUntil(
       boostMessage(data, this.env)
         .then((outcome) => {
@@ -321,7 +362,7 @@ export class Gateway extends DurableObject {
     );
   }
 
-  message(data) {
+  message(data: LevelMessage): void {
     this.ctx.waitUntil(
       messageXp(data, this.env, this.ctx.storage.sql)
         .then((outcome) => {
@@ -334,7 +375,7 @@ export class Gateway extends DurableObject {
     );
   }
 
-  reaction(data) {
+  reaction(data: Reaction): void {
     this.ctx.waitUntil(
       reactionXp(data, this.env, this.ctx.storage.sql)
         .then((outcome) => {
@@ -347,7 +388,7 @@ export class Gateway extends DurableObject {
     );
   }
 
-  retry(delay = this.backoff()) {
+  retry(delay = this.backoff()): void {
     const socket = this.socket;
     this.socket = null;
     if (socket) {
@@ -361,19 +402,19 @@ export class Gateway extends DurableObject {
     this.ctx.storage.setAlarm(Date.now() + delay).catch(() => {});
   }
 
-  backoff() {
+  backoff(): number {
     this.tries += 1;
     const base = Math.min(1000 * 2 ** (this.tries - 1), MAX_DELAY);
     return Math.round(base + Math.random() * 1000);
   }
 
-  fail(message) {
+  fail(message: string): void {
     this.error = message;
     this.tries = 0;
     console.error("gateway", message);
   }
 
-  closed(code) {
+  closed(code: number): void {
     this.socket = null;
     clearInterval(this.beatTimer);
     this.beatTimer = null;

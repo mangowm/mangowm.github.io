@@ -1,4 +1,4 @@
-export { Gateway } from "./gateway.js";
+export { Gateway } from "./gateway.ts";
 import { handle } from "./app.js";
 
 export default {
