@@ -1,10 +1,20 @@
-import { container, image, text } from "takumi-js/helpers";
+import {
+  container,
+  image,
+  text,
+  type ContainerNode,
+  type ImageNode,
+  type Node,
+  type TextNode,
+} from "takumi-js/helpers";
 import {
   DISPLAY_FAMILY,
   FONT_FAMILY,
   graphicAttachment,
   memberAvatarUrl,
   MONO_FAMILY,
+  type AvatarUser,
+  type GraphicFile,
 } from "./card.ts";
 import { levelFromXp, xpForLevel } from "./xp.ts";
 
@@ -22,13 +32,36 @@ const COLORS = {
   line: "rgba(247,238,216,0.1)",
 };
 
-export function leaderboardCard(ranked, caller, members) {
+export type RankedRow = {
+  user_id: string;
+  xp: number;
+  rank: number;
+};
+
+export type CardMember = {
+  nick?: string | null;
+  avatar?: string | null;
+  guild_id?: string | null;
+  user?: (AvatarUser & { global_name?: string | null; username?: string | null }) | null;
+};
+
+export function leaderboardCard(
+  ranked: readonly RankedRow[],
+  caller: string,
+  members: ReadonlyMap<string, CardMember>,
+): Promise<GraphicFile | null> {
   const rows = ranked.slice(0, TOP_LIMIT);
   const callerRow = ranked.find((row) => row.user_id === caller);
   const inTop = rows.some((row) => row.user_id === caller);
   const footer = inTop ? null : footerLine(callerRow, ranked.length);
 
   const height = PAD + 62 + 27 + rows.length * ROW + (footer ? 46 : 0) + PAD;
+
+  const children: Node[] = [header(ranked), labels()];
+  rows.forEach((row, index) => {
+    children.push(rowNode(row, members.get(row.user_id), index === rows.length - 1));
+  });
+  if (footer) children.push(footerNode(footer));
 
   const tree = container({
     style: {
@@ -40,20 +73,18 @@ export function leaderboardCard(ranked, caller, members) {
       backgroundColor: COLORS.background,
       fontFamily: FONT_FAMILY,
     },
-    children: [
-      header(ranked),
-      labels(),
-      ...rows.map((row, index) =>
-        rowNode(row, members.get(row.user_id), index === rows.length - 1),
-      ),
-      footer && footerNode(footer),
-    ].filter(Boolean),
+    children,
   });
 
   return graphicAttachment(tree, WIDTH, height, "leaderboard.webp");
 }
 
-export function memberCard(ranked, target, members, resolvedUser) {
+export function memberCard(
+  ranked: readonly RankedRow[],
+  target: string,
+  members: ReadonlyMap<string, CardMember>,
+  resolvedUser?: CardMember["user"],
+): Promise<GraphicFile | null> {
   const member = members.get(target) ?? (resolvedUser ? { user: resolvedUser } : null);
   const row = ranked.find((entry) => entry.user_id === target);
   const xp = row?.xp ?? 0;
@@ -72,7 +103,7 @@ export function memberCard(ranked, target, members, resolvedUser) {
       fontFamily: FONT_FAMILY,
     },
     children: [
-      avatarNode(member, 104, 0),
+      avatarNode(member ?? undefined, 104, 0),
       container({
         style: { display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0 },
         children: [
@@ -109,7 +140,7 @@ export function memberCard(ranked, target, members, resolvedUser) {
   return graphicAttachment(tree, WIDTH, height, "rank.webp");
 }
 
-function header(ranked) {
+function header(ranked: readonly RankedRow[]): ContainerNode {
   const meta =
     ranked.length > TOP_LIMIT ? `Top ${TOP_LIMIT} of ${ranked.length}` : `${ranked.length} ranked`;
 
@@ -134,7 +165,7 @@ function header(ranked) {
   });
 }
 
-function labels() {
+function labels(): ContainerNode {
   const style = {
     fontFamily: MONO_FAMILY,
     fontSize: 12,
@@ -159,7 +190,7 @@ function labels() {
   });
 }
 
-function rowNode(row, member, last) {
+function rowNode(row: RankedRow, member: CardMember | undefined, last: boolean): ContainerNode {
   const level = levelFromXp(row.xp);
 
   return container({
@@ -217,7 +248,7 @@ function rowNode(row, member, last) {
   });
 }
 
-function footerNode(line) {
+function footerNode(line: string): ContainerNode {
   return container({
     style: { display: "flex", alignItems: "center", gap: 8, marginTop: 14 },
     children: [
@@ -235,12 +266,12 @@ function footerNode(line) {
   });
 }
 
-function footerLine(row, total) {
+function footerLine(row: RankedRow | undefined, total: number): string {
   if (!row) return "You have no XP yet. Messages and reactions earn XP.";
   return `Your rank #${row.rank} of ${total} · Level ${levelFromXp(row.xp)} · ${formatXp(row.xp)} XP`;
 }
 
-function progressNode(xp, level) {
+function progressNode(xp: number, level: number): ContainerNode {
   const start = xpForLevel(level);
   const next = xpForLevel(level + 1);
   const percent = Math.min(100, Math.round(((xp - start) / (next - start)) * 100));
@@ -278,7 +309,7 @@ function progressNode(xp, level) {
   });
 }
 
-function hintNode() {
+function hintNode(): TextNode {
   return text("Messages and reactions earn XP.", {
     marginTop: 18,
     fontSize: 14,
@@ -286,7 +317,11 @@ function hintNode() {
   });
 }
 
-function avatarNode(member, size, marginRight) {
+function avatarNode(
+  member: CardMember | undefined,
+  size: number,
+  marginRight: number,
+): ImageNode | ContainerNode {
   const src = member?.avatar || member?.user?.avatar ? memberAvatarUrl(member) : null;
 
   if (src) {
@@ -330,14 +365,14 @@ function avatarNode(member, size, marginRight) {
   });
 }
 
-function initial(member) {
-  return [...displayName(member)][0]?.toUpperCase() ?? "?";
+function initial(member: CardMember | undefined): string {
+  return Array.from(displayName(member))[0]?.toUpperCase() ?? "?";
 }
 
-function displayName(member) {
+function displayName(member: CardMember | null | undefined): string {
   return member?.nick || member?.user?.global_name || member?.user?.username || "Unknown member";
 }
 
-function formatXp(xp) {
+function formatXp(xp: number): string {
   return String(xp).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
