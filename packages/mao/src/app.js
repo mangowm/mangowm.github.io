@@ -1,7 +1,7 @@
 import { handleGithub } from "./github.js";
 import { editMessage } from "./edit.ts";
 import { createForumPost } from "./forum.js";
-import { exportLevels, importLevels } from "./levels-csv.js";
+import { exportLevels, importLevels } from "./levels-csv.ts";
 import { handlePanelComponent } from "./panel.ts";
 import { docsUrl, embed, sectionFor } from "./preview.js";
 import { leaderboard } from "./rank.js";

@@ -2,7 +2,17 @@ import { json } from "./responses.js";
 
 const HEADER = "user_id,xp";
 
-export async function importLevels(request, gateway) {
+export type LevelRow = {
+  user_id: string;
+  xp: number;
+};
+
+export type LevelsGateway = {
+  importLevels(rows: [string, number][]): number | Promise<number>;
+  exportLevels(): LevelRow[] | Promise<LevelRow[]>;
+};
+
+export async function importLevels(request: Request, gateway: LevelsGateway): Promise<Response> {
   const rows = parseCsv(await request.text());
   if (!rows.length) return json({ error: "no levels in CSV" }, 400);
 
@@ -10,7 +20,7 @@ export async function importLevels(request, gateway) {
   return json({ imported });
 }
 
-export async function exportLevels(gateway) {
+export async function exportLevels(gateway: LevelsGateway): Promise<Response> {
   const rows = await gateway.exportLevels();
   const lines = [HEADER];
 
@@ -24,8 +34,8 @@ export async function exportLevels(gateway) {
   });
 }
 
-function parseCsv(text) {
-  const rows = [];
+function parseCsv(text: string): [string, number][] {
+  const rows: [string, number][] = [];
 
   for (const line of text.split(/\r?\n/)) {
     const [userId, xp] = line.split(",").map((value) => value.trim());
