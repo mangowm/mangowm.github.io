@@ -1,4 +1,4 @@
-import { post } from "./discord.js";
+import { post } from "./discord.ts";
 
 const DOCS_ORIGIN = "https://mangowm.github.io";
 const PREVIEWS_BASE = `${DOCS_ORIGIN}/docs/_previews/`;

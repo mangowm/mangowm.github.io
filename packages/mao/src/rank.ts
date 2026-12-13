@@ -1,5 +1,5 @@
 import { memberAvatarUrl, type AvatarUser } from "./card.ts";
-import { editOriginal, editOriginalFiles, getUser, guildMember } from "./discord.js";
+import { editOriginal, editOriginalFiles, getUser, guildMember } from "./discord.ts";
 import { LEVEL_COLOR } from "./level.ts";
 import { leaderboardCard, memberCard, type CardMember, type RankedRow } from "./rankcard.ts";
 import { deferred, ephemeral } from "./responses.js";

@@ -1,4 +1,4 @@
-import { createForumThread, createForumThreadFiles, getChannel } from "./discord.js";
+import { createForumThread, createForumThreadFiles, getChannel } from "./discord.ts";
 import { buildEmbeds, type BuiltEmbed } from "./embed.ts";
 import { readMultipartRequest, type UploadFile } from "./uploads.ts";
 import { json } from "./responses.js";

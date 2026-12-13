@@ -1,4 +1,4 @@
-import { edit } from "./discord.js";
+import { edit } from "./discord.ts";
 import { buildEmbeds } from "./embed.ts";
 import { json } from "./responses.js";
 

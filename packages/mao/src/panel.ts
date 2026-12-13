@@ -1,4 +1,4 @@
-import { call } from "./discord.js";
+import { call } from "./discord.ts";
 import { buildEmbeds } from "./embed.ts";
 import { ephemeral } from "./responses.js";
 

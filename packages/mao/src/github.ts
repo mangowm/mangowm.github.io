@@ -1,4 +1,4 @@
-import { post } from "./discord.js";
+import { post } from "./discord.ts";
 
 const EVENTS = new Set(["push", "release", "pull_request", "issues", "discussion"]);
 
@@ -20,7 +20,7 @@ const SILENT = 1 << 12;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-type GithubEnv = Pick<Env, "GITHUB_WEBHOOK_SECRET"> & {
+type GithubEnv = Pick<Env, "GITHUB_WEBHOOK_SECRET" | "DISCORD_BOT_TOKEN"> & {
   GITHUB_ORG?: string;
   GITHUB_CHANNEL_ID?: string;
   GITHUB_REPOS?: string;

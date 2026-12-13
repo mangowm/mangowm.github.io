@@ -1,4 +1,4 @@
-import { post, postFiles } from "./discord.js";
+import { post, postFiles } from "./discord.ts";
 import { readMultipartRequest } from "./uploads.ts";
 import { buildEmbeds } from "./embed.ts";
 import { json } from "./responses.js";

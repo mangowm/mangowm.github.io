@@ -11,7 +11,7 @@ import {
   type ImageNode,
   type Node,
 } from "takumi-js/helpers";
-import { post, postFiles } from "./discord.js";
+import { post, postFiles } from "./discord.ts";
 
 const CARD_WIDTH = 800;
 const CARD_HEIGHT = 240;
