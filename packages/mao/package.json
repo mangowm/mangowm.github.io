@@ -8,6 +8,7 @@
     "deploy": "wrangler deploy -c wrangler.jsonc",
     "types": "wrangler types -c wrangler.jsonc",
     "types:check": "tsc --noEmit",
+    "test": "vp test src",
     "check": "vp check --fix"
   },
   "dependencies": {
