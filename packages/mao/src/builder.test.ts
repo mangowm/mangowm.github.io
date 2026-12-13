@@ -1,11 +1,20 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import { handle } from "./app.ts";
 
-const env = { GATEWAY_SECRET: "gateway-secret" };
-const deps = { getGateway: () => ({ start: async () => ({}), state: async () => ({}) }) };
+const env = { DISCORD_BOT_TOKEN: "bot-token", GATEWAY_SECRET: "gateway-secret" };
+const deps = {
+  getGateway: () => ({
+    start: async () => ({}),
+    state: async () => ({}),
+    importLevels: async () => 0,
+    exportLevels: async () => [],
+  }),
+};
 
-const asset = (name) => readFileSync(new URL(`../public/${name}`, import.meta.url), "utf8");
+const asset = (name: string) =>
+  readFileSync(fileURLToPath(new URL(`../public/${name}`, import.meta.url).href), "utf8");
 
 describe("builder assets", () => {
   it("loads its styles and script as separate files", () => {

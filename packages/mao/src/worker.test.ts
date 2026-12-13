@@ -4,7 +4,7 @@ import { handle } from "./app.ts";
 import { previewMessage } from "./preview.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-const publicKeyHex = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url").toString(
+const publicKeyHex = Buffer.from(publicKey.export({ format: "jwk" }).x!, "base64url").toString(
   "hex",
 );
 
@@ -54,12 +54,32 @@ const env = {
 const gateway = {
   start: async () => ({ online: false }),
   state: async () => ({ online: true, session: true, tries: 0, error: null }),
+  importLevels: async () => 0,
+  exportLevels: async () => [],
 };
 
 const deps = { getGateway: () => gateway };
-const run = (request, environment = env) => handle(request, environment, deps);
+const run = (request: Request, environment = env) => handle(request, environment, deps);
 
-function interaction(payload, signature) {
+type FetchInit = RequestInit & { headers: Record<string, string>; body: any };
+type FetchCall = { url: string; init: FetchInit };
+
+type ReplyBody = {
+  type?: number;
+  data: {
+    embeds: { title: string; image: { url: string } }[];
+    flags?: number;
+    content?: string;
+  };
+};
+
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+function interaction(payload: unknown, signature?: string): Request {
   const body = JSON.stringify(payload);
   const timestamp = "1700000000";
   const value = signature ?? sign(null, Buffer.from(timestamp + body), privateKey).toString("hex");
@@ -75,31 +95,31 @@ function interaction(payload, signature) {
   });
 }
 
-const message = (content) => ({
+const message = (content: string) => ({
   id: "456",
   content,
   channel_id: "123",
   author: { bot: false },
 });
 
-const preview = (url) => ({
+const preview = (url: string) => ({
   type: 2,
   data: { name: "preview", options: [{ name: "url", type: 3, value: url }] },
 });
 
-const stubManifest = (value = manifest) =>
+const stubManifest = (value: unknown = manifest) =>
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response(JSON.stringify(value))),
   );
 
-const stubApi = (value = manifest) => {
-  const calls = [];
+const stubApi = (value: unknown = manifest): FetchCall[] => {
+  const calls: FetchCall[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input, init) => {
-      const url = typeof input === "string" ? input : input.url;
-      calls.push({ url, init });
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      calls.push({ url, init: init as FetchInit });
       if (url.endsWith("index.json")) return new Response(JSON.stringify(value));
       return new Response("{}", { status: 200 });
     }),
@@ -124,7 +144,7 @@ describe("worker", () => {
   it("returns the section image for a WM docs URL", async () => {
     stubManifest();
     const url = "https://mangowm.github.io/docs/wm/quick-start/#initial-setup";
-    const body = await (await run(interaction(preview(url)))).json();
+    const body = (await (await run(interaction(preview(url)))).json()) as ReplyBody;
 
     expect(body.type).toBe(4);
     expect(body.data.embeds[0].title).toBe("Initial Setup");
@@ -136,7 +156,7 @@ describe("worker", () => {
   it("returns one image per request", async () => {
     stubManifest(longManifest);
     const url = "https://mangowm.github.io/docs/wm/quick-start/#initial-setup";
-    const body = await (await run(interaction(preview(url)))).json();
+    const body = (await (await run(interaction(preview(url)))).json()) as ReplyBody;
 
     expect(body.data.embeds).toHaveLength(1);
     expect(body.data.embeds[0].image.url).toBe("https://mangowm.github.io/docs/_previews/a.webp");
@@ -149,7 +169,7 @@ describe("worker", () => {
     );
 
     expect(response.status).toBe(200);
-    const body = await response.json();
+    const body = (await response.json()) as ReplyBody;
     expect(body.data.embeds[0].title).toBe("Configuration");
     expect(body.data.embeds[0].image.url).toBe(
       "https://mangowm.github.io/docs/_previews/bar/configuration/configuration.webp",
@@ -158,9 +178,9 @@ describe("worker", () => {
 
   it("asks for an anchor", async () => {
     stubManifest();
-    const body = await (
+    const body = (await (
       await run(interaction(preview("https://mangowm.github.io/docs/wm/quick-start/")))
-    ).json();
+    ).json()) as ReplyBody;
 
     expect(body.data.flags).toBe(64);
     expect(body.data.content).toBe("That link has no section.");
@@ -169,7 +189,7 @@ describe("worker", () => {
   it("reports pages without previews", async () => {
     stubManifest();
     const url = "https://mangowm.github.io/docs/v0.18.4/#intro";
-    const body = await (await run(interaction(preview(url)))).json();
+    const body = (await (await run(interaction(preview(url)))).json()) as ReplyBody;
 
     expect(body.data.flags).toBe(64);
     expect(body.data.content).toContain("no previews");
@@ -178,7 +198,7 @@ describe("worker", () => {
   it("reports unknown anchors", async () => {
     stubManifest();
     const url = "https://mangowm.github.io/docs/wm/quick-start/#nope";
-    const body = await (await run(interaction(preview(url)))).json();
+    const body = (await (await run(interaction(preview(url)))).json()) as ReplyBody;
 
     expect(body.data.flags).toBe(64);
     expect(body.data.content).toBe("No section `#nope`.");
@@ -186,7 +206,7 @@ describe("worker", () => {
 
   it("rejects other hosts", async () => {
     const url = "https://example.com/docs/wm/quick-start/#initial-setup";
-    const body = await (await run(interaction(preview(url)))).json();
+    const body = (await (await run(interaction(preview(url)))).json()) as ReplyBody;
 
     expect(body.data.flags).toBe(64);
     expect(body.data.content).toContain("docs link");
@@ -208,7 +228,7 @@ describe("worker", () => {
       (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
     );
     expect(post).toBeTruthy();
-    expect(post.init.body).toContain("wm/quick-start/initial-setup.webp");
+    expect(post!.init.body).toContain("wm/quick-start/initial-setup.webp");
   });
 
   it("posts an image for a link with text around it", async () => {
@@ -222,7 +242,7 @@ describe("worker", () => {
       (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
     );
     expect(post).toBeTruthy();
-    expect(post.init.body).toContain("quick-start/initial-setup.webp");
+    expect(post!.init.body).toContain("quick-start/initial-setup.webp");
   });
 
   it("ignores messages without a docs link", async () => {
@@ -239,7 +259,11 @@ describe("worker", () => {
       (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
     );
     expect(post).toBeTruthy();
-    const body = JSON.parse(post.init.body);
+    const body = JSON.parse(post!.init.body) as {
+      content: string;
+      message_reference: unknown;
+      allowed_mentions: unknown;
+    };
     expect(body.content).toBe("Page not found.");
     expect(body.message_reference).toEqual({ message_id: "456", fail_if_not_exists: false });
     expect(body.allowed_mentions).toEqual({ parse: [], replied_user: false });
@@ -253,7 +277,7 @@ describe("worker", () => {
       (call) => call.url === "https://discord.com/api/v10/channels/123/messages",
     );
     expect(post).toBeTruthy();
-    const body = JSON.parse(post.init.body);
+    const body = JSON.parse(post!.init.body) as { content: string };
     expect(body.content).toBe("No section `#nope`.");
   });
 
@@ -316,7 +340,10 @@ describe("worker", () => {
       headers: { "x-gateway-secret": env.GATEWAY_SECRET },
     });
 
-    const body = await (await run(request)).json();
+    const body = (await (await run(request)).json()) as {
+      online: boolean;
+      session: boolean;
+    };
     expect(body).toMatchObject({ online: true, session: true });
   });
 
