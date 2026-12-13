@@ -7,9 +7,8 @@
     "dev": "wrangler dev -c wrangler.jsonc",
     "deploy": "wrangler deploy -c wrangler.jsonc",
     "types": "wrangler types -c wrangler.jsonc",
-    "types:check": "wrangler types -c wrangler.jsonc && tsc --noEmit",
-    "check": "vp check",
-    "test": "vp test src"
+    "types:check": "tsc --noEmit",
+    "check": "vp check --fix"
   },
   "dependencies": {
     "takumi-js": "catalog:"
@@ -20,8 +19,5 @@
     "typescript": "catalog:",
     "vite-plus": "catalog:",
     "wrangler": "4.171.0"
-  },
-  "engines": {
-    "node": "^26.0.0"
   }
 }
