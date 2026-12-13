@@ -7,7 +7,17 @@ const env = { DISCORD_BOT_TOKEN: "bot-token", GATEWAY_SECRET: SECRET };
 const deps = { getGateway: () => ({ start: async () => ({}), state: async () => ({}) }) };
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 
-function forumRequest(body, file, secret = SECRET) {
+type Upload = { data: Uint8Array; filename: string };
+type FetchInit = RequestInit & { headers: Record<string, string>; body: any };
+type FetchCall = { url: string; init: FetchInit };
+
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+function forumRequest(body: unknown, file?: Upload[] | null, secret = SECRET): Request {
   if (!file) {
     return new Request("https://worker.test/forum/posts", {
       method: "POST",
@@ -28,13 +38,16 @@ function forumRequest(body, file, secret = SECRET) {
   });
 }
 
-function stubDiscord({ channelStatus = 200, postStatus = 201 } = {}) {
-  const calls = [];
+function stubDiscord({
+  channelStatus = 200,
+  postStatus = 201,
+}: { channelStatus?: number; postStatus?: number } = {}): FetchCall[] {
+  const calls: FetchCall[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input, init) => {
-      calls.push({ url: String(input), init });
-      if (String(input).endsWith(`/channels/${CHANNEL}`)) {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: urlOf(input), init: init as FetchInit });
+      if (urlOf(input).endsWith(`/channels/${CHANNEL}`)) {
         return new Response(
           JSON.stringify({ id: CHANNEL, guild_id: "987654321098765432", type: 15 }),
           {

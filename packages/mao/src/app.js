@@ -1,6 +1,6 @@
 import { handleGithub } from "./github.js";
 import { editMessage } from "./edit.ts";
-import { createForumPost } from "./forum.js";
+import { createForumPost } from "./forum.ts";
 import { exportLevels, importLevels } from "./levels-csv.ts";
 import { handlePanelComponent } from "./panel.ts";
 import { docsUrl, embed, sectionFor } from "./preview.js";
