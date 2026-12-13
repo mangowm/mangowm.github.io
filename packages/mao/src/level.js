@@ -1,6 +1,6 @@
 import { cardAttachment, memberAvatarUrl, postCard } from "./card.js";
 import { roleChanges, tierFor, tiersFromEnv } from "./levelroles.ts";
-import { applyRole } from "./roles.js";
+import { applyRole } from "./roles.ts";
 import { levelFromXp } from "./xp.ts";
 
 export const LEVEL_COLOR = 0xffba1d;

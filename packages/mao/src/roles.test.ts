@@ -1,10 +1,11 @@
+import { Buffer } from "node:buffer";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { handle } from "./app.js";
-import { buildRoleComponents, parseRoleId } from "./roles.js";
+import { buildRoleComponents, parseRoleId } from "./roles.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-const publicKeyHex = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url").toString(
+const publicKeyHex = Buffer.from(publicKey.export({ format: "jwk" }).x!, "base64url").toString(
   "hex",
 );
 
@@ -41,7 +42,7 @@ const deps = {
   getGateway: () => ({ start: async () => ({}), state: async () => ({}) }),
 };
 
-function interaction(payload) {
+function interaction(payload: Record<string, unknown>) {
   const body = JSON.stringify(payload);
   const timestamp = "1700000000";
   const value = sign(null, Buffer.from(timestamp + body), privateKey).toString("hex");
@@ -57,7 +58,7 @@ function interaction(payload) {
   });
 }
 
-function panel(body, secret = SECRET) {
+function panel(body: unknown, secret = SECRET) {
   return new Request("https://worker.test/roles/panel", {
     method: "POST",
     headers: { "content-type": "application/json", "x-gateway-secret": secret },
@@ -65,7 +66,7 @@ function panel(body, secret = SECRET) {
   });
 }
 
-function editPanel(body, secret = SECRET) {
+function editPanel(body: unknown, secret = SECRET) {
   return new Request("https://worker.test/roles/panel", {
     method: "PATCH",
     headers: { "content-type": "application/json", "x-gateway-secret": secret },
@@ -73,7 +74,19 @@ function editPanel(body, secret = SECRET) {
   });
 }
 
-function component(customId, options = {}) {
+type ComponentOptions = {
+  roles?: string[];
+  values?: unknown[];
+  componentType?: number;
+  permissions?: string | undefined;
+  guild?: string | undefined;
+  userId?: string;
+  bot?: boolean;
+  member?: boolean;
+  message?: unknown;
+};
+
+function component(customId: string, options: ComponentOptions = {}) {
   const {
     roles = [],
     values,
@@ -86,7 +99,7 @@ function component(customId, options = {}) {
     message,
   } = options;
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     type: 3,
     application_id: "app",
     data: {
@@ -105,7 +118,7 @@ function component(customId, options = {}) {
   return payload;
 }
 
-function panelMessage(roles, mode = "u", layout = "buttons") {
+function panelMessage(roles: string[], mode = "u", layout: "buttons" | "select" = "buttons") {
   if (layout === "select") {
     return {
       components: [
@@ -133,39 +146,48 @@ function panelMessage(roles, mode = "u", layout = "buttons") {
   };
 }
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: { "content-type": "application/json" },
   });
 }
 
-function stubDiscord(handler) {
-  const calls = [];
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+type FetchInit = RequestInit & { headers: Record<string, string>; body: any };
+type FetchCall = { url: string; init: FetchInit };
+
+function stubDiscord(handler: (url: string, init: FetchInit) => Response | Promise<Response>) {
+  const calls: FetchCall[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input, init) => {
-      const url = String(input);
-      calls.push({ url, init });
-      return handler(url, init);
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      calls.push({ url, init: init as FetchInit });
+      return handler(url, init as FetchInit);
     }),
   );
   return calls;
 }
 
 function stubNoFetch() {
-  const calls = [];
+  const calls: FetchCall[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input, init) => {
-      calls.push({ url: String(input), init });
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: urlOf(input), init: init as FetchInit });
       throw new Error("unexpected fetch");
     }),
   );
   return calls;
 }
 
-function guildRoles(overrides = []) {
+function guildRoles(overrides: { id: string; name: string; managed?: boolean }[] = []) {
   return [
     { id: GUILD, name: "@everyone", managed: false },
     { id: ROLE, name: "Red", managed: false },
@@ -174,8 +196,8 @@ function guildRoles(overrides = []) {
   ];
 }
 
-function stubPanelApi(overrides = {}) {
-  return stubDiscord((url) => {
+function stubPanelApi(overrides: { channel?: unknown; roles?: unknown; message?: unknown } = {}) {
+  return stubDiscord((url: string) => {
     if (url.endsWith(`/channels/${CHANNEL}`)) {
       return jsonResponse(overrides.channel ?? { id: CHANNEL, guild_id: GUILD });
     }
@@ -274,7 +296,7 @@ describe("buildRoleComponents", () => {
       max_values: 1,
     });
     expect(rows[0].components[0].options).toHaveLength(6);
-    expect(rows[0].components[0].options[0]).toEqual({ label: "Role 0", value: roles[0].id });
+    expect(rows[0].components[0].options?.[0]).toEqual({ label: "Role 0", value: roles[0].id });
   });
 
   it("truncates long button labels", () => {
@@ -298,7 +320,7 @@ describe("buildRoleComponents", () => {
       layout: "select",
     });
 
-    expect(rows[0].components[0].options[0]).toEqual({ label: "Verify", value: ROLE });
+    expect(rows[0].components[0].options?.[0]).toEqual({ label: "Verify", value: ROLE });
   });
 
   it("falls back to the role name when a label is empty", () => {
@@ -341,7 +363,7 @@ describe("role panel endpoint", () => {
       layout: "buttons",
     });
 
-    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
     expect(post).toBeTruthy();
     expect(JSON.parse(post.init.body)).toEqual({
       embeds: [{ title: "Pick a role" }],
@@ -373,7 +395,7 @@ describe("role panel endpoint", () => {
     );
 
     expect(response.status).toBe(200);
-    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
     expect(JSON.parse(post.init.body).components).toEqual([
       {
         type: 1,
@@ -419,7 +441,7 @@ describe("role panel endpoint", () => {
       layout: "buttons",
     });
 
-    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
     expect(JSON.parse(post.init.body).components[0].components).toEqual([
       { type: 2, style: 3, label: "Verify", custom_id: `rr:a:${ROLE}` },
       { type: 2, style: 3, label: "Blue", custom_id: `rr:a:${OTHER}` },
@@ -444,7 +466,7 @@ describe("role panel endpoint", () => {
       labels: { [ROLE]: "Verify" },
     });
 
-    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
     expect(JSON.parse(post.init.body).components[0].components).toEqual([
       { type: 2, style: 2, label: "Verify", custom_id: `rr:t:${ROLE}` },
       { type: 2, style: 2, label: "Blue", custom_id: `rr:t:${OTHER}` },
@@ -466,7 +488,7 @@ describe("role panel endpoint", () => {
     );
 
     expect(response.status).toBe(200);
-    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
     expect(JSON.parse(post.init.body).components[0].components[0].options).toEqual([
       { label: "x".repeat(100), value: ROLE },
       { label: "Blue", value: OTHER },
@@ -481,7 +503,7 @@ describe("role panel endpoint", () => {
       deps,
     );
 
-    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
     expect(JSON.parse(post.init.body).components[0].components[0]).toMatchObject({
       style: 3,
       custom_id: `rr:a:${ROLE}`,
@@ -496,7 +518,7 @@ describe("role panel endpoint", () => {
       deps,
     );
 
-    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
     expect(JSON.parse(post.init.body).components[0].components[0]).toMatchObject({
       style: 1,
       custom_id: `rr:u:${ROLE}`,
@@ -522,7 +544,7 @@ describe("role panel endpoint", () => {
       grants: { [ROLE]: [OTHER] },
     });
 
-    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
     expect(JSON.parse(post.init.body).components[0].components).toEqual([
       { type: 2, style: 2, label: "Red", custom_id: `rr:t:${ROLE}` },
     ]);
@@ -825,7 +847,7 @@ describe("role panel endpoint", () => {
     const response = await handle(panel({ channelId: CHANNEL, roles: [ROLE] }), env, deps);
 
     expect(response.status).toBe(200);
-    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`));
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
     expect(JSON.parse(post.init.body).embeds).toEqual([
       { title: "Roles", description: "Choose your roles." },
     ]);
@@ -905,7 +927,7 @@ describe("role panel edit endpoint", () => {
 
     const patch = calls.find((call) =>
       call.url.endsWith(`/channels/${CHANNEL}/messages/${MESSAGE}`),
-    );
+    )!;
     expect(patch).toBeTruthy();
     expect(patch.init.method).toBe("PATCH");
     expect(JSON.parse(patch.init.body)).toEqual({
@@ -945,7 +967,7 @@ describe("role panel edit endpoint", () => {
 
     const patch = calls.find((call) =>
       call.url.endsWith(`/channels/${CHANNEL}/messages/${MESSAGE}`),
-    );
+    )!;
     expect(JSON.parse(patch.init.body).components[0].components).toEqual([
       { type: 2, style: 3, label: "Red", custom_id: `rr:a:${ROLE}` },
       { type: 2, style: 3, label: "Verify", custom_id: `rr:a:${OTHER}` },
@@ -969,7 +991,7 @@ describe("role panel edit endpoint", () => {
 
     const patch = calls.find((call) =>
       call.url.endsWith(`/channels/${CHANNEL}/messages/${MESSAGE}`),
-    );
+    )!;
     expect(JSON.parse(patch.init.body).components).toEqual([
       {
         type: 1,
@@ -1024,7 +1046,7 @@ describe("role panel edit endpoint", () => {
 
   it("reports a Discord failure", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    stubDiscord((url) => {
+    stubDiscord((url: string) => {
       if (url.endsWith(`/channels/${CHANNEL}`)) {
         return jsonResponse({ id: CHANNEL, guild_id: GUILD });
       }
@@ -1092,7 +1114,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You now have the Verify role.");
   });
 
@@ -1123,7 +1145,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You now have the Verify role.");
   });
 
@@ -1147,7 +1169,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You already have the Verify role.");
     expect(calls).toHaveLength(0);
   });
@@ -1155,7 +1177,7 @@ describe("role panel interactions", () => {
   it("uses the panel's stored reply overrides", async () => {
     stubDiscord(() => new Response(null, { status: 204 }));
     const gateway = {
-      getPanelConfig: async (messageId) =>
+      getPanelConfig: async (messageId: string) =>
         messageId === MESSAGE ? { replies: { added: "You are verified." } } : null,
     };
     const response = await handle(
@@ -1176,7 +1198,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You are verified.");
   });
 
@@ -1206,15 +1228,16 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe(`You are no longer Verify, <@${USER}>.`);
   });
 
   it("stores reply overrides with the panel message", async () => {
     stubPanelApi();
-    const saved = [];
+    const saved: [string, unknown][] = [];
     const gateway = {
-      savePanelConfig: async (messageId, config) => saved.push([messageId, config]),
+      savePanelConfig: async (messageId: string, config: unknown) =>
+        saved.push([messageId, config]),
       deletePanelConfig: async () => {},
     };
     const response = await handle(
@@ -1238,9 +1261,10 @@ describe("role panel interactions", () => {
 
   it("stores grants with the panel message", async () => {
     stubPanelApi();
-    const saved = [];
+    const saved: [string, unknown][] = [];
     const gateway = {
-      savePanelConfig: async (messageId, config) => saved.push([messageId, config]),
+      savePanelConfig: async (messageId: string, config: unknown) =>
+        saved.push([messageId, config]),
       deletePanelConfig: async () => {},
     };
     const response = await handle(
@@ -1285,7 +1309,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You now have the Verify role.");
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(`https://discord.com/api/v10/guilds/${GUILD}/members/${USER}`);
@@ -1317,7 +1341,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You now have the Verify role.");
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(
@@ -1349,7 +1373,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You now have the Verify role.");
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(`https://discord.com/api/v10/guilds/${GUILD}/members/${USER}`);
@@ -1381,7 +1405,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You now have the Verify role.");
     expect(calls).toHaveLength(1);
     expect(calls[0].init.method).toBe("PATCH");
@@ -1412,7 +1436,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You already have the Verify role.");
     expect(calls).toHaveLength(0);
   });
@@ -1441,7 +1465,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("You no longer have the Verify role.");
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(
@@ -1476,7 +1500,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe(`You no longer have the <@&${ROLE}> role.`);
     expect(calls[0].init.method).toBe("DELETE");
   });
@@ -1491,7 +1515,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe(`You no longer have the <@&${ROLE}> role.`);
   });
 
@@ -1503,7 +1527,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe(`You already have the <@&${ROLE}> role.`);
     expect(calls).toHaveLength(0);
   });
@@ -1528,7 +1552,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe(`You now have the <@&${ROLE}> role.`);
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(`https://discord.com/api/v10/guilds/${GUILD}/members/${USER}`);
@@ -1552,7 +1576,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe(`You no longer have the <@&${ROLE}> role.`);
     expect(JSON.parse(calls[0].init.body)).toEqual({ roles: [EXTRA] });
   });
@@ -1588,7 +1612,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("This panel is out of date. Ask an admin to repost it.");
     expect(calls).toHaveLength(0);
   });
@@ -1597,7 +1621,7 @@ describe("role panel interactions", () => {
     const calls = stubDiscord(() => new Response(null, { status: 204 }));
     const response = await handle(interaction(component(`rr:u:${ROLE}`)), env, deps);
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe(`You now have the <@&${ROLE}> role.`);
     expect(calls[0].init.method).toBe("PUT");
   });
@@ -1616,7 +1640,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe(
       "I can't manage that role. My role must be above it, and I need Manage Roles.",
     );
@@ -1630,7 +1654,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe(`You now have the <@&${ROLE}> role.`);
     expect(calls[0].url).toContain(`/roles/${ROLE}`);
   });
@@ -1643,7 +1667,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("Select one role at a time.");
     expect(calls).toHaveLength(0);
   });
@@ -1656,7 +1680,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("Role panels only work inside the server.");
     expect(calls).toHaveLength(0);
   });
@@ -1665,7 +1689,7 @@ describe("role panel interactions", () => {
     const calls = stubNoFetch();
     const response = await handle(interaction(component(`rr:t:${ROLE}`, { bot: true })), env, deps);
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("Bots can't use role panels.");
     expect(calls).toHaveLength(0);
   });
@@ -1678,7 +1702,7 @@ describe("role panel interactions", () => {
       deps,
     );
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("I need the Manage Roles permission to do that.");
     expect(calls).toHaveLength(0);
   });
@@ -1687,7 +1711,7 @@ describe("role panel interactions", () => {
     const calls = stubNoFetch();
     const response = await handle(interaction(component(`rr:t:${GUILD}`)), env, deps);
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("That role can't be self-assigned.");
     expect(calls).toHaveLength(0);
   });
@@ -1696,7 +1720,7 @@ describe("role panel interactions", () => {
     const calls = stubNoFetch();
     const response = await handle(interaction(component("unknown")), env, deps);
 
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
     expect(body.data.content).toBe("This panel is out of date. Ask an admin to repost it.");
     expect(calls).toHaveLength(0);
   });
@@ -1706,7 +1730,7 @@ describe("role panel interactions", () => {
     stubDiscord(() => jsonResponse({ code: 50013 }, 403));
 
     const response = await handle(interaction(component(`rr:t:${ROLE}`)), env, deps);
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
 
     expect(body.data.content).toBe(
       "I can't manage that role. My role must be above it, and I need Manage Roles.",
@@ -1718,7 +1742,7 @@ describe("role panel interactions", () => {
     stubDiscord(() => jsonResponse({ retry_after: 5 }, 429));
 
     const response = await handle(interaction(component(`rr:t:${ROLE}`)), env, deps);
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
 
     expect(body.data.content).toBe("Discord is rate limiting me. Try again in a moment.");
   });
@@ -1730,7 +1754,7 @@ describe("role panel interactions", () => {
     });
 
     const response = await handle(interaction(component(`rr:t:${ROLE}`)), env, deps);
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
 
     expect(body.data.content).toBe("Discord is unavailable. Try again.");
   });

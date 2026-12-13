@@ -5,7 +5,7 @@ import { exportLevels, importLevels } from "./levels-csv.js";
 import { handlePanelComponent } from "./panel.ts";
 import { docsUrl, embed, sectionFor } from "./preview.js";
 import { leaderboard } from "./rank.js";
-import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.js";
+import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.ts";
 import { sendMessage } from "./send.ts";
 import { ephemeral, json } from "./responses.js";
 
