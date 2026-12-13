@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { boostMessage, isBoost } from "./boost.ts";
-import { ensureLevels, messageXp, reactionXp, restoreLevelRole } from "./level.js";
+import { ensureLevels, messageXp, reactionXp, restoreLevelRole } from "./level.ts";
 import { previewMessage } from "./preview.js";
 import { welcomeMember } from "./welcome.ts";
 

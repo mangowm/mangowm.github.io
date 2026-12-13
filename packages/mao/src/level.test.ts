@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { levelBody, levelProps } from "./level.js";
+import { levelBody, levelProps } from "./level.ts";
 
 const message = {
   guild_id: "1430889676264177687",

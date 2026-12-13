@@ -1,6 +1,6 @@
 import { memberAvatarUrl } from "./card.ts";
 import { editOriginal, editOriginalFiles, getUser, guildMember } from "./discord.js";
-import { LEVEL_COLOR } from "./level.js";
+import { LEVEL_COLOR } from "./level.ts";
 import { leaderboardCard, memberCard } from "./rankcard.ts";
 import { deferred, ephemeral } from "./responses.js";
 import { levelFromXp, xpForLevel } from "./xp.ts";

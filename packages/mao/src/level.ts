@@ -1,5 +1,5 @@
 import { cardAttachment, memberAvatarUrl, postCard } from "./card.ts";
-import { roleChanges, tierFor, tiersFromEnv } from "./levelroles.ts";
+import { roleChanges, tierFor, tiersFromEnv, type Tier, type TierEnv } from "./levelroles.ts";
 import { applyRole } from "./roles.ts";
 import { levelFromXp } from "./xp.ts";
 
@@ -11,7 +11,70 @@ const MESSAGE_TYPES = new Set([0, 19, 21]);
 const REACTION_XP = 25;
 const REACTION_COOLDOWN = 300_000;
 
-export function ensureLevels(sql) {
+export type LevelEnv = TierEnv & {
+  DISCORD_BOT_TOKEN: string;
+  LEVEL_CHANNEL_ID?: string;
+};
+
+type LevelAuthor = {
+  id: string;
+  username?: string | null;
+  global_name?: string | null;
+  bot?: boolean;
+};
+
+type LevelMember = {
+  nick?: string | null;
+  roles?: unknown;
+};
+
+export type LevelMessage = {
+  guild_id?: string | null;
+  channel_id?: string | null;
+  type?: number | null;
+  webhook_id?: string | null;
+  content?: string | null;
+  attachments?: unknown[] | null;
+  author: LevelAuthor;
+  member?: LevelMember | null;
+};
+
+type ReactionUser = {
+  id?: string;
+  username?: string | null;
+  global_name?: string | null;
+  bot?: boolean;
+};
+
+type Reaction = {
+  guild_id?: string | null;
+  channel_id?: string | null;
+  user_id?: string | null;
+  member?: { nick?: string | null; roles?: unknown; user: ReactionUser } | null;
+};
+
+type RestoreMember = {
+  guild_id: string;
+  roles?: unknown;
+  user?: { id?: string; bot?: boolean } | null;
+};
+
+export type LevelOptions = {
+  tier?: Tier | { name: string } | null;
+  earned?: boolean;
+  rank?: number | null;
+};
+
+type XpColumn = "last_xp_at" | "last_reaction_at";
+type XpRow = { xp: number; last_xp_at: number; last_reaction_at: number };
+
+export type Award = {
+  level: number;
+  xp: number;
+  rank: number;
+};
+
+export function ensureLevels(sql: SqlStorage): void {
   sql.exec(
     `CREATE TABLE IF NOT EXISTS levels (
       user_id TEXT PRIMARY KEY,
@@ -21,24 +84,21 @@ export function ensureLevels(sql) {
     ) WITHOUT ROWID`,
   );
 
-  const columns = sql.exec("PRAGMA table_info(levels)").toArray();
+  const columns = sql.exec<{ name: string }>("PRAGMA table_info(levels)").toArray();
   if (!columns.some((column) => column.name === "last_reaction_at")) {
     sql.exec("ALTER TABLE levels ADD COLUMN last_reaction_at INTEGER NOT NULL DEFAULT 0");
   }
 }
 
-function levelName(message) {
+function levelName(message: LevelMessage): string | null | undefined {
   return message.member?.nick || message.author.global_name || message.author.username;
 }
 
-/** @typedef {{ tier?: { name: string } | null, earned?: boolean, rank?: number | null }} LevelOptions */
-
-/**
- * @param {object} message
- * @param {number} level
- * @param {LevelOptions} [options]
- */
-export function levelProps(message, level, { tier = null, earned = false, rank = null } = {}) {
+export function levelProps(
+  message: LevelMessage,
+  level: number,
+  { tier = null, earned = false, rank = null }: LevelOptions = {},
+) {
   const label = tier ? (earned ? `Earned ${tier.name}` : tier.name) : null;
   const subtitle = [label, rank ? `Rank #${rank}` : null].filter(Boolean).join(" · ");
 
@@ -54,18 +114,14 @@ export function levelProps(message, level, { tier = null, earned = false, rank =
   };
 }
 
-/**
- * @param {object} message
- * @param {number} level
- * @param {boolean} hasCard
- * @param {LevelOptions} [options]
- */
 export function levelBody(
-  message,
-  level,
-  hasCard,
-  { tier = null, earned = false, rank = null } = {},
-) {
+  message: LevelMessage,
+  level: number,
+  hasCard: boolean,
+  { tier = null, earned = false, rank = null }: LevelOptions = {},
+):
+  | { embeds: { color: number; description: string }[]; content?: undefined }
+  | { content: string; embeds?: undefined } {
   const parts = [`${levelName(message)} reached level ${level}`];
   if (tier) parts.push(earned ? `earned ${tier.name}` : tier.name);
   if (rank) parts.push(`rank #${rank}`);
@@ -75,7 +131,11 @@ export function levelBody(
   return { content: detail };
 }
 
-export async function messageXp(message, env, sql) {
+export async function messageXp(
+  message: LevelMessage,
+  env: LevelEnv,
+  sql: SqlStorage,
+): Promise<string> {
   if (!eligibleMessage(message)) return "ignored";
 
   const xp = XP_MIN + Math.floor(Math.random() * (XP_MAX - XP_MIN + 1));
@@ -85,23 +145,35 @@ export async function messageXp(message, env, sql) {
   return announce(env, env.LEVEL_CHANNEL_ID || message.channel_id, message, result);
 }
 
-export async function reactionXp(reaction, env, sql) {
+export async function reactionXp(
+  reaction: Reaction,
+  env: LevelEnv,
+  sql: SqlStorage,
+): Promise<string> {
   if (!eligibleReaction(reaction)) return "ignored";
 
   const result = awardXp(sql, reaction.user_id, REACTION_XP, "last_reaction_at", REACTION_COOLDOWN);
   if (!result) return "no-level";
 
-  const message = {
+  const message: LevelMessage & { guild_id: string } = {
     guild_id: reaction.guild_id,
     channel_id: reaction.channel_id,
     member: reaction.member,
-    author: reaction.member.user,
+    author: { ...reaction.member.user, id: reaction.user_id },
   };
 
   return announce(env, env.LEVEL_CHANNEL_ID || reaction.channel_id, message, result);
 }
 
-async function syncLevelRole(env, { guildId, userId, memberRoles, level }) {
+async function syncLevelRole(
+  env: LevelEnv,
+  {
+    guildId,
+    userId,
+    memberRoles,
+    level,
+  }: { guildId: string; userId: string; memberRoles: unknown; level: number },
+): Promise<{ tier: Tier | null; earned: boolean } | null> {
   const tiers = tiersFromEnv(env);
   const earned = tierFor(level, tiers);
   if (!earned) return null;
@@ -111,8 +183,10 @@ async function syncLevelRole(env, { guildId, userId, memberRoles, level }) {
 
   for (const roleId of add) {
     const result = await applyRole(env, { guildId, userId, roleId, action: "add", reason });
-    if (result.error) return { tier: target, earned: false };
+    if (result.error !== undefined) return { tier: target, earned: false };
   }
+
+  if (!target) return { tier: null, earned: false };
 
   for (const roleId of remove) {
     await applyRole(env, { guildId, userId, roleId, action: "remove", reason });
@@ -121,10 +195,16 @@ async function syncLevelRole(env, { guildId, userId, memberRoles, level }) {
   return { tier: target, earned: add.includes(target.roleId) };
 }
 
-export async function restoreLevelRole(member, env, sql) {
+export async function restoreLevelRole(
+  member: RestoreMember | null | undefined,
+  env: LevelEnv,
+  sql: SqlStorage,
+) {
   if (!member?.user?.id || member.user.bot) return null;
 
-  const row = sql.exec("SELECT xp FROM levels WHERE user_id = ?", member.user.id).toArray()[0];
+  const row = sql
+    .exec<{ xp: number }>("SELECT xp FROM levels WHERE user_id = ?", member.user.id)
+    .toArray()[0];
   if (!row) return null;
 
   return syncLevelRole(env, {
@@ -135,8 +215,13 @@ export async function restoreLevelRole(member, env, sql) {
   });
 }
 
-async function announce(env, channelId, message, result) {
-  let tier = null;
+async function announce(
+  env: LevelEnv,
+  channelId: string | null | undefined,
+  message: LevelMessage & { guild_id: string },
+  result: Award,
+): Promise<string> {
+  let tier: Tier | null = null;
   let earned = false;
   try {
     const synced = await syncLevelRole(env, {
@@ -156,13 +241,19 @@ async function announce(env, channelId, message, result) {
   const card = await cardAttachment(
     levelProps(message, result.level, { tier, earned, rank: result.rank }),
   );
-  const body = levelBody(message, result.level, Boolean(card), { tier, earned, rank: result.rank });
+  const body = levelBody(message, result.level, Boolean(card), {
+    tier,
+    earned,
+    rank: result.rank,
+  });
   const response = await postCard(env, channelId, body, card);
 
   return response.ok ? "posted" : `post ${response.status}`;
 }
 
-function eligibleMessage(message) {
+function eligibleMessage(
+  message: LevelMessage,
+): message is LevelMessage & { guild_id: string; author: LevelAuthor } {
   return Boolean(
     message.guild_id &&
     !message.author?.bot &&
@@ -172,14 +263,24 @@ function eligibleMessage(message) {
   );
 }
 
-function eligibleReaction(reaction) {
+function eligibleReaction(
+  reaction: Reaction,
+): reaction is Reaction & { guild_id: string; user_id: string; member: { user: ReactionUser } } {
   return Boolean(
     reaction.guild_id && reaction.user_id && reaction.member?.user && !reaction.member.user.bot,
   );
 }
 
-function awardXp(sql, userId, xp, column, cooldown) {
-  const row = sql.exec(`SELECT xp, ${column} FROM levels WHERE user_id = ?`, userId).toArray()[0];
+function awardXp(
+  sql: SqlStorage,
+  userId: string,
+  xp: number,
+  column: XpColumn,
+  cooldown: number,
+): Award | null {
+  const row = sql
+    .exec<XpRow>(`SELECT xp, ${column} FROM levels WHERE user_id = ?`, userId)
+    .toArray()[0];
 
   const now = Date.now();
   if (row && now - row[column] < cooldown) return null;
@@ -202,9 +303,9 @@ function awardXp(sql, userId, xp, column, cooldown) {
   return { level, xp: after, rank: rankFor(sql, after, userId) };
 }
 
-function rankFor(sql, xp, userId) {
+function rankFor(sql: SqlStorage, xp: number, userId: string): number {
   const row = sql
-    .exec(
+    .exec<{ ahead: number }>(
       "SELECT COUNT(*) AS ahead FROM levels WHERE xp > ? OR (xp = ? AND user_id < ?)",
       xp,
       xp,
