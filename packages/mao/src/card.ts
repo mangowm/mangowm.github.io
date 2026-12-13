@@ -102,7 +102,7 @@ export type CardBody = {
 };
 
 export type CardProps = {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   subtitle?: string | null;
   avatar?: string | null;

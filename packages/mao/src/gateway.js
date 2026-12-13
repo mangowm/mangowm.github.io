@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
-import { boostMessage, isBoost } from "./boost.js";
+import { boostMessage, isBoost } from "./boost.ts";
 import { ensureLevels, messageXp, reactionXp, restoreLevelRole } from "./level.js";
 import { previewMessage } from "./preview.js";
-import { welcomeMember } from "./welcome.js";
+import { welcomeMember } from "./welcome.ts";
 
 const GATEWAY = "wss://gateway.discord.gg";
 const INTENTS = (1 << 0) | (1 << 1) | (1 << 9) | (1 << 10) | (1 << 15);
