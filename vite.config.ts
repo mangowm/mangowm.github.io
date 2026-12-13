@@ -5,7 +5,11 @@ export default defineConfig({
     "*": "vp check --fix",
   },
   fmt: {
-    ignorePatterns: ["**/routeTree.gen.ts", "packages/config/schemas/**"],
+    ignorePatterns: [
+      "**/routeTree.gen.ts",
+      "packages/config/schemas/**",
+      "**/worker-configuration.d.ts",
+    ],
     sortTailwindcss: {
       stylesheet: "packages/ui/src/styles/tailwind.css",
       functions: ["cn", "cva"],

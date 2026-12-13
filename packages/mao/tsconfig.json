@@ -1,0 +1,11 @@
+{
+  "extends": "@mangowm.github.io/tsconfig/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node", "./worker-configuration.d.ts"],
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": ["src/**/*.ts", "worker-configuration.d.ts"],
+  "exclude": ["scripts"]
+}

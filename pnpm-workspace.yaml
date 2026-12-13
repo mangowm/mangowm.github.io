@@ -51,6 +51,7 @@ publicHoistPattern:
   - "@takumi-rs/core-*"
 allowBuilds:
   esbuild: true
+  workerd: true
 minimumReleaseAgeExclude:
   - "@tanstack/*"
   - lucide-react@1.51.0 || 1.78.0
