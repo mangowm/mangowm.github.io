@@ -1,12 +1,12 @@
 import { handleGithub } from "./github.js";
-import { editMessage } from "./edit.js";
+import { editMessage } from "./edit.ts";
 import { createForumPost } from "./forum.js";
 import { exportLevels, importLevels } from "./levels-csv.js";
-import { handlePanelComponent } from "./panel.js";
+import { handlePanelComponent } from "./panel.ts";
 import { docsUrl, embed, sectionFor } from "./preview.js";
 import { leaderboard } from "./rank.js";
 import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.js";
-import { sendMessage } from "./send.js";
+import { sendMessage } from "./send.ts";
 import { ephemeral, json } from "./responses.js";
 
 const commands = new Map([

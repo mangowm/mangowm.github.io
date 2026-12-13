@@ -1,17 +1,19 @@
 import { post, postFiles } from "./discord.js";
-import { readMultipartRequest } from "./uploads.js";
-import { buildEmbeds } from "./embed.js";
+import { readMultipartRequest } from "./uploads.ts";
+import { buildEmbeds } from "./embed.ts";
 import { json } from "./responses.js";
 
 const CHANNEL = /^\d{17,20}$/;
 
-export async function sendMessage(request, env) {
+export type SendEnv = { DISCORD_BOT_TOKEN: string };
+
+export async function sendMessage(request: Request, env: SendEnv): Promise<Response> {
   const parsed = await readMultipartRequest(request, { maxFiles: 10 });
-  if (parsed.error) return bad(parsed.error);
+  if (parsed.error !== undefined) return bad(parsed.error);
 
   const { body, files } = parsed;
 
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  if (!isRecord(body)) {
     return bad("expected an object");
   }
 
@@ -20,15 +22,15 @@ export async function sendMessage(request, env) {
     return bad("invalid channelId");
   }
 
-  const unknown = Object.keys(body).filter((key) => key !== "channelId" && key !== "embeds");
-  if (unknown.length > 0) {
-    return bad(`unsupported fields: ${unknown.join(", ")}`);
+  const unsupported = Object.keys(body).filter((key) => key !== "channelId" && key !== "embeds");
+  if (unsupported.length > 0) {
+    return bad(`unsupported fields: ${unsupported.join(", ")}`);
   }
 
   const built = buildEmbeds(embeds, { attachmentNames: files.map((file) => file.filename) });
-  if (built.error) return bad(built.error);
+  if (built.error !== undefined) return bad(built.error);
 
-  let response;
+  let response: Response;
   try {
     const payload = {
       embeds: built.embeds,
@@ -51,6 +53,10 @@ export async function sendMessage(request, env) {
   });
 }
 
-function bad(error) {
+function bad(error: string): Response {
   return json({ error }, 400);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

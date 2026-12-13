@@ -26,7 +26,34 @@ const EMBED_KEYS = new Set([
 
 class EmbedError extends Error {}
 
-export function buildEmbeds(input, { attachmentNames = [] } = {}) {
+export type BuiltEmbedAuthor = { name: string; url?: string; icon_url?: string };
+export type BuiltEmbedFooter = { text: string; icon_url?: string };
+export type BuiltEmbedMedia = { url: string };
+export type BuiltEmbedField = { name: string; value: string; inline?: boolean };
+
+export type BuiltEmbed = {
+  title?: string;
+  description?: string;
+  url?: string;
+  timestamp?: string;
+  color?: number;
+  footer?: BuiltEmbedFooter;
+  image?: BuiltEmbedMedia;
+  thumbnail?: BuiltEmbedMedia;
+  author?: BuiltEmbedAuthor;
+  fields?: BuiltEmbedField[];
+};
+
+export type EmbedResult =
+  | { embeds: BuiltEmbed[]; error?: undefined }
+  | { error: string; embeds?: undefined };
+
+export type BuildEmbedsOptions = { attachmentNames?: readonly string[] };
+
+export function buildEmbeds(
+  input: unknown,
+  { attachmentNames = [] }: BuildEmbedsOptions = {},
+): EmbedResult {
   if (!Array.isArray(input) || input.length === 0) {
     return { error: "embeds must be a non-empty array" };
   }
@@ -36,12 +63,14 @@ export function buildEmbeds(input, { attachmentNames = [] } = {}) {
   }
 
   try {
-    const attachments = new Map();
+    const attachments = new Map<string, number>();
     for (const filename of attachmentNames) {
       const key = normalizeFilename(filename);
       attachments.set(key, (attachments.get(key) ?? 0) + 1);
     }
-    const embeds = input.map((embed, index) => buildEmbed(embed, `embeds[${index}]`, attachments));
+    const embeds = (input as unknown[]).map((embed, index) =>
+      buildEmbed(embed, `embeds[${index}]`, attachments),
+    );
     const total = embeds.reduce((sum, embed) => sum + embedLength(embed), 0);
 
     if (total > TOTAL_CHARACTERS) {
@@ -55,15 +84,19 @@ export function buildEmbeds(input, { attachmentNames = [] } = {}) {
   }
 }
 
-function buildEmbed(input, path, attachmentNames) {
-  if (!isObject(input)) throw new EmbedError(`${path} must be an object`);
+function buildEmbed(
+  input: unknown,
+  path: string,
+  attachmentNames: Map<string, number>,
+): BuiltEmbed {
+  if (!isRecord(input)) throw new EmbedError(`${path} must be an object`);
 
-  const unknown = Object.keys(input).filter((key) => !EMBED_KEYS.has(key));
-  if (unknown.length > 0) {
-    throw new EmbedError(`${path} has unsupported fields: ${unknown.join(", ")}`);
+  const unsupported = Object.keys(input).filter((key) => !EMBED_KEYS.has(key));
+  if (unsupported.length > 0) {
+    throw new EmbedError(`${path} has unsupported fields: ${unsupported.join(", ")}`);
   }
 
-  const embed = {};
+  const embed: BuiltEmbed = {};
 
   const title = text(input.title, `${path}.title`, LIMITS.title);
   if (title) embed.title = title;
@@ -104,17 +137,18 @@ function buildEmbed(input, path, attachmentNames) {
   return embed;
 }
 
-function buildFooter(input, path) {
+function buildFooter(input: unknown, path: string): BuiltEmbedFooter | null {
   if (input === undefined) return null;
-  if (!isObject(input)) throw new EmbedError(`${path} must be an object`);
+  if (!isRecord(input)) throw new EmbedError(`${path} must be an object`);
 
-  const unknown = Object.keys(input).filter((key) => key !== "text" && key !== "icon_url");
-  if (unknown.length > 0) {
-    throw new EmbedError(`${path} has unsupported fields: ${unknown.join(", ")}`);
+  const unsupported = Object.keys(input).filter((key) => key !== "text" && key !== "icon_url");
+  if (unsupported.length > 0) {
+    throw new EmbedError(`${path} has unsupported fields: ${unsupported.join(", ")}`);
   }
 
-  const text = requiredText(input.text, `${path}.text`, LIMITS.footer);
-  const footer = { text };
+  const footer: BuiltEmbedFooter = {
+    text: requiredText(input.text, `${path}.text`, LIMITS.footer),
+  };
 
   const icon = webUrl(input.icon_url, `${path}.icon_url`);
   if (icon) footer.icon_url = icon;
@@ -122,31 +156,37 @@ function buildFooter(input, path) {
   return footer;
 }
 
-function buildMedia(input, path, attachmentNames) {
+function buildMedia(
+  input: unknown,
+  path: string,
+  attachmentNames: Map<string, number>,
+): BuiltEmbedMedia | null {
   if (input === undefined) return null;
-  if (!isObject(input)) throw new EmbedError(`${path} must be an object`);
+  if (!isRecord(input)) throw new EmbedError(`${path} must be an object`);
 
-  const unknown = Object.keys(input).filter((key) => key !== "url");
-  if (unknown.length > 0) {
-    throw new EmbedError(`${path} has unsupported fields: ${unknown.join(", ")}`);
+  const unsupported = Object.keys(input).filter((key) => key !== "url");
+  if (unsupported.length > 0) {
+    throw new EmbedError(`${path} has unsupported fields: ${unsupported.join(", ")}`);
   }
 
   const url = mediaUrl(input.url, `${path}.url`, attachmentNames);
   return { url };
 }
 
-function buildAuthor(input, path) {
+function buildAuthor(input: unknown, path: string): BuiltEmbedAuthor | null {
   if (input === undefined) return null;
-  if (!isObject(input)) throw new EmbedError(`${path} must be an object`);
+  if (!isRecord(input)) throw new EmbedError(`${path} must be an object`);
 
-  const unknown = Object.keys(input).filter(
+  const unsupported = Object.keys(input).filter(
     (key) => key !== "name" && key !== "url" && key !== "icon_url",
   );
-  if (unknown.length > 0) {
-    throw new EmbedError(`${path} has unsupported fields: ${unknown.join(", ")}`);
+  if (unsupported.length > 0) {
+    throw new EmbedError(`${path} has unsupported fields: ${unsupported.join(", ")}`);
   }
 
-  const author = { name: requiredText(input.name, `${path}.name`, LIMITS.author) };
+  const author: BuiltEmbedAuthor = {
+    name: requiredText(input.name, `${path}.name`, LIMITS.author),
+  };
 
   const url = webUrl(input.url, `${path}.url`);
   if (url) author.url = url;
@@ -157,32 +197,33 @@ function buildAuthor(input, path) {
   return author;
 }
 
-function buildFields(input, path) {
+function buildFields(input: unknown, path: string): BuiltEmbedField[] | null {
   if (input === undefined) return null;
   if (!Array.isArray(input)) throw new EmbedError(`${path} must be an array`);
   if (input.length > FIELDS_PER_EMBED) {
     throw new EmbedError(`${path} can hold at most ${FIELDS_PER_EMBED} fields`);
   }
 
-  return input.map((field, index) => {
+  return (input as unknown[]).map((field, index) => {
     const at = `${path}[${index}]`;
-    if (!isObject(field)) throw new EmbedError(`${at} must be an object`);
+    if (!isRecord(field)) throw new EmbedError(`${at} must be an object`);
 
-    const unknown = Object.keys(field).filter(
+    const unsupported = Object.keys(field).filter(
       (key) => key !== "name" && key !== "value" && key !== "inline",
     );
-    if (unknown.length > 0) {
-      throw new EmbedError(`${at} has unsupported fields: ${unknown.join(", ")}`);
+    if (unsupported.length > 0) {
+      throw new EmbedError(`${at} has unsupported fields: ${unsupported.join(", ")}`);
     }
 
-    const built = {
+    const built: BuiltEmbedField = {
       name: requiredText(field.name, `${at}.name`, LIMITS.fieldName),
       value: requiredText(field.value, `${at}.value`, LIMITS.fieldValue),
     };
 
     if (field.inline !== undefined) {
-      if (typeof field.inline !== "boolean")
+      if (typeof field.inline !== "boolean") {
         throw new EmbedError(`${at}.inline must be true or false`);
+      }
       built.inline = field.inline;
     }
 
@@ -190,13 +231,13 @@ function buildFields(input, path) {
   });
 }
 
-function text(value, path, max) {
+function text(value: unknown, path: string, max: number): string | null {
   if (value === undefined) return null;
   if (typeof value !== "string") throw new EmbedError(`${path} must be a string`);
   return fit(value.trim(), path, max);
 }
 
-function requiredText(value, path, max) {
+function requiredText(value: unknown, path: string, max: number): string {
   if (typeof value !== "string") throw new EmbedError(`${path} must be a string`);
 
   const trimmed = value.trim();
@@ -205,20 +246,20 @@ function requiredText(value, path, max) {
   return fit(trimmed, path, max);
 }
 
-function fit(value, path, max) {
+function fit(value: string, path: string, max: number): string {
   if (value.length > max) throw new EmbedError(`${path} must be at most ${max} characters`);
   return value;
 }
 
-function webUrl(value, path) {
+function webUrl(value: unknown, path: string): string | null {
   if (value === undefined) return null;
   return requiredUrl(value, path);
 }
 
-function requiredUrl(value, path) {
+function requiredUrl(value: unknown, path: string): string {
   if (typeof value !== "string") throw new EmbedError(`${path} must be a URL string`);
 
-  let url;
+  let url: URL;
   try {
     url = new URL(value.trim());
   } catch {
@@ -232,11 +273,11 @@ function requiredUrl(value, path) {
   return url.href;
 }
 
-function normalizeFilename(filename) {
+function normalizeFilename(filename: string): string {
   return filename.normalize("NFC").toLowerCase();
 }
 
-function mediaUrl(value, path, attachmentNames) {
+function mediaUrl(value: unknown, path: string, attachmentNames: Map<string, number>): string {
   if (typeof value !== "string") throw new EmbedError(`${path} must be a URL string`);
 
   const attachment = /^attachment:\/\/(.+)$/i.exec(value.trim());
@@ -255,7 +296,7 @@ function mediaUrl(value, path, attachmentNames) {
   return requiredUrl(value, path);
 }
 
-function date(value, path) {
+function date(value: unknown, path: string): string | null {
   if (value === undefined) return null;
   if (typeof value !== "string" && typeof value !== "number") {
     throw new EmbedError(`${path} must be an ISO 8601 timestamp`);
@@ -269,7 +310,7 @@ function date(value, path) {
   return parsed.toISOString();
 }
 
-function colorValue(value, path) {
+function colorValue(value: unknown, path: string): number | null {
   if (value === undefined) return null;
 
   if (typeof value === "number") {
@@ -294,13 +335,14 @@ function colorValue(value, path) {
       throw new EmbedError(`${path} must be an [r, g, b] array with values from 0 to 255`);
     }
 
-    return (value[0] << 16) | (value[1] << 8) | value[2];
+    const [red, green, blue] = value as [number, number, number];
+    return (red << 16) | (green << 8) | blue;
   }
 
   throw new EmbedError(`${path} must be a number, hex colour or [r, g, b] array`);
 }
 
-function hasContent(embed) {
+function hasContent(embed: BuiltEmbed): boolean {
   return Boolean(
     embed.title ||
     embed.description ||
@@ -312,7 +354,7 @@ function hasContent(embed) {
   );
 }
 
-function embedLength(embed) {
+function embedLength(embed: BuiltEmbed): number {
   let total = 0;
 
   total += embed.title?.length ?? 0;
@@ -327,6 +369,6 @@ function embedLength(embed) {
   return total;
 }
 
-function isObject(value) {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

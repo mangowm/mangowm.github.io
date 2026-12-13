@@ -2,15 +2,32 @@ const DEFAULT_MAX_FILES = 10;
 const DEFAULT_MAX_FILE_SIZE = 20 * 1024 * 1024;
 const DEFAULT_MAX_REQUEST_SIZE = 25 * 1024 * 1024;
 
+export type UploadFile = {
+  data: Uint8Array;
+  type: string;
+  filename: string;
+};
+
+export type MultipartResult =
+  | { body: unknown; files: UploadFile[]; error?: undefined }
+  | { error: string; body?: undefined; files?: undefined };
+
+export type MultipartOptions = {
+  maxFiles?: number;
+  maxFileSize?: number;
+  maxRequestSize?: number;
+  fileLabel?: string;
+};
+
 export async function readMultipartRequest(
-  request,
+  request: Request,
   {
     maxFiles = DEFAULT_MAX_FILES,
     maxFileSize = DEFAULT_MAX_FILE_SIZE,
     maxRequestSize = DEFAULT_MAX_REQUEST_SIZE,
     fileLabel = "file",
-  } = {},
-) {
+  }: MultipartOptions = {},
+): Promise<MultipartResult> {
   const contentType = request.headers.get("content-type") ?? "";
   const isMultipart = /^multipart\/form-data(?:\s*;|$)/i.test(contentType);
   if (!isMultipart) {
@@ -32,7 +49,7 @@ export async function readMultipartRequest(
   const boundary = /(?:^|;)\s*boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
   if (!boundary || !(boundary[1] ?? boundary[2])) return { error: "invalid form data" };
 
-  let form;
+  let form: FormData;
   try {
     form = await request.formData();
   } catch {
@@ -49,7 +66,7 @@ export async function readMultipartRequest(
   const [payload] = payloadEntries;
   if (typeof payload !== "string") return { error: "invalid payload_json" };
 
-  let body;
+  let body: unknown;
   try {
     body = JSON.parse(payload);
   } catch {
@@ -57,8 +74,8 @@ export async function readMultipartRequest(
   }
 
   const parts = [...form.entries()].filter(([name]) => name !== "payload_json");
-  const files = [];
-  const seenIndexes = new Set();
+  const files: { index: number; upload: File }[] = [];
+  const seenIndexes = new Set<number>();
   for (const [name, value] of parts) {
     const match = /^files\[(0|[1-9]\d*)\]$/.exec(name);
     if (!match) return { error: "file fields must use files[n] names" };
@@ -78,7 +95,7 @@ export async function readMultipartRequest(
   }
   files.sort((a, b) => a.index - b.index);
 
-  const normalized = [];
+  const normalized: UploadFile[] = [];
   let totalFileSize = 0;
   for (const { upload } of files) {
     if (upload.size === 0) return { error: `${fileLabel} is empty` };
@@ -104,10 +121,10 @@ export async function readMultipartRequest(
   return { body, files: normalized };
 }
 
-function requestSizeError(bytes) {
+function requestSizeError(bytes: number): string {
   return `multipart request must be ${formatMiB(bytes)} MiB or smaller`;
 }
 
-function formatMiB(bytes) {
+function formatMiB(bytes: number): number {
   return bytes / (1024 * 1024);
 }

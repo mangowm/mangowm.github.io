@@ -7,27 +7,36 @@ import {
   parsePanelId,
   postPanel,
   selectRow,
-} from "./panel.js";
+} from "./panel.ts";
 
 const CHANNEL = "123456789012345678";
 const MESSAGE = "987654321098765432";
 const env = { DISCORD_BOT_TOKEN: "bot-token" };
 const EMBEDS = [{ title: "Roles", description: "Choose your roles." }];
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: { "content-type": "application/json" },
   });
 }
 
-function stubFetch(handler) {
-  const calls = [];
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+type FetchInit = RequestInit & { headers: Record<string, string>; body: any };
+type FetchCall = { url: string; init: FetchInit };
+
+function stubFetch(handler: (url: string, init: FetchInit) => Response | Promise<Response>) {
+  const calls: FetchCall[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input, init) => {
-      calls.push({ url: String(input), init });
-      return handler(String(input), init);
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: urlOf(input), init: init as FetchInit });
+      return handler(urlOf(input), init as FetchInit);
     }),
   );
   return calls;
@@ -239,7 +248,7 @@ describe("editPanel", () => {
 
 describe("handlePanelComponent", () => {
   it("dispatches to the handler registered for the namespace", async () => {
-    const seen = [];
+    const seen: { interaction: unknown; receivedEnv: unknown; parts: string[] }[] = [];
     const response = await handlePanelComponent({ data: { custom_id: "rr:t:123" } }, env, {
       rr: async (interaction, receivedEnv, parts) => {
         seen.push({ interaction, receivedEnv, parts });
@@ -255,14 +264,14 @@ describe("handlePanelComponent", () => {
 
   it("rejects unknown namespaces", async () => {
     const response = await handlePanelComponent({ data: { custom_id: "other:t" } }, env, {});
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
 
     expect(body.data.content).toBe("This panel is out of date. Ask an admin to repost it.");
   });
 
   it("rejects malformed custom ids", async () => {
     const response = await handlePanelComponent({ data: { custom_id: "unknown" } }, env, {});
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
 
     expect(body.data.content).toBe("This panel is out of date. Ask an admin to repost it.");
   });
@@ -274,7 +283,7 @@ describe("handlePanelComponent", () => {
         throw new Error("boom");
       },
     });
-    const body = await response.json();
+    const body = (await response.json()) as { data: { content: string } };
 
     expect(body.data.content).toBe("Something went wrong. Try again.");
   });

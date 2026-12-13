@@ -8,16 +8,20 @@ const EMBEDS = [{ title: "Hello", description: "From mao", color: 0xd97706 }];
 const env = { DISCORD_BOT_TOKEN: "bot-token", GATEWAY_SECRET: SECRET };
 const deps = { getGateway: () => ({ start: async () => ({}), state: async () => ({}) }) };
 
-const send = (body, secret = SECRET) =>
+const send = (body: unknown, secret = SECRET) =>
   new Request("https://worker.test/send", {
     method: "POST",
     headers: { "content-type": "application/json", "x-gateway-secret": secret },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
-const run = (request) => handle(request, env, deps);
+const run = (request: Request) => handle(request, env, deps);
 
-function sendFile(body, file, secret = SECRET) {
+function sendFile(
+  body: unknown,
+  file: { data: string; type: string; filename: string },
+  secret = SECRET,
+) {
   const form = new FormData();
   form.set("payload_json", JSON.stringify(body));
   form.set("files[0]", new Blob([file.data], { type: file.type }), file.filename);
@@ -28,12 +32,21 @@ function sendFile(body, file, secret = SECRET) {
   });
 }
 
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+type FetchInit = RequestInit & { headers: Record<string, string>; body: any };
+type FetchCall = { url: string; init: FetchInit };
+
 function stubDiscord(status = 200, body = "{}") {
-  const calls = [];
+  const calls: FetchCall[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input, init) => {
-      calls.push({ url: String(input), init });
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: urlOf(input), init: init as FetchInit });
       return new Response(body, { status });
     }),
   );

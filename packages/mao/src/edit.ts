@@ -1,18 +1,20 @@
 import { edit } from "./discord.js";
-import { buildEmbeds } from "./embed.js";
+import { buildEmbeds } from "./embed.ts";
 import { json } from "./responses.js";
 
 const SNOWFLAKE = /^\d{17,20}$/;
 
-export async function editMessage(request, env) {
-  let body;
+export type EditEnv = { DISCORD_BOT_TOKEN: string };
+
+export async function editMessage(request: Request, env: EditEnv): Promise<Response> {
+  let body: unknown;
   try {
     body = await request.json();
   } catch {
     return bad("invalid json");
   }
 
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  if (!isRecord(body)) {
     return bad("expected an object");
   }
 
@@ -24,17 +26,17 @@ export async function editMessage(request, env) {
     return bad("invalid messageId");
   }
 
-  const unknown = Object.keys(body).filter(
+  const unsupported = Object.keys(body).filter(
     (key) => key !== "channelId" && key !== "messageId" && key !== "embeds",
   );
-  if (unknown.length > 0) {
-    return bad(`unsupported fields: ${unknown.join(", ")}`);
+  if (unsupported.length > 0) {
+    return bad(`unsupported fields: ${unsupported.join(", ")}`);
   }
 
   const built = buildEmbeds(embeds);
-  if (built.error) return bad(built.error);
+  if (built.error !== undefined) return bad(built.error);
 
-  let response;
+  let response: Response;
   try {
     response = await edit(env, channelId, messageId, { embeds: built.embeds });
   } catch (error) {
@@ -48,6 +50,10 @@ export async function editMessage(request, env) {
   });
 }
 
-function bad(error) {
+function bad(error: string): Response {
   return json({ error }, 400);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

@@ -1,7 +1,7 @@
 import { call } from "./discord.js";
 import { tiersFromEnv } from "./levelroles.ts";
 import { ROLE_REPLY_KEYS, roleReply } from "./replies.js";
-import { buttonRows, editPanel, panelId, parsePanelId, postPanel, selectRow } from "./panel.js";
+import { buttonRows, editPanel, panelId, parsePanelId, postPanel, selectRow } from "./panel.ts";
 import { ephemeral, json } from "./responses.js";
 
 const SNOWFLAKE = /^\d{17,20}$/;

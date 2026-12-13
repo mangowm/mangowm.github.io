@@ -1,12 +1,53 @@
 import { call } from "./discord.js";
-import { buildEmbeds } from "./embed.js";
+import { buildEmbeds } from "./embed.ts";
 import { ephemeral } from "./responses.js";
 
-export function panelId(namespace, ...parts) {
+export type ButtonInput = {
+  label: string;
+  customId: string;
+  style?: number;
+  emoji?: unknown;
+  disabled?: boolean;
+};
+
+export type SelectOption = { label: string; value: string };
+
+export type PanelComponent = {
+  type: 2 | 3;
+  custom_id: string;
+  label?: string;
+  style?: number;
+  emoji?: unknown;
+  disabled?: boolean;
+  placeholder?: string;
+  min_values?: number;
+  max_values?: number;
+  options?: SelectOption[];
+};
+
+export type PanelRow = { type: 1; components: PanelComponent[] };
+
+export type PanelMessage = { id: string } & Record<string, unknown>;
+
+export type PanelSaveResult =
+  | { message: PanelMessage; error?: undefined; status?: undefined }
+  | { error: string; status: number; message?: undefined };
+
+export type PanelEnv = { DISCORD_BOT_TOKEN: string };
+
+export type PanelInteraction = { data?: { custom_id?: unknown } };
+
+export type PanelHandler<I, E> = (
+  interaction: I,
+  env: E,
+  parts: string[],
+) => Response | Promise<Response>;
+
+export function panelId(namespace: string, ...parts: (string | number)[]): string {
   return [namespace, ...parts].join(":");
 }
 
-export function parsePanelId(value) {
+export function parsePanelId(value: unknown): { namespace: string; parts: string[] } | null {
   if (typeof value !== "string") return null;
 
   const parts = value.split(":");
@@ -18,9 +59,9 @@ export function parsePanelId(value) {
   return { namespace, parts: rest };
 }
 
-export function buttonRows(buttons, perRow = 5) {
+export function buttonRows(buttons: readonly ButtonInput[], perRow = 5): PanelRow[] {
   const size = Math.min(Math.max(perRow, 1), 5);
-  const rows = [];
+  const rows: PanelRow[] = [];
 
   for (let index = 0; index < buttons.length; index += size) {
     rows.push({
@@ -46,7 +87,14 @@ export function selectRow({
   minValues = 1,
   maxValues = 1,
   disabled,
-}) {
+}: {
+  customId: string;
+  placeholder: string;
+  options: SelectOption[];
+  minValues?: number;
+  maxValues?: number;
+  disabled?: boolean;
+}): PanelRow[] {
   return [
     {
       type: 1,
@@ -65,17 +113,40 @@ export function selectRow({
   ];
 }
 
-export function postPanel(env, { channelId, embeds, components }) {
+export function postPanel(
+  env: PanelEnv,
+  {
+    channelId,
+    embeds,
+    components,
+  }: { channelId: string; embeds: unknown; components?: PanelRow[] },
+): Promise<PanelSaveResult> {
   return savePanel(env, { channelId, embeds, components });
 }
 
-export function editPanel(env, { channelId, messageId, embeds, components }) {
+export function editPanel(
+  env: PanelEnv,
+  {
+    channelId,
+    messageId,
+    embeds,
+    components,
+  }: { channelId: string; messageId: string; embeds: unknown; components?: PanelRow[] },
+): Promise<PanelSaveResult> {
   return savePanel(env, { channelId, messageId, embeds, components });
 }
 
-async function savePanel(env, { channelId, messageId, embeds, components }) {
+async function savePanel(
+  env: PanelEnv,
+  {
+    channelId,
+    messageId,
+    embeds,
+    components,
+  }: { channelId: string; messageId?: string; embeds: unknown; components?: PanelRow[] },
+): Promise<PanelSaveResult> {
   const built = buildEmbeds(embeds);
-  if (built.error) return { error: built.error, status: 400 };
+  if (built.error !== undefined) return { error: built.error, status: 400 };
 
   const editing = typeof messageId === "string";
   const failure = editing ? "could not edit the panel" : "could not post the panel";
@@ -83,7 +154,7 @@ async function savePanel(env, { channelId, messageId, embeds, components }) {
     ? `/channels/${channelId}/messages/${messageId}`
     : `/channels/${channelId}/messages`;
 
-  let response;
+  let response: Response;
   try {
     response = await call(env, path, {
       method: editing ? "PATCH" : "POST",
@@ -104,7 +175,7 @@ async function savePanel(env, { channelId, messageId, embeds, components }) {
     return { error: failure, status: 502 };
   }
 
-  let message;
+  let message: unknown;
   try {
     message = await response.json();
   } catch (error) {
@@ -112,11 +183,17 @@ async function savePanel(env, { channelId, messageId, embeds, components }) {
     return { error: failure, status: 502 };
   }
 
-  if (typeof message?.id !== "string") return { error: failure, status: 502 };
-  return { message };
+  if (!isRecord(message) || typeof message.id !== "string") {
+    return { error: failure, status: 502 };
+  }
+  return { message: message as PanelMessage };
 }
 
-export async function handlePanelComponent(interaction, env, handlers) {
+export async function handlePanelComponent<I extends PanelInteraction, E>(
+  interaction: I,
+  env: E,
+  handlers: Record<string, PanelHandler<I, E>>,
+): Promise<Response> {
   const parsed = parsePanelId(interaction.data?.custom_id);
   if (!parsed) return ephemeral("This panel is out of date. Ask an admin to repost it.");
 
@@ -131,4 +208,8 @@ export async function handlePanelComponent(interaction, env, handlers) {
     console.error("panel interaction failed", error);
     return ephemeral("Something went wrong. Try again.");
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

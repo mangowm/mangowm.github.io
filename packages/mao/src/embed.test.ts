@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import { buildEmbeds } from "./embed.js";
+import { buildEmbeds } from "./embed.ts";
 
-const build = (embed) => buildEmbeds([embed]);
+const build = (embed: unknown) => buildEmbeds([embed]);
 
 describe("embed builder", () => {
   it("normalizes text and hex colours", () => {
@@ -12,7 +12,7 @@ describe("embed builder", () => {
     });
 
     expect(result.error).toBeUndefined();
-    expect(result.embeds[0]).toEqual({
+    expect(result.embeds?.[0]).toEqual({
       title: "Hello",
       description: "From mao",
       color: 0xd97706,
@@ -20,8 +20,8 @@ describe("embed builder", () => {
   });
 
   it("accepts integer and rgb colours", () => {
-    expect(build({ title: "x", color: 0xd97706 }).embeds[0].color).toBe(0xd97706);
-    expect(build({ title: "x", color: [217, 119, 6] }).embeds[0].color).toBe(0xd97706);
+    expect(build({ title: "x", color: 0xd97706 }).embeds?.[0]?.color).toBe(0xd97706);
+    expect(build({ title: "x", color: [217, 119, 6] }).embeds?.[0]?.color).toBe(0xd97706);
   });
 
   it("builds every embed part", () => {
@@ -44,7 +44,7 @@ describe("embed builder", () => {
       ],
     });
 
-    expect(result.embeds[0]).toEqual({
+    expect(result.embeds?.[0]).toEqual({
       title: "Release",
       url: "https://github.com/mangowm/mango/releases",
       description: "Notes",
@@ -80,12 +80,12 @@ describe("embed builder", () => {
     expect(
       buildEmbeds([{ image: { url: "attachment://screenshot.PNG" } }], {
         attachmentNames: ["screenshot.PNG"],
-      }).embeds[0].image.url,
+      }).embeds?.[0]?.image?.url,
     ).toBe("attachment://screenshot.PNG");
     expect(
       buildEmbeds([{ thumbnail: { url: "attachment://café.png" } }], {
         attachmentNames: ["cafe\u0301.png"],
-      }).embeds[0].thumbnail.url,
+      }).embeds?.[0]?.thumbnail?.url,
     ).toBe("attachment://café.png");
   });
 

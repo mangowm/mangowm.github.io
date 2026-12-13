@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
-import { readMultipartRequest } from "./uploads.js";
+import { readMultipartRequest, type MultipartResult } from "./uploads.ts";
 
 const payload = { channelId: "123456789012345678", embeds: [{ title: "hello" }] };
 
-function multipart(entries, { payloads = [JSON.stringify(payload)], headers = {} } = {}) {
+function multipart(
+  entries: [string, Blob, string][],
+  {
+    payloads = [JSON.stringify(payload)],
+    headers = {},
+  }: { payloads?: string[]; headers?: Record<string, string> } = {},
+) {
   const form = new FormData();
   for (const value of payloads) form.append("payload_json", value);
   for (const [name, value, filename] of entries) {
@@ -14,6 +20,11 @@ function multipart(entries, { payloads = [JSON.stringify(payload)], headers = {}
     headers,
     body: form,
   });
+}
+
+function filesOf(result: MultipartResult) {
+  if (result.error !== undefined) throw new Error(result.error);
+  return result.files;
 }
 
 describe("readMultipartRequest", () => {
@@ -35,8 +46,8 @@ describe("readMultipartRequest", () => {
     const result = await readMultipartRequest(request);
 
     expect(result.error).toBeUndefined();
-    expect(result.files.map(({ filename }) => filename)).toEqual(["first.txt", "second.txt"]);
-    expect(new TextDecoder().decode(result.files[0].data)).toBe("first");
+    expect(filesOf(result).map(({ filename }) => filename)).toEqual(["first.txt", "second.txt"]);
+    expect(new TextDecoder().decode(filesOf(result)[0].data)).toBe("first");
   });
 
   it("accepts unique sparse file indexes and returns files in index order", async () => {
@@ -48,7 +59,7 @@ describe("readMultipartRequest", () => {
     );
 
     expect(result.error).toBeUndefined();
-    expect(result.files.map(({ filename }) => filename)).toEqual(["first.txt", "second.txt"]);
+    expect(filesOf(result).map(({ filename }) => filename)).toEqual(["first.txt", "second.txt"]);
   });
 
   it("requires exactly one valid payload_json", async () => {

@@ -1,6 +1,6 @@
 import { createForumThread, createForumThreadFiles, getChannel } from "./discord.js";
-import { buildEmbeds } from "./embed.js";
-import { readMultipartRequest } from "./uploads.js";
+import { buildEmbeds } from "./embed.ts";
+import { readMultipartRequest } from "./uploads.ts";
 import { json } from "./responses.js";
 
 const SNOWFLAKE = /^\d{17,20}$/;
