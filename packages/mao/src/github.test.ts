@@ -33,10 +33,32 @@ const repo = {
 
 const base = () => ({ repository: repo, sender });
 
-const signature = (body, secret = SECRET) =>
+type WebhookOptions = { contentType?: string; signature?: string; secret?: string };
+type FetchInit = RequestInit & { headers: Record<string, string>; body: any };
+type FetchCall = { url: string; init: FetchInit };
+type TestEmbed = {
+  title: string;
+  description?: string;
+  url?: string;
+  color?: number;
+  fields: { name: string; value: string }[];
+};
+type TestBody = {
+  embeds: TestEmbed[];
+  allowed_mentions?: { parse: never[] };
+  flags?: number;
+};
+
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+const signature = (body: string, secret = SECRET): string =>
   `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 
-function webhook(event, payload, options = {}) {
+function webhook(event: string, payload: unknown, options: WebhookOptions = {}): Request {
   const body = typeof payload === "string" ? payload : JSON.stringify(payload);
 
   return new Request("https://worker.test/github", {
@@ -50,20 +72,20 @@ function webhook(event, payload, options = {}) {
   });
 }
 
-function stubDiscord(status = 200) {
-  const calls = [];
+function stubDiscord(status = 200): FetchCall[] {
+  const calls: FetchCall[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input, init) => {
-      calls.push({ url: String(input), init });
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: urlOf(input), init: init as FetchInit });
       return new Response(status >= 400 ? "nope" : "{}", { status });
     }),
   );
   return calls;
 }
 
-const postBody = (call) => JSON.parse(call.init.body);
-const embedOf = (call) => postBody(call).embeds[0];
+const postBody = (call: FetchCall): TestBody => JSON.parse(call.init.body);
+const embedOf = (call: FetchCall): TestEmbed => postBody(call).embeds[0];
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -332,8 +354,8 @@ describe("github webhook", () => {
     const embed = embedOf(calls[0]);
     expect(embed.title).toContain("PR #1641 merged");
     expect(embed.color).toBe(0x8250df);
-    expect(embed.fields.find((field) => field.name === "Branch").value).toBe("feature → main");
-    expect(embed.fields.find((field) => field.name === "Changes").value).toBe("+120 −18");
+    expect(embed.fields.find((field) => field.name === "Branch")?.value).toBe("feature → main");
+    expect(embed.fields.find((field) => field.name === "Changes")?.value).toBe("+120 −18");
   });
 
   it("ignores pull request synchronize events", async () => {
@@ -374,7 +396,7 @@ describe("github webhook", () => {
     const embed = embedOf(calls[0]);
     expect(embed.title).toContain("Issue #123 opened");
     expect(embed.description).toBe("Steps to reproduce");
-    expect(embed.fields.find((field) => field.name === "Labels").value).toBe("bug");
+    expect(embed.fields.find((field) => field.name === "Labels")?.value).toBe("bug");
   });
 
   it("formats a created discussion", async () => {
@@ -398,7 +420,7 @@ describe("github webhook", () => {
 
     const embed = embedOf(calls[0]);
     expect(embed.title).toContain("Discussion #9 created");
-    expect(embed.fields.find((field) => field.name === "Category").value).toBe("Ideas");
+    expect(embed.fields.find((field) => field.name === "Category")?.value).toBe("Ideas");
   });
 
   it("accepts form-urlencoded payloads", async () => {

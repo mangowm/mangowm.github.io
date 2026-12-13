@@ -1,4 +1,4 @@
-import { handleGithub } from "./github.js";
+import { handleGithub } from "./github.ts";
 import { editMessage } from "./edit.ts";
 import { createForumPost } from "./forum.ts";
 import { exportLevels, importLevels } from "./levels-csv.ts";

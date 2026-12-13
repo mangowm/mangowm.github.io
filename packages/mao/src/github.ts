@@ -20,7 +20,126 @@ const SILENT = 1 << 12;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export async function handleGithub(request, env) {
+type GithubEnv = Pick<Env, "GITHUB_WEBHOOK_SECRET"> & {
+  GITHUB_ORG?: string;
+  GITHUB_CHANNEL_ID?: string;
+  GITHUB_REPOS?: string;
+  GITHUB_BRANCHES?: string;
+  GITHUB_FEEDS?: string;
+  GITHUB_INCLUDE_PRIVATE?: string;
+  GITHUB_SILENT_PUSH?: string;
+};
+
+type GithubUser = {
+  login?: string;
+  avatar_url?: string;
+};
+
+type GithubRepo = {
+  full_name?: string;
+  name?: string;
+  private?: boolean;
+  html_url?: string;
+  owner?: GithubUser;
+  pushed_at?: string;
+};
+
+type GithubCommit = {
+  id?: string;
+  url?: string;
+  message?: string;
+};
+
+type GithubRelease = {
+  name?: string;
+  tag_name?: string;
+  prerelease?: boolean;
+  body?: string;
+  html_url?: string;
+  author?: GithubUser;
+  published_at?: string;
+  created_at?: string;
+};
+
+type GithubPullRequest = {
+  number?: number;
+  title?: string;
+  body?: string;
+  merged?: boolean;
+  merged_at?: string;
+  closed_at?: string;
+  updated_at?: string;
+  created_at?: string;
+  html_url?: string;
+  additions?: number;
+  deletions?: number;
+  head?: { ref?: string };
+  base?: { ref?: string };
+};
+
+type GithubIssue = {
+  number?: number;
+  title?: string;
+  body?: string;
+  html_url?: string;
+  comments?: number;
+  labels?: ({ name?: string } | null)[];
+  closed_at?: string;
+  updated_at?: string;
+  created_at?: string;
+};
+
+type GithubDiscussion = {
+  number?: number;
+  title?: string;
+  body?: string;
+  html_url?: string;
+  comments?: number;
+  category?: { name?: string };
+  updated_at?: string;
+  created_at?: string;
+};
+
+type GithubPayload = {
+  repository?: GithubRepo;
+  organization?: { login?: string };
+  sender?: GithubUser;
+  ref?: string;
+  deleted?: boolean;
+  compare?: string;
+  commits?: GithubCommit[];
+  head_commit?: { timestamp?: string };
+  action?: string;
+  release?: GithubRelease;
+  pull_request?: GithubPullRequest;
+  issue?: GithubIssue;
+  discussion?: GithubDiscussion;
+};
+
+type GithubField = {
+  name: string;
+  value: string;
+  inline?: boolean;
+};
+
+type GithubEmbed = {
+  author?: { name: string; icon_url?: string };
+  title: string;
+  url?: string;
+  description?: string;
+  color?: number;
+  fields?: GithubField[];
+  timestamp?: string;
+  footer?: { text: string };
+};
+
+type DiscordMessage = {
+  embeds: GithubEmbed[];
+  allowed_mentions: { parse: never[] };
+  flags?: number;
+};
+
+export async function handleGithub(request: Request, env: GithubEnv): Promise<Response> {
   if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
 
   const bytes = new Uint8Array(await request.arrayBuffer());
@@ -32,9 +151,12 @@ export async function handleGithub(request, env) {
   const event = (request.headers.get("x-github-event") ?? "").toLowerCase();
   if (event === "ping") return new Response("pong", { status: 200 });
 
-  let payload;
+  let payload: GithubPayload;
   try {
-    payload = parsePayload(decoder.decode(bytes), request.headers.get("content-type"));
+    payload = parsePayload(
+      decoder.decode(bytes),
+      request.headers.get("content-type"),
+    ) as GithubPayload;
   } catch {
     return new Response("invalid payload", { status: 400 });
   }
@@ -53,10 +175,10 @@ export async function handleGithub(request, env) {
   const channelId = channelFor(repo, event, env);
   if (!channelId) return new Response("no channel configured", { status: 503 });
 
-  const message = { embeds: [embed], allowed_mentions: { parse: [] } };
+  const message: DiscordMessage = { embeds: [embed], allowed_mentions: { parse: [] } };
   if (event === "push" && env.GITHUB_SILENT_PUSH === "true") message.flags = SILENT;
 
-  let response;
+  let response: Response;
   try {
     response = await post(env, channelId, message);
   } catch (error) {
@@ -69,11 +191,15 @@ export async function handleGithub(request, env) {
   return new Response("accepted", { status: 202 });
 }
 
-function ignored() {
+function ignored(): Response {
   return new Response(null, { status: 204 });
 }
 
-async function verify(bytes, header, secret) {
+async function verify(
+  bytes: Uint8Array<ArrayBuffer>,
+  header: string | null,
+  secret: string | undefined,
+): Promise<boolean> {
   if (!secret || typeof header !== "string" || !header.startsWith("sha256=")) return false;
 
   const value = header.slice(7);
@@ -90,7 +216,7 @@ async function verify(bytes, header, secret) {
   return crypto.subtle.verify("HMAC", key, hexToBytes(value), bytes);
 }
 
-function hexToBytes(hex) {
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(hex.length / 2);
   for (let index = 0; index < bytes.length; index += 1) {
     bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
@@ -98,17 +224,17 @@ function hexToBytes(hex) {
   return bytes;
 }
 
-function parsePayload(raw, type = "") {
-  if (type.includes("application/x-www-form-urlencoded")) {
+function parsePayload(raw: string, type: string | null = ""): unknown {
+  if ((type as string).includes("application/x-www-form-urlencoded")) {
     const encoded = new URLSearchParams(raw).get("payload");
     if (encoded === null) throw new Error("missing payload");
-    return JSON.parse(encoded);
+    return JSON.parse(encoded) as unknown;
   }
 
-  return JSON.parse(raw);
+  return JSON.parse(raw) as unknown;
 }
 
-function orgAllowed(payload, repo, env) {
+function orgAllowed(payload: GithubPayload, repo: GithubRepo, env: GithubEnv): boolean {
   const org = (env.GITHUB_ORG || "mangowm").toLowerCase();
   if (org === "*") return true;
 
@@ -116,31 +242,30 @@ function orgAllowed(payload, repo, env) {
   return owner.toLowerCase() === org;
 }
 
-function repoAllowed(repo, env) {
+function repoAllowed(repo: GithubRepo, env: GithubEnv): boolean {
   const repos = list(env.GITHUB_REPOS).map((item) => item.toLowerCase());
   if (repos.length === 0) return true;
 
   return repos.includes((repo.full_name ?? "").toLowerCase());
 }
 
-function branchAllowed(payload, env) {
+function branchAllowed(payload: GithubPayload, env: GithubEnv): boolean {
   const branches = list(env.GITHUB_BRANCHES);
   if (branches.length === 0) return true;
 
   return branches.includes(branchName(payload.ref));
 }
 
-function channelFor(repo, event, env) {
-  let feeds = {};
+function channelFor(repo: GithubRepo, event: string, env: GithubEnv): string | null {
+  let feeds: object = {};
   try {
-    feeds = JSON.parse(env.GITHUB_FEEDS || "{}");
+    const parsed: unknown = JSON.parse(env.GITHUB_FEEDS || "{}");
+    if (parsed && typeof parsed === "object") feeds = parsed;
   } catch {
     feeds = {};
   }
 
-  if (!feeds || typeof feeds !== "object") feeds = {};
-
-  const normalized = {};
+  const normalized: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(feeds)) {
     normalized[name.toLowerCase()] = value;
   }
@@ -151,18 +276,19 @@ function channelFor(repo, event, env) {
 
   if (typeof route === "string") return validChannel(route) ? route : fallback;
   if (route && typeof route === "object") {
-    const selected = route[event] ?? route.default;
+    const table = route as Record<string, unknown>;
+    const selected = table[event] ?? table.default;
     if (validChannel(selected)) return selected;
   }
 
   return fallback;
 }
 
-function validChannel(value) {
+function validChannel(value: unknown): value is string {
   return typeof value === "string" && CHANNEL_ID.test(value);
 }
 
-function list(value) {
+function list(value: string | undefined): string[] {
   if (typeof value !== "string") return [];
   return value
     .split(",")
@@ -170,7 +296,7 @@ function list(value) {
     .filter(Boolean);
 }
 
-function formatEvent(event, payload) {
+function formatEvent(event: string, payload: GithubPayload): GithubEmbed | null {
   switch (event) {
     case "push":
       return formatPush(payload);
@@ -187,8 +313,9 @@ function formatEvent(event, payload) {
   }
 }
 
-function formatPush(payload) {
+function formatPush(payload: GithubPayload): GithubEmbed | null {
   const repo = payload.repository;
+  if (!repo) return null;
   const branch = branchName(payload.ref);
 
   if (!payload.ref?.startsWith("refs/heads/")) return null;
@@ -223,15 +350,16 @@ function formatPush(payload) {
   };
 }
 
-function formatRelease(payload) {
+function formatRelease(payload: GithubPayload): GithubEmbed | null {
   if (payload.action !== "published") return null;
 
   const repo = payload.repository;
+  if (!repo) return null;
   const release = payload.release;
   if (!release) return null;
 
   const name = release.name || release.tag_name || "release";
-  const fields = [
+  const fields: GithubField[] = [
     { name: "Tag", value: truncate(inline(release.tag_name) || "—", LIMITS.field), inline: true },
     { name: "Pre-release", value: release.prerelease ? "yes" : "no", inline: true },
   ];
@@ -251,16 +379,18 @@ function formatRelease(payload) {
   };
 }
 
-function formatPullRequest(payload) {
-  if (!["opened", "closed", "reopened"].includes(payload.action)) return null;
+function formatPullRequest(payload: GithubPayload): GithubEmbed | null {
+  const action = payload.action;
+  if (action !== "opened" && action !== "closed" && action !== "reopened") return null;
 
   const repo = payload.repository;
+  if (!repo) return null;
   const pr = payload.pull_request;
   if (!pr) return null;
 
-  const merged = payload.action === "closed" && Boolean(pr.merged);
-  const state = merged ? "merged" : payload.action;
-  const fields = [
+  const merged = action === "closed" && Boolean(pr.merged);
+  const state = merged ? "merged" : action;
+  const fields: GithubField[] = [
     {
       name: "Branch",
       value: truncate(
@@ -280,8 +410,8 @@ function formatPullRequest(payload) {
   }
 
   let color = COLORS.pr;
-  if (payload.action === "closed" && !merged) color = COLORS.closed;
-  if (payload.action === "reopened") color = COLORS.reopened;
+  if (action === "closed" && !merged) color = COLORS.closed;
+  if (action === "reopened") color = COLORS.reopened;
 
   return {
     author: userAuthor(payload.sender),
@@ -295,27 +425,31 @@ function formatPullRequest(payload) {
   };
 }
 
-function formatIssue(payload) {
-  if (!["opened", "closed", "reopened"].includes(payload.action)) return null;
+function formatIssue(payload: GithubPayload): GithubEmbed | null {
+  const action = payload.action;
+  if (action !== "opened" && action !== "closed" && action !== "reopened") return null;
 
   const repo = payload.repository;
+  if (!repo) return null;
   const issue = payload.issue;
   if (!issue) return null;
 
-  const labels = (issue.labels ?? []).map((label) => label?.name).filter(Boolean);
-  const fields = [{ name: "State", value: payload.action, inline: true }];
+  const labels = (issue.labels ?? [])
+    .map((label) => label?.name)
+    .filter((name): name is string => Boolean(name));
+  const fields: GithubField[] = [{ name: "State", value: action, inline: true }];
   if (labels.length > 0) {
     fields.push({ name: "Labels", value: truncate(labels.join(", "), LIMITS.field), inline: true });
   }
   fields.push({ name: "Comments", value: String(issue.comments ?? 0), inline: true });
 
   let color = COLORS.issue;
-  if (payload.action === "closed") color = COLORS.closed;
-  if (payload.action === "reopened") color = COLORS.reopened;
+  if (action === "closed") color = COLORS.closed;
+  if (action === "reopened") color = COLORS.reopened;
 
   return {
     author: userAuthor(payload.sender),
-    title: truncate(`${repo.full_name} · Issue #${issue.number} ${payload.action}`, LIMITS.title),
+    title: truncate(`${repo.full_name} · Issue #${issue.number} ${action}`, LIMITS.title),
     url: issue.html_url ?? repo.html_url,
     description: body(issue.body, 1500) || truncate(inline(issue.title), 1500),
     color,
@@ -325,14 +459,23 @@ function formatIssue(payload) {
   };
 }
 
-function formatDiscussion(payload) {
-  if (!["created", "answered", "closed", "reopened"].includes(payload.action)) return null;
+function formatDiscussion(payload: GithubPayload): GithubEmbed | null {
+  const action = payload.action;
+  if (
+    action !== "created" &&
+    action !== "answered" &&
+    action !== "closed" &&
+    action !== "reopened"
+  ) {
+    return null;
+  }
 
   const repo = payload.repository;
+  if (!repo) return null;
   const discussion = payload.discussion;
   if (!discussion) return null;
 
-  const fields = [{ name: "State", value: payload.action, inline: true }];
+  const fields: GithubField[] = [{ name: "State", value: action, inline: true }];
   if (discussion.category?.name) {
     fields.push({
       name: "Category",
@@ -345,16 +488,13 @@ function formatDiscussion(payload) {
   }
 
   let color = COLORS.discussion;
-  if (payload.action === "answered") color = COLORS.release;
-  if (payload.action === "closed") color = COLORS.closed;
-  if (payload.action === "reopened") color = COLORS.reopened;
+  if (action === "answered") color = COLORS.release;
+  if (action === "closed") color = COLORS.closed;
+  if (action === "reopened") color = COLORS.reopened;
 
   return {
     author: userAuthor(payload.sender),
-    title: truncate(
-      `${repo.full_name} · Discussion #${discussion.number} ${payload.action}`,
-      LIMITS.title,
-    ),
+    title: truncate(`${repo.full_name} · Discussion #${discussion.number} ${action}`, LIMITS.title),
     url: discussion.html_url ?? repo.html_url,
     description: body(discussion.body, 1500) || truncate(inline(discussion.title), 1500),
     color,
@@ -364,7 +504,7 @@ function formatDiscussion(payload) {
   };
 }
 
-function userAuthor(user) {
+function userAuthor(user: GithubUser | undefined): { name: string; icon_url?: string } {
   const name = inline(user?.login) || "github";
   return {
     name: truncate(name, LIMITS.title),
@@ -372,21 +512,21 @@ function userAuthor(user) {
   };
 }
 
-function repoFooter(repo) {
+function repoFooter(repo: GithubRepo): { text: string } {
   return { text: repo.full_name ?? "github" };
 }
 
-function branchName(ref = "") {
+function branchName(ref = ""): string {
   return String(ref).replace(/^refs\/heads\//, "");
 }
 
-function inline(value) {
+function inline(value: string | null | undefined): string {
   return String(value ?? "")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function body(value, max) {
+function body(value: string | null | undefined, max: number): string {
   if (!value) return "";
 
   const cleaned = String(value)
@@ -399,7 +539,7 @@ function body(value, max) {
   return truncate(cleaned, max);
 }
 
-function truncate(value, max) {
+function truncate(value: string | null | undefined, max: number): string {
   const text = String(value ?? "");
   if (text.length <= max) return text;
   return `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
