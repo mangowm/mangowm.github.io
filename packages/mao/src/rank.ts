@@ -1,20 +1,65 @@
-import { memberAvatarUrl } from "./card.ts";
+import { memberAvatarUrl, type AvatarUser } from "./card.ts";
 import { editOriginal, editOriginalFiles, getUser, guildMember } from "./discord.js";
 import { LEVEL_COLOR } from "./level.ts";
-import { leaderboardCard, memberCard } from "./rankcard.ts";
+import { leaderboardCard, memberCard, type CardMember, type RankedRow } from "./rankcard.ts";
 import { deferred, ephemeral } from "./responses.js";
 import { levelFromXp, xpForLevel } from "./xp.ts";
 
 const TOP_LIMIT = 10;
 
-export async function leaderboard(interaction, env, deps) {
+type XpRow = {
+  user_id: string;
+  xp: number;
+};
+
+type ResolvedUser = AvatarUser & {
+  global_name?: string | null;
+  username?: string | null;
+  bot?: boolean;
+};
+
+type RankInteraction = {
+  guild_id?: string;
+  application_id: string;
+  token: string;
+  member?: { user?: { id?: string } | null } | null;
+  data?: {
+    name?: string;
+    options?: { name: string; value?: unknown }[];
+    resolved?: {
+      users?: Record<string, ResolvedUser>;
+      members?: Record<string, CardMember>;
+    };
+  };
+};
+
+type RankDeps = {
+  ctx?: { waitUntil(work: Promise<unknown>): void };
+  getGateway(env: Env): { exportLevels(): XpRow[] | Promise<XpRow[]> };
+};
+
+type FallbackEmbed = {
+  color: number;
+  title: string;
+  description: string;
+  footer?: { text: string };
+  thumbnail?: { url: string };
+};
+
+export async function leaderboard(
+  interaction: RankInteraction,
+  env: Env,
+  deps: RankDeps,
+): Promise<Response> {
   if (!interaction.guild_id) return ephemeral("The leaderboard only works inside the server.");
 
   const caller = interaction.member?.user?.id;
   if (!caller) return ephemeral("The leaderboard only works inside the server.");
 
-  const target = interaction.data?.options?.find((option) => option.name === "user")?.value;
-  const work = respond(interaction, env, deps, caller, target);
+  const target = interaction.data?.options?.find((option) => option.name === "user")?.value as
+    | string
+    | undefined;
+  const work = respond(interaction, env, deps, caller, target, interaction.guild_id);
 
   if (deps.ctx?.waitUntil) {
     deps.ctx.waitUntil(work);
@@ -25,7 +70,14 @@ export async function leaderboard(interaction, env, deps) {
   return deferred();
 }
 
-async function respond(interaction, env, deps, caller, target) {
+async function respond(
+  interaction: RankInteraction,
+  env: Env,
+  deps: RankDeps,
+  caller: string,
+  target: string | undefined,
+  guildId: string,
+): Promise<Response> {
   const applicationId = interaction.application_id;
   const token = interaction.token;
   const resolved = interaction.data?.resolved;
@@ -34,7 +86,7 @@ async function respond(interaction, env, deps, caller, target) {
     const rows = await deps.getGateway(env).exportLevels();
     const ranked = rankRows(rows);
 
-    if (resolved?.users?.[target]?.bot) {
+    if (resolved?.users?.[target as string]?.bot) {
       return editOriginal(env, applicationId, token, { content: "Bots don't earn XP." });
     }
 
@@ -42,10 +94,10 @@ async function respond(interaction, env, deps, caller, target) {
       return editOriginal(env, applicationId, token, { content: "No one has earned XP yet." });
     }
 
-    let members;
+    let members: Map<string, CardMember>;
     try {
       const ids = target ? [target] : ranked.slice(0, TOP_LIMIT).map((row) => row.user_id);
-      members = await memberMap(env, interaction.guild_id, ids);
+      members = await memberMap(env, guildId, ids);
     } catch (error) {
       console.error("leaderboard members failed", error);
       return editOriginal(
@@ -87,10 +139,14 @@ async function respond(interaction, env, deps, caller, target) {
   }
 }
 
-async function memberMap(env, guildId, ids) {
-  const unique = [...new Set(ids)].filter(Boolean);
+async function memberMap(
+  env: Env,
+  guildId: string,
+  ids: (string | undefined)[],
+): Promise<Map<string, CardMember>> {
+  const unique = [...new Set(ids)].filter((id): id is string => Boolean(id));
   const entries = await Promise.all(
-    unique.map(async (id) => {
+    unique.map(async (id): Promise<[string, CardMember] | null> => {
       try {
         const member = await guildMember(env, guildId, id);
         return [id, { ...member, guild_id: guildId }];
@@ -105,10 +161,15 @@ async function memberMap(env, guildId, ids) {
     }),
   );
 
-  return new Map(entries.filter(Boolean));
+  return new Map(entries.filter((entry): entry is [string, CardMember] => entry !== null));
 }
 
-function fallbackBody(interaction, ranked, caller, target) {
+function fallbackBody(
+  interaction: RankInteraction,
+  ranked: readonly RankedRow[],
+  caller: string,
+  target: string | undefined,
+) {
   const body = target
     ? memberFallback(interaction, ranked, target)
     : leaderboardFallback(ranked, caller);
@@ -116,8 +177,11 @@ function fallbackBody(interaction, ranked, caller, target) {
   return { ...body, allowed_mentions: { parse: [] } };
 }
 
-function leaderboardFallback(ranked, caller) {
-  const embed = {
+function leaderboardFallback(
+  ranked: readonly RankedRow[],
+  caller: string,
+): { embeds: FallbackEmbed[] } {
+  const embed: FallbackEmbed = {
     color: LEVEL_COLOR,
     title: "XP leaderboard",
     description: topLines(ranked),
@@ -129,7 +193,11 @@ function leaderboardFallback(ranked, caller) {
   return { embeds: [embed] };
 }
 
-function memberFallback(interaction, ranked, target) {
+function memberFallback(
+  interaction: RankInteraction,
+  ranked: readonly RankedRow[],
+  target: string,
+): { embeds: FallbackEmbed[] } {
   const user = interaction.data?.resolved?.users?.[target];
   const row = ranked.find((entry) => entry.user_id === target);
   const xp = row?.xp ?? 0;
@@ -137,7 +205,7 @@ function memberFallback(interaction, ranked, target) {
   const member = interaction.data?.resolved?.members?.[target];
   const avatar = memberAvatarUrl({ ...member, guild_id: interaction.guild_id, user });
 
-  const embed = {
+  const embed: FallbackEmbed = {
     color: LEVEL_COLOR,
     title: row ? `Rank #${row.rank} of ${ranked.length}` : "Unranked",
     description: `<@${target}>\n${row ? `Level ${level} · ${formatXp(xp)} XP` : "No XP yet."}`,
@@ -149,13 +217,13 @@ function memberFallback(interaction, ranked, target) {
   return { embeds: [embed] };
 }
 
-function rankRows(rows) {
+function rankRows(rows: readonly XpRow[]): RankedRow[] {
   const sorted = [...rows].sort(
     (a, b) => b.xp - a.xp || (a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0),
   );
 
   let rank = 0;
-  let previous = null;
+  let previous: number | null = null;
 
   return sorted.map((row, index) => {
     if (row.xp !== previous) {
@@ -166,7 +234,7 @@ function rankRows(rows) {
   });
 }
 
-function topLines(ranked) {
+function topLines(ranked: readonly RankedRow[]): string {
   return ranked
     .slice(0, TOP_LIMIT)
     .map(
@@ -176,19 +244,19 @@ function topLines(ranked) {
     .join("\n");
 }
 
-function callerLine(ranked, caller) {
+function callerLine(ranked: readonly RankedRow[], caller: string): string {
   const row = ranked.find((entry) => entry.user_id === caller);
   if (!row) return "You are unranked.";
 
   return `Your rank: #${row.rank} of ${ranked.length} · Level ${levelFromXp(row.xp)} · ${formatXp(row.xp)} XP`;
 }
 
-function progressLine(xp, level) {
+function progressLine(xp: number, level: number): string {
   const start = xpForLevel(level);
   const next = xpForLevel(level + 1);
   return `${formatXp(xp - start)} / ${formatXp(next - start)} XP to level ${level + 1}`;
 }
 
-function formatXp(xp) {
+function formatXp(xp: number): string {
   return String(xp).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
