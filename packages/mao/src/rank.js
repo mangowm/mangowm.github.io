@@ -1,4 +1,4 @@
-import { memberAvatarUrl } from "./card.js";
+import { memberAvatarUrl } from "./card.ts";
 import { editOriginal, editOriginalFiles, getUser, guildMember } from "./discord.js";
 import { LEVEL_COLOR } from "./level.js";
 import { leaderboardCard, memberCard } from "./rankcard.js";

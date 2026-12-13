@@ -5,7 +5,7 @@ import {
   graphicAttachment,
   memberAvatarUrl,
   MONO_FAMILY,
-} from "./card.js";
+} from "./card.ts";
 import { levelFromXp, xpForLevel } from "./xp.ts";
 
 const WIDTH = 720;

@@ -1,4 +1,4 @@
-import { cardAttachment, memberAvatarUrl, postCard } from "./card.js";
+import { cardAttachment, memberAvatarUrl, postCard } from "./card.ts";
 
 const EMBED_COLOR = 0xffba1d;
 

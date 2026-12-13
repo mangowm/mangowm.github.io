@@ -1,4 +1,4 @@
-import { cardAttachment, memberAvatarUrl, postCard } from "./card.js";
+import { cardAttachment, memberAvatarUrl, postCard } from "./card.ts";
 import { roleChanges, tierFor, tiersFromEnv } from "./levelroles.ts";
 import { applyRole } from "./roles.ts";
 import { levelFromXp } from "./xp.ts";
