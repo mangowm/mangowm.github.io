@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { levelFromXp, xpForLevel } from "./xp.js";
+import { levelFromXp, xpForLevel } from "./xp.ts";
 
 describe("xp curve", () => {
   it("matches the imported Arcane leaderboard", () => {

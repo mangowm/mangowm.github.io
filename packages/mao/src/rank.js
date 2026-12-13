@@ -3,7 +3,7 @@ import { editOriginal, editOriginalFiles, getUser, guildMember } from "./discord
 import { LEVEL_COLOR } from "./level.js";
 import { leaderboardCard, memberCard } from "./rankcard.js";
 import { deferred, ephemeral } from "./responses.js";
-import { levelFromXp, xpForLevel } from "./xp.js";
+import { levelFromXp, xpForLevel } from "./xp.ts";
 
 const TOP_LIMIT = 10;
 

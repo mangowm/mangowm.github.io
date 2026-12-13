@@ -1,5 +1,5 @@
 import { call } from "./discord.js";
-import { tiersFromEnv } from "./levelroles.js";
+import { tiersFromEnv } from "./levelroles.ts";
 import { ROLE_REPLY_KEYS, roleReply } from "./replies.js";
 import { buttonRows, editPanel, panelId, parsePanelId, postPanel, selectRow } from "./panel.js";
 import { ephemeral, json } from "./responses.js";

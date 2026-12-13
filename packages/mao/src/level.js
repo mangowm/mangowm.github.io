@@ -1,7 +1,7 @@
 import { cardAttachment, memberAvatarUrl, postCard } from "./card.js";
-import { roleChanges, tierFor, tiersFromEnv } from "./levelroles.js";
+import { roleChanges, tierFor, tiersFromEnv } from "./levelroles.ts";
 import { applyRole } from "./roles.js";
-import { levelFromXp } from "./xp.js";
+import { levelFromXp } from "./xp.ts";
 
 export const LEVEL_COLOR = 0xffba1d;
 const XP_MIN = 15;

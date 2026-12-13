@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { roleChanges, tierFor, tiersFromEnv } from "./levelroles.js";
+import { type Tier, roleChanges, tierFor, tiersFromEnv } from "./levelroles.ts";
 
 const ROLES = {
   SEED: "666666666666666666",
@@ -20,7 +20,11 @@ const env = {
 };
 
 const tiers = tiersFromEnv(env);
-const byName = (name) => tiers.find((tier) => tier.name === name);
+const byName = (name: string): Tier => {
+  const tier = tiers.find((entry) => entry.name === name);
+  if (!tier) throw new Error(`missing tier ${name}`);
+  return tier;
+};
 
 describe("levelroles", () => {
   it("only accepts snowflake role ids", () => {
