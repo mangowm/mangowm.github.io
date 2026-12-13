@@ -153,42 +153,42 @@ async function saveRolePanel(request: Request, env: RoleEnv, editing: boolean): 
     placeholder,
   } = checked.value;
 
-  let channel: { guild_id?: string } | null = null;
+  let guildId: string;
   try {
     const response = await call(env, `/channels/${channelId}`);
     if (!response.ok) return bad("channel not found");
-    channel = (await response.json()) as { guild_id?: string } | null;
+    const channel: unknown = await response.json();
+    if (!isRecord(channel) || typeof channel.guild_id !== "string") {
+      return bad("channel is not in a server");
+    }
+    guildId = channel.guild_id;
   } catch (error) {
     console.error("role panel channel lookup failed", error);
     return json({ error: "discord unavailable" }, 502);
   }
 
-  if (!(channel as { guild_id?: string }).guild_id) {
-    return bad("channel is not in a server");
-  }
-  const guildId = (channel as { guild_id: string }).guild_id;
-
-  let guildRoles: unknown[];
+  let guildRoles: GuildRole[];
   try {
     const response = await call(env, `/guilds/${guildId}/roles`);
     if (!response.ok) return json({ error: "could not read server roles" }, 502);
-    guildRoles = (await response.json()) as unknown[];
+    const rolesResponse: unknown = await response.json();
+    if (!Array.isArray(rolesResponse) || !rolesResponse.every(isGuildRole)) {
+      return json({ error: "could not read server roles" }, 502);
+    }
+    guildRoles = rolesResponse;
   } catch (error) {
     console.error("role panel role lookup failed", error);
     return json({ error: "discord unavailable" }, 502);
   }
 
-  if (!Array.isArray(guildRoles)) {
-    return json({ error: "could not read server roles" }, 502);
-  }
-
-  const valid = validateGuildRoles(roles, labels, guildId, guildRoles as GuildRole[], grants);
+  const valid = validateGuildRoles(roles, labels, guildId, guildRoles, grants);
   if (valid.error !== undefined) return bad(valid.error);
 
   const components = buildRoleComponents(valid.roles, { mode, layout, placeholder });
-  const result = editing
-    ? await editPanel(env, { channelId, messageId: messageId as string, embeds, components })
-    : await postPanel(env, { channelId, embeds, components });
+  const result =
+    messageId !== undefined
+      ? await editPanel(env, { channelId, messageId, embeds, components })
+      : await postPanel(env, { channelId, embeds, components });
 
   if (result.error !== undefined) return json({ error: result.error }, result.status ?? 502);
 
@@ -248,14 +248,8 @@ export async function handleRoleComponent(
   // Match the reply to the clicked label, which can differ from the Discord role name.
   const roleName = roleLabelFromMessage(interaction.message, roleId) || `<@&${roleId}>`;
   const config = await panelConfig(env, interaction.message?.id);
-  const replies =
-    config.replies && typeof config.replies === "object"
-      ? (config.replies as Record<string, string>)
-      : {};
-  const grants =
-    config.grants && typeof config.grants === "object"
-      ? (config.grants as Record<string, string[]>)
-      : {};
+  const replies = stringRecord(config.replies);
+  const grants = grantRecord(config.grants);
   const vars = { role: roleName, roleId, user: `<@${user.id}>`, userId: user.id };
 
   if (parsed.mode === "unique") {
@@ -272,7 +266,7 @@ export async function handleRoleComponent(
     return ephemeral(roleReply(has ? "removed" : "added", vars, replies));
   }
 
-  const extra = Array.isArray(grants[roleId]) ? grants[roleId] : [];
+  const extra = grants[roleId] ?? [];
   const targets = [roleId, ...grantTargets(env, memberRoles, extra)];
 
   if (parsed.mode === "add") {
@@ -344,9 +338,7 @@ async function panelConfig(
 
   try {
     const config = await env.GATEWAY?.getByName("mao")?.getPanelConfig(messageId);
-    return config && typeof config === "object"
-      ? (config as { replies?: unknown; grants?: unknown })
-      : {};
+    return isRecord(config) ? config : {};
   } catch (error) {
     console.error("panel config load failed", error);
     return {};
@@ -386,10 +378,8 @@ function roleLabelFromMessage(message: unknown, roleId: string): string | null {
         return component.label;
       }
     } else if (component.type === 3 && Array.isArray(component.options)) {
-      const option = component.options.find(
-        (entry) => (entry as { value?: unknown } | null)?.value === roleId,
-      ) as { label?: unknown } | undefined;
-      if (typeof option?.label === "string") return option.label;
+      const option = component.options.find((entry) => isRecord(entry) && entry.value === roleId);
+      if (isRecord(option) && typeof option.label === "string") return option.label;
     }
   }
 
@@ -477,7 +467,9 @@ export async function applyUniqueRole(
     panelRoles: unknown;
   },
 ): Promise<RoleResult> {
-  const panel = Array.isArray(panelRoles) ? (panelRoles as string[]) : [];
+  const panel = Array.isArray(panelRoles)
+    ? panelRoles.filter((role): role is string => typeof role === "string")
+    : [];
 
   // Without the panel's components we cannot know the other roles, so fall back to a
   // plain toggle rather than guessing.
@@ -547,9 +539,8 @@ function roleIdsFromMessage(message: unknown): string[] {
       if (role?.roleId) ids.add(role.roleId);
     } else if (component.type === 3 && Array.isArray(component.options)) {
       for (const option of component.options) {
-        const value = (option as { value?: unknown } | null)?.value;
-        if (typeof value === "string" && SNOWFLAKE.test(value)) {
-          ids.add(value);
+        if (isRecord(option) && typeof option.value === "string" && SNOWFLAKE.test(option.value)) {
+          ids.add(option.value);
         }
       }
     }
@@ -773,18 +764,38 @@ function bad(error: string): Response {
 }
 
 function messageComponents(message: unknown): Record<string, unknown>[] {
-  const rows = (message as { components?: unknown[] } | null)?.components;
-  if (!Array.isArray(rows)) return [];
+  if (!isRecord(message) || !Array.isArray(message.components)) return [];
 
   const components: Record<string, unknown>[] = [];
-  for (const row of rows) {
-    const nested = (row as { components?: unknown[] } | null)?.components;
-    if (!Array.isArray(nested)) continue;
-    for (const component of nested) {
-      components.push(component as Record<string, unknown>);
+  for (const row of message.components) {
+    if (!isRecord(row) || !Array.isArray(row.components)) continue;
+    for (const component of row.components) {
+      if (isRecord(component)) components.push(component);
     }
   }
   return components;
+}
+
+function stringRecord(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+
+  const record: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === "string") record[key] = entry;
+  }
+  return record;
+}
+
+function grantRecord(value: unknown): Record<string, string[]> {
+  if (!isRecord(value)) return {};
+
+  const record: Record<string, string[]> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (!Array.isArray(entry)) continue;
+    const ids = entry.filter((id): id is string => typeof id === "string");
+    if (ids.length === entry.length) record[key] = ids;
+  }
+  return record;
 }
 
 function isRoleMode(value: unknown): value is RoleMode {
@@ -793,6 +804,10 @@ function isRoleMode(value: unknown): value is RoleMode {
 
 function isRoleLayout(value: unknown): value is RoleLayout {
   return typeof value === "string" && LAYOUTS.has(value);
+}
+
+function isGuildRole(value: unknown): value is GuildRole {
+  return isRecord(value) && typeof value.id === "string" && typeof value.name === "string";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1202,6 +1202,64 @@ describe("role panel interactions", () => {
     expect(body.data.content).toBe("You are verified.");
   });
 
+  it("ignores non-string stored reply overrides", async () => {
+    stubDiscord(() => new Response(null, { status: 204 }));
+    const gateway = {
+      getPanelConfig: async () => ({ replies: { added: 42 } }),
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:t:${ROLE}`, {
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:t:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    const body = (await response.json()) as { data: { content: string } };
+    expect(body.data.content).toBe("You now have the Verify role.");
+  });
+
+  it("ignores grants with non-string role ids", async () => {
+    const calls = stubDiscord(() => new Response(null, { status: 204 }));
+    const gateway = {
+      getPanelConfig: async () => ({ grants: { [ROLE]: [OTHER, 7] } }),
+    };
+    const response = await handle(
+      interaction(
+        component(`rr:t:${ROLE}`, {
+          message: {
+            id: MESSAGE,
+            components: [
+              {
+                type: 1,
+                components: [{ type: 2, label: "Verify", custom_id: `rr:t:${ROLE}` }],
+              },
+            ],
+          },
+        }),
+      ),
+      { ...env, GATEWAY: { getByName: () => gateway } },
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].init.method).toBe("PUT");
+    expect(calls[0].url).toBe(
+      `https://discord.com/api/v10/guilds/${GUILD}/members/${USER}/roles/${ROLE}`,
+    );
+  });
+
   it("renders reply override tokens", async () => {
     stubDiscord(() => new Response(null, { status: 204 }));
     const gateway = {
