@@ -10,6 +10,7 @@ Discord app for the mangowm server.
 - Level-ups also grant the highest tier role: Seed (0), Bud (5), Sprout (15), Sapling (30), Lofty (50), Canopy (80).
 - `/leaderboard [user]` renders the top 10 and a member's rank as a card.
 - GitHub feed activities: push, pull request, issue, discussion and release.
+- Published releases post a release card to `UPDATES_CHANNEL_ID`.
 - `POST /send` posts validated embeds and up to 10 file attachments (20 MiB each, within Discord's 25 MiB request limit) to a channel.
 - `PATCH /messages` edits an embed message the bot sent.
 - `POST /levels/import` and `GET /levels/export` move XP in and out as `user_id,xp` CSV.

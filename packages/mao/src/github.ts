@@ -1,4 +1,5 @@
 import { post } from "./discord.ts";
+import { releaseEmbed, type ReleaseInfo } from "./release.ts";
 
 const EVENTS = new Set(["push", "release", "pull_request", "issues", "discussion"]);
 
@@ -25,6 +26,7 @@ type GithubEnv = {
   GITHUB_WEBHOOK_SECRET?: string;
   GITHUB_ORG?: string;
   GITHUB_CHANNEL_ID?: string;
+  UPDATES_CHANNEL_ID?: string;
   GITHUB_REPOS?: string;
   GITHUB_BRANCHES?: string;
   GITHUB_FEEDS?: string;
@@ -52,16 +54,7 @@ type GithubCommit = {
   message?: string;
 };
 
-type GithubRelease = {
-  name?: string;
-  tag_name?: string;
-  prerelease?: boolean;
-  body?: string;
-  html_url?: string;
-  author?: GithubUser;
-  published_at?: string;
-  created_at?: string;
-};
+type GithubRelease = ReleaseInfo;
 
 type GithubPullRequest = {
   number?: number;
@@ -275,15 +268,19 @@ function channelFor(repo: GithubRepo, event: string, env: GithubEnv): string | n
   const key = (repo.full_name ?? "").toLowerCase();
   const route = normalized[key] ?? normalized["*"];
   const fallback = validChannel(env.GITHUB_CHANNEL_ID) ? env.GITHUB_CHANNEL_ID : null;
+  const releaseChannel =
+    event === "release" && validChannel(env.UPDATES_CHANNEL_ID) ? env.UPDATES_CHANNEL_ID : null;
 
-  if (typeof route === "string") return validChannel(route) ? route : fallback;
+  if (typeof route === "string") return validChannel(route) ? route : (releaseChannel ?? fallback);
   if (route && typeof route === "object") {
     const table = route as Record<string, unknown>;
-    const selected = table[event] ?? table.default;
+    const selected = table[event];
     if (validChannel(selected)) return selected;
+    if (releaseChannel) return releaseChannel;
+    if (validChannel(table.default)) return table.default;
   }
 
-  return fallback;
+  return releaseChannel ?? fallback;
 }
 
 function validChannel(value: unknown): value is string {
@@ -354,31 +351,7 @@ function formatPush(payload: GithubPayload): GithubEmbed | null {
 
 function formatRelease(payload: GithubPayload): GithubEmbed | null {
   if (payload.action !== "published") return null;
-
-  const repo = payload.repository;
-  if (!repo) return null;
-  const release = payload.release;
-  if (!release) return null;
-
-  const name = release.name || release.tag_name || "release";
-  const fields: GithubField[] = [
-    { name: "Tag", value: truncate(inline(release.tag_name) || "—", LIMITS.field), inline: true },
-    { name: "Pre-release", value: release.prerelease ? "yes" : "no", inline: true },
-  ];
-  if (release.author?.login) {
-    fields.push({ name: "Author", value: inline(release.author.login), inline: true });
-  }
-
-  return {
-    author: userAuthor(payload.sender),
-    title: truncate(`${repo.full_name} · ${name}`, LIMITS.title),
-    url: release.html_url ?? repo.html_url,
-    description: body(release.body, 3000) || "No release notes.",
-    color: release.prerelease ? COLORS.prerelease : COLORS.release,
-    fields,
-    timestamp: release.published_at ?? release.created_at,
-    footer: repoFooter(repo),
-  };
+  return releaseEmbed(payload.repository, payload.release, payload.sender);
 }
 
 function formatPullRequest(payload: GithubPayload): GithubEmbed | null {

@@ -46,6 +46,8 @@ type TestEmbed = {
   description?: string;
   url?: string;
   color?: number;
+  author?: { name: string; icon_url?: string; url?: string };
+  footer?: { text: string };
   fields: { name: string; value: string }[];
 };
 type TestBody = {
@@ -308,7 +310,10 @@ describe("github webhook", () => {
         html_url: "https://github.com/mangowm/mango/releases/tag/0.18.6",
         prerelease: false,
         published_at: "2026-11-18T06:53:48Z",
-        author: { login: "DreamMaoMao" },
+        author: {
+          login: "DreamMaoMao",
+          avatar_url: "https://avatars.githubusercontent.com/u/1",
+        },
       },
     };
 
@@ -316,10 +321,36 @@ describe("github webhook", () => {
     expect(response.status).toBe(202);
 
     const embed = embedOf(calls[0]);
-    expect(embed.title).toContain("V0.18.6");
+    expect(embed.title).toBe("RELEASE - v0.18.6");
     expect(embed.description).toBe("Release notes");
-    expect(embed.color).toBe(0x3fb950);
-    expect(embed.fields.map((field) => field.name)).toContain("Tag");
+    expect(embed.color).toBe(0xd97706);
+    expect(embed.fields.map((field) => field.name)).toContain("Project");
+    expect(embed.author?.name).toBe("DreamMaoMao");
+    expect(embed.author?.icon_url).toBe("https://avatars.githubusercontent.com/u/1");
+    expect(embed.footer).toBeUndefined();
+  });
+
+  it("routes releases to the updates channel", async () => {
+    const calls = stubDiscord();
+    const payload = {
+      ...base(),
+      action: "published",
+      release: {
+        tag_name: "0.19.15",
+        name: "V0.19.15",
+        published_at: "2026-12-13T04:25:59Z",
+        html_url: "https://github.com/mangowm/mango/releases/tag/0.19.15",
+      },
+    };
+
+    const response = await handle(
+      webhook("release", payload),
+      { ...env, UPDATES_CHANNEL_ID: ROUTED },
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls[0].url).toBe(`https://discord.com/api/v10/channels/${ROUTED}/messages`);
   });
 
   it("ignores release edits", async () => {

@@ -16,6 +16,7 @@ export type AppEnv = {
   GITHUB_WEBHOOK_SECRET?: string;
   GITHUB_ORG?: string;
   GITHUB_CHANNEL_ID?: string;
+  UPDATES_CHANNEL_ID?: string;
   GITHUB_REPOS?: string;
   GITHUB_BRANCHES?: string;
   GITHUB_FEEDS?: string;
