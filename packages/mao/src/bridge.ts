@@ -442,11 +442,19 @@ export async function relayDiscordUpdate(
   const webhook = link.webhook ?? (await fluxerWebhookForChannel(env, sql, link.targetChannelId));
   if (!webhook) return "no-webhook";
 
-  const content = clip(message.content ?? "", FLUXER_LIMIT);
-  if (!content) return "empty";
+  const content = message.content ?? "";
+  let skipped = 0;
+  if (message.attachments !== undefined && message.attachments !== null) {
+    // Fluxer's documented webhook edit schema accepts only content, embeds,
+    // flags and allowed_mentions; it cannot update attachments. Preserve the
+    // target's existing attachments and only reflect download omissions.
+    ({ skipped } = await downloadFiles(message.attachments));
+  }
+  const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
+  const clipped = clip(text, FLUXER_LIMIT);
 
   const response = await editFluxerWebhookMessage(env, webhook, link.targetMessageId, {
-    content,
+    content: clipped,
     allowed_mentions: {},
   });
   if (response.status === 404) {
@@ -470,13 +478,39 @@ export async function relayFluxerUpdate(
   const webhook = link.webhook ?? (await discordWebhookForChannel(env, sql, link.targetChannelId));
   if (!webhook) return "no-webhook";
 
-  const content = clip(message.content ?? "", DISCORD_LIMIT);
-  if (!content) return "empty";
+  const mapping = bridgeChannel(env, "fluxer", message.channel_id ?? "") ??
+    bridgeChannels(env).find((channel) => channel.discord === link.targetChannelId) ?? {
+      discord: link.targetChannelId,
+      fluxer: message.channel_id ?? "",
+    };
 
-  const response = await editDiscordWebhookMessage(env, webhook, link.targetMessageId, {
-    content,
+  const content = message.content ?? "";
+  let files: BridgeFile[] = [];
+  let skipped = 0;
+  if (message.attachments !== undefined && message.attachments !== null) {
+    ({ files, skipped } = await downloadFiles(message.attachments));
+  }
+
+  const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
+  const replyId = message.message_reference?.message_id;
+  const replyHeader = replyId ? await fluxerReplyHeader(message, replyId, env, sql, mapping) : "";
+  const clipped = clip(withReplyLine(text, replyHeader), DISCORD_LIMIT);
+
+  const payload: Record<string, unknown> = {
+    content: clipped,
     allowed_mentions: { parse: [] },
-  });
+  };
+  if (message.attachments !== undefined && message.attachments !== null) {
+    payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
+  }
+
+  const response = await editDiscordWebhookMessage(
+    env,
+    webhook,
+    link.targetMessageId,
+    payload,
+    files,
+  );
   if (response.status === 404) {
     deleteLink(sql, "fluxer", message.id);
     return "missing";

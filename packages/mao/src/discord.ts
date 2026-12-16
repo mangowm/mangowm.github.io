@@ -152,11 +152,12 @@ export function editWebhookMessage(
   webhook: DiscordWebhook,
   messageId: string,
   body: unknown,
+  files: readonly DiscordFile[] = [],
 ): Promise<Response> {
   return call(env, `/webhooks/${webhook.id}/${webhook.token}/messages/${messageId}`, {
     method: "PATCH",
     auth: false,
-    body: JSON.stringify(body),
+    body: files.length > 0 ? form(body, files) : JSON.stringify(body),
   });
 }
 

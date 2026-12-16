@@ -180,6 +180,8 @@ export function executeWebhook(
   });
 }
 
+// Fluxer's webhook message edit schema accepts only content, embeds, flags and
+// allowed_mentions; it has no attachment upload or attachment metadata fields.
 export function editWebhookMessage(
   env: FluxerEnv,
   webhook: FluxerWebhook,
