@@ -1,6 +1,7 @@
 import { fetchWithRetry, type RetryOptions } from "./retry.ts";
 
 const DISCOVERY = "https://fluxer.com/.well-known/fluxer";
+const DISCOVERY_TIMEOUT_MS = 10_000;
 const USER_AGENT = "mao (https://mangowm.github.io)";
 export const DEFAULT_FLUXER_MEDIA_URL = "https://fluxerusercontent.com";
 
@@ -117,7 +118,10 @@ export function resetFluxerDiscovery(): void {
 }
 
 export function discover(): Promise<FluxerEndpoints> {
-  discovery ??= fetch(DISCOVERY, { headers: { "user-agent": USER_AGENT } })
+  discovery ??= fetch(DISCOVERY, {
+    headers: { "user-agent": USER_AGENT },
+    signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+  })
     .then(async (response) => {
       if (!response.ok) throw new Error(`fluxer discovery ${response.status}`);
       return parseDiscovery(await response.json());

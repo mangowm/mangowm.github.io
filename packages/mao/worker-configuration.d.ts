@@ -20,12 +20,11 @@ interface __BaseEnv_Env {
 	GATEWAY_SECRET: string;
 	GITHUB_WEBHOOK_SECRET: string;
 	GATEWAY: DurableObjectNamespace<import("./src/worker").Gateway>;
-	FLUXER_GATEWAY: DurableObjectNamespace<import("./src/worker").FluxerGateway>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/worker");
-		durableNamespaces: "Gateway" | "FluxerGateway";
+		durableNamespaces: "Gateway";
 	}
 	interface Env extends __BaseEnv_Env {}
 }

@@ -1,6 +1,5 @@
-import { handle } from "./app.ts";
+import { handle, type FluxerGatewayLike } from "./app.ts";
 
-export { FluxerGateway } from "./fluxer-gateway.ts";
 export { Gateway } from "./gateway.ts";
 
 export default {
@@ -8,7 +7,13 @@ export default {
     handle(request, env, {
       ctx,
       getGateway: () => env.GATEWAY.getByName("mao"),
-      getFluxerGateway: () =>
-        env.FLUXER_BOT_TOKEN ? env.FLUXER_GATEWAY.getByName("mao") : undefined,
+      getFluxerGateway: (): FluxerGatewayLike | undefined => {
+        if (!env.FLUXER_BOT_TOKEN) return undefined;
+        const gateway = env.GATEWAY.getByName("mao");
+        return {
+          start: () => gateway.startFluxer(),
+          state: () => gateway.stateFluxer(),
+        };
+      },
     }),
 } satisfies ExportedHandler<Env>;
