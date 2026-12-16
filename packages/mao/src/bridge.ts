@@ -77,13 +77,31 @@ type BridgeFile = {
   type: string;
 };
 
-type Link = {
+type LinkRow = {
+  source: string;
+  source_id: string;
+  target: string;
+  target_channel_id: string;
+  target_message_id: string;
+  target_webhook_id: string | null;
+  target_webhook_token: string | null;
+  link_group: string | null;
+  status: string | null;
+  created_at: number;
+};
+
+export type LinkStatus = "pending" | "active";
+
+export type Link = {
+  linkGroup: string;
   source: Platform;
   sourceId: string;
   target: Platform;
   targetChannelId: string;
   targetMessageId: string;
   webhook: StoredWebhook | null;
+  status: LinkStatus;
+  createdAt: number;
 };
 
 type StoredWebhook = {
@@ -97,6 +115,8 @@ const MAX_PAGES = 10;
 const DISCORD_LIMIT = 2_000;
 const FLUXER_LIMIT = 4_000;
 const CHANNEL_ID = /^\d{5,22}$/;
+const BRIDGE_SCHEMA_VERSION = 1;
+export const PENDING_LINK_TTL_MS = 5 * 60 * 1000;
 
 export function ensureBridge(sql: SqlStorage): void {
   sql.exec(
@@ -108,6 +128,8 @@ export function ensureBridge(sql: SqlStorage): void {
       target_message_id TEXT NOT NULL,
       target_webhook_id TEXT,
       target_webhook_token TEXT,
+      link_group TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
       created_at INTEGER NOT NULL,
       PRIMARY KEY (source, source_id)
     ) WITHOUT ROWID`,
@@ -128,6 +150,66 @@ export function ensureBridge(sql: SqlStorage): void {
       message_id TEXT NOT NULL,
       PRIMARY KEY (platform, channel_id)
     ) WITHOUT ROWID`,
+  );
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS bridge_link_messages (
+      platform TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      link_group TEXT NOT NULL,
+      PRIMARY KEY (platform, message_id)
+    ) WITHOUT ROWID`,
+  );
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS bridge_meta (
+      key TEXT NOT NULL PRIMARY KEY,
+      value TEXT NOT NULL
+    ) WITHOUT ROWID`,
+  );
+
+  const version = sql
+    .exec<{ value: string }>("SELECT value FROM bridge_meta WHERE key = 'schema_version'")
+    .toArray()[0];
+  if (Number(version?.value ?? 0) >= BRIDGE_SCHEMA_VERSION) return;
+
+  const columns = new Set(
+    sql
+      .exec<{ name: string }>("PRAGMA table_info(bridge_links)")
+      .toArray()
+      .map((row) => row.name),
+  );
+  if (!columns.has("link_group")) {
+    sql.exec("ALTER TABLE bridge_links ADD COLUMN link_group TEXT");
+  }
+  if (!columns.has("status")) {
+    sql.exec("ALTER TABLE bridge_links ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+  }
+
+  sql.exec(
+    `UPDATE bridge_links
+     SET link_group = source || ':' || source_id
+     WHERE link_group IS NULL OR link_group = ''`,
+  );
+  sql.exec(
+    `UPDATE bridge_links
+     SET status = 'active'
+     WHERE status IS NULL OR status NOT IN ('active', 'pending')`,
+  );
+  sql.exec("CREATE INDEX IF NOT EXISTS bridge_links_group_idx ON bridge_links(link_group)");
+  sql.exec(
+    `INSERT OR IGNORE INTO bridge_link_messages (platform, message_id, link_group)
+     SELECT source, source_id, link_group FROM bridge_links
+     WHERE link_group IS NOT NULL AND link_group <> ''`,
+  );
+  sql.exec(
+    `INSERT OR IGNORE INTO bridge_link_messages (platform, message_id, link_group)
+     SELECT target, target_message_id, link_group FROM bridge_links
+     WHERE link_group IS NOT NULL AND link_group <> ''
+       AND status = 'active' AND target_message_id <> ''`,
+  );
+  sql.exec(
+    `INSERT INTO bridge_meta (key, value) VALUES ('schema_version', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    String(BRIDGE_SCHEMA_VERSION),
   );
 }
 
@@ -203,55 +285,64 @@ export async function relayDiscordCreate(
     return "ignored";
   }
 
-  if (linkFor(sql, "discord", message.id)) {
+  const reservation = reserveLink(sql, "discord", message.id, "fluxer", mapping.fluxer);
+  if (!reservation.reserved) {
     recordCursor(sql, "discord", message.channel_id, message.id);
     return "duplicate";
   }
 
-  const content = message.content ?? "";
-  const { files, skipped } = await downloadFiles(message.attachments);
-  if (!content.trim() && files.length === 0) {
-    if (skipped === 0) {
-      recordCursor(sql, "discord", message.channel_id, message.id);
-      return "empty";
+  const linkGroup = reservation.link.linkGroup;
+  try {
+    const content = message.content ?? "";
+    const { files, skipped } = await downloadFiles(message.attachments);
+    if (!content.trim() && files.length === 0) {
+      if (skipped === 0) {
+        recordCursor(sql, "discord", message.channel_id, message.id);
+        return "empty";
+      }
     }
+
+    const webhook = await fluxerWebhook(env, sql, mapping);
+    if (!webhook) return "no-webhook";
+
+    const payload: Record<string, unknown> = {
+      allowed_mentions: {},
+      nonce: message.id,
+      username: discordName(message),
+    };
+
+    const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
+    const clipped = clip(text, FLUXER_LIMIT);
+    if (clipped) payload.content = clipped;
+    if (files.length > 0) {
+      payload.attachments = files.map((file, id) => ({
+        id,
+        filename: file.filename,
+        content_type: file.type,
+        size: file.data.byteLength,
+      }));
+    }
+
+    const avatar = discordAvatar(message);
+    if (avatar) payload.avatar_url = avatar;
+
+    const reply = message.message_reference?.message_id;
+    const link = reply ? linkFor(sql, "discord", reply) : null;
+    if (link && link.status === "active" && link.targetChannelId === mapping.fluxer) {
+      payload.message_reference = { message_id: link.targetMessageId };
+    }
+
+    const sent = await executeRelay("fluxer", env, sql, mapping.fluxer, webhook, payload, files);
+    if (!sent.response.ok) throw new Error(`fluxer webhook ${sent.response.status}`);
+
+    const created = (await sent.response.json()) as FluxerMessage;
+    if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
+      throw new Error("bridge link reservation expired");
+    }
+  } finally {
+    releaseLink(sql, linkGroup);
   }
 
-  const webhook = await fluxerWebhook(env, sql, mapping);
-  if (!webhook) return "no-webhook";
-
-  const payload: Record<string, unknown> = {
-    allowed_mentions: {},
-    nonce: message.id,
-    username: discordName(message),
-  };
-
-  const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
-  const clipped = clip(text, FLUXER_LIMIT);
-  if (clipped) payload.content = clipped;
-  if (files.length > 0) {
-    payload.attachments = files.map((file, id) => ({
-      id,
-      filename: file.filename,
-      content_type: file.type,
-      size: file.data.byteLength,
-    }));
-  }
-
-  const avatar = discordAvatar(message);
-  if (avatar) payload.avatar_url = avatar;
-
-  const reply = message.message_reference?.message_id;
-  const link = reply ? linkFor(sql, "discord", reply) : null;
-  if (link && link.targetChannelId === mapping.fluxer) {
-    payload.message_reference = { message_id: link.targetMessageId };
-  }
-
-  const sent = await executeRelay("fluxer", env, sql, mapping.fluxer, webhook, payload, files);
-  if (!sent.response.ok) throw new Error(`fluxer webhook ${sent.response.status}`);
-
-  const created = (await sent.response.json()) as FluxerMessage;
-  saveLink(sql, "discord", message.id, "fluxer", mapping.fluxer, created.id, sent.webhook);
   recordCursor(sql, "discord", message.channel_id, message.id);
   return "relayed";
 }
@@ -272,43 +363,52 @@ export async function relayFluxerCreate(
     return "ignored";
   }
 
-  if (linkFor(sql, "fluxer", message.id)) {
+  const reservation = reserveLink(sql, "fluxer", message.id, "discord", mapping.discord);
+  if (!reservation.reserved) {
     recordCursor(sql, "fluxer", message.channel_id, message.id);
     return "duplicate";
   }
 
-  const content = message.content ?? "";
-  const { files, skipped } = await downloadFiles(message.attachments);
-  if (!content.trim() && files.length === 0) {
-    if (skipped === 0) {
-      recordCursor(sql, "fluxer", message.channel_id, message.id);
-      return "empty";
+  const linkGroup = reservation.link.linkGroup;
+  try {
+    const content = message.content ?? "";
+    const { files, skipped } = await downloadFiles(message.attachments);
+    if (!content.trim() && files.length === 0) {
+      if (skipped === 0) {
+        recordCursor(sql, "fluxer", message.channel_id, message.id);
+        return "empty";
+      }
     }
+
+    const webhook = await discordWebhook(env, sql, mapping);
+    if (!webhook) return "no-webhook";
+
+    const payload: Record<string, unknown> = {
+      allowed_mentions: { parse: [] },
+      username: fluxerName(message),
+    };
+
+    const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
+    const clipped = clip(text, DISCORD_LIMIT);
+    if (clipped) payload.content = clipped;
+    if (files.length > 0) {
+      payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
+    }
+
+    const avatar = fluxerAvatar(message, env);
+    if (avatar) payload.avatar_url = avatar;
+
+    const sent = await executeRelay("discord", env, sql, mapping.discord, webhook, payload, files);
+    if (!sent.response.ok) throw new Error(`discord webhook ${sent.response.status}`);
+
+    const created = (await sent.response.json()) as { id: string };
+    if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
+      throw new Error("bridge link reservation expired");
+    }
+  } finally {
+    releaseLink(sql, linkGroup);
   }
 
-  const webhook = await discordWebhook(env, sql, mapping);
-  if (!webhook) return "no-webhook";
-
-  const payload: Record<string, unknown> = {
-    allowed_mentions: { parse: [] },
-    username: fluxerName(message),
-  };
-
-  const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
-  const clipped = clip(text, DISCORD_LIMIT);
-  if (clipped) payload.content = clipped;
-  if (files.length > 0) {
-    payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
-  }
-
-  const avatar = fluxerAvatar(message, env);
-  if (avatar) payload.avatar_url = avatar;
-
-  const sent = await executeRelay("discord", env, sql, mapping.discord, webhook, payload, files);
-  if (!sent.response.ok) throw new Error(`discord webhook ${sent.response.status}`);
-
-  const created = (await sent.response.json()) as { id: string };
-  saveLink(sql, "fluxer", message.id, "discord", mapping.discord, created.id, sent.webhook);
   recordCursor(sql, "fluxer", message.channel_id, message.id);
   return "relayed";
 }
@@ -321,7 +421,7 @@ export async function relayDiscordUpdate(
   if (!bridgeEnabled(env) || !isBridgeableDiscord(message)) return "ignored";
 
   const link = linkFor(sql, "discord", message.id);
-  if (!link || link.target !== "fluxer") return "unmapped";
+  if (!link || link.status !== "active" || link.target !== "fluxer") return "unmapped";
 
   const webhook = link.webhook ?? (await fluxerWebhookForChannel(env, sql, link.targetChannelId));
   if (!webhook) return "no-webhook";
@@ -349,7 +449,7 @@ export async function relayFluxerUpdate(
   if (!bridgeEnabled(env) || !isBridgeableFluxer(message)) return "ignored";
 
   const link = linkFor(sql, "fluxer", message.id);
-  if (!link || link.target !== "discord") return "unmapped";
+  if (!link || link.status !== "active" || link.target !== "discord") return "unmapped";
 
   const webhook = link.webhook ?? (await discordWebhookForChannel(env, sql, link.targetChannelId));
   if (!webhook) return "no-webhook";
@@ -377,7 +477,7 @@ export async function relayDiscordDelete(
   if (!bridgeEnabled(env)) return "disabled";
 
   const link = linkFor(sql, "discord", message.id);
-  if (!link || link.target !== "fluxer") return "unmapped";
+  if (!link || link.status !== "active" || link.target !== "fluxer") return "unmapped";
 
   const webhook = link.webhook ?? (await fluxerWebhookForChannel(env, sql, link.targetChannelId));
   if (webhook) {
@@ -396,7 +496,7 @@ export async function relayFluxerDelete(
   if (!bridgeEnabled(env)) return "disabled";
 
   const link = linkFor(sql, "fluxer", message.id);
-  if (!link || link.target !== "discord") return "unmapped";
+  if (!link || link.status !== "active" || link.target !== "discord") return "unmapped";
 
   const webhook = link.webhook ?? (await discordWebhookForChannel(env, sql, link.targetChannelId));
   if (webhook) {
@@ -477,39 +577,212 @@ function hasId(value: unknown): value is ListedMessage {
   return isRecord(value) && typeof value.id === "string" && value.id.length > 0;
 }
 
-export function linkFor(sql: SqlStorage, source: Platform, sourceId: string): Link | null {
-  ensureBridge(sql);
-  const row = sql
-    .exec<{
-      source: string;
-      source_id: string;
-      target: string;
-      target_channel_id: string;
-      target_message_id: string;
-      target_webhook_id: string | null;
-      target_webhook_token: string | null;
-    }>(
-      `SELECT source, source_id, target, target_channel_id, target_message_id,
-              target_webhook_id, target_webhook_token
-       FROM bridge_links WHERE source = ? AND source_id = ?`,
-      source,
-      sourceId,
-    )
-    .toArray()[0];
+function parsePlatform(value: string): Platform | null {
+  return value === "discord" || value === "fluxer" ? value : null;
+}
 
-  if (!row || (row.target !== "discord" && row.target !== "fluxer")) return null;
+function rowToLink(row: LinkRow): Link | null {
+  const source = parsePlatform(row.source);
+  const target = parsePlatform(row.target);
+  if (!source || !target) return null;
 
   return {
-    source: row.source as Platform,
+    linkGroup:
+      row.link_group && row.link_group.length > 0 ? row.link_group : `${source}:${row.source_id}`,
+    source,
     sourceId: row.source_id,
-    target: row.target,
+    target,
     targetChannelId: row.target_channel_id,
     targetMessageId: row.target_message_id,
     webhook:
       row.target_webhook_id && row.target_webhook_token
         ? { id: row.target_webhook_id, token: row.target_webhook_token }
         : null,
+    status: row.status === "pending" ? "pending" : "active",
+    createdAt: row.created_at,
   };
+}
+
+function newLinkGroup(): string {
+  return crypto.randomUUID();
+}
+
+function mapLinkMessage(
+  sql: SqlStorage,
+  platform: Platform,
+  messageId: string,
+  linkGroup: string,
+): void {
+  sql.exec(
+    `INSERT INTO bridge_link_messages (platform, message_id, link_group)
+     VALUES (?, ?, ?)
+     ON CONFLICT(platform, message_id) DO UPDATE SET link_group = excluded.link_group`,
+    platform,
+    messageId,
+    linkGroup,
+  );
+}
+
+export function linkFor(sql: SqlStorage, platform: Platform, messageId: string): Link | null {
+  ensureBridge(sql);
+  const joined = sql
+    .exec<LinkRow>(
+      `SELECT l.*
+       FROM bridge_link_messages m
+       JOIN bridge_links l ON l.link_group = m.link_group
+       WHERE m.platform = ? AND m.message_id = ?
+       LIMIT 1`,
+      platform,
+      messageId,
+    )
+    .toArray()[0];
+  if (joined) {
+    const link = rowToLink(joined);
+    if (link) return link;
+  }
+
+  const direct = sql
+    .exec<LinkRow>(
+      `SELECT * FROM bridge_links
+       WHERE (source = ? AND source_id = ?)
+          OR (target = ? AND target_message_id = ? AND status = 'active')
+       LIMIT 1`,
+      platform,
+      messageId,
+      platform,
+      messageId,
+    )
+    .toArray()[0];
+  return direct ? rowToLink(direct) : null;
+}
+
+export function linkGroupFor(
+  sql: SqlStorage,
+  platform: Platform,
+  messageId: string,
+): string | null {
+  ensureBridge(sql);
+  const row = sql
+    .exec<{ link_group: string }>(
+      "SELECT link_group FROM bridge_link_messages WHERE platform = ? AND message_id = ?",
+      platform,
+      messageId,
+    )
+    .toArray()[0];
+  if (row?.link_group) return row.link_group;
+  return linkFor(sql, platform, messageId)?.linkGroup ?? null;
+}
+
+export function linksForGroup(sql: SqlStorage, linkGroup: string): Link[] {
+  ensureBridge(sql);
+  return sql
+    .exec<LinkRow>(
+      `SELECT * FROM bridge_links
+       WHERE link_group = ?
+       ORDER BY created_at, source, source_id`,
+      linkGroup,
+    )
+    .toArray()
+    .map(rowToLink)
+    .filter((link): link is Link => link !== null);
+}
+
+export function linkForGroup(sql: SqlStorage, linkGroup: string): Link | null {
+  return linksForGroup(sql, linkGroup)[0] ?? null;
+}
+
+export type LinkReservation = { reserved: boolean; link: Link };
+
+export function reserveLink(
+  sql: SqlStorage,
+  source: Platform,
+  sourceId: string,
+  target: Platform,
+  targetChannelId: string,
+  options: { now?: number; staleMs?: number } = {},
+): LinkReservation {
+  ensureBridge(sql);
+  const now = options.now ?? Date.now();
+  const staleMs = options.staleMs ?? PENDING_LINK_TTL_MS;
+  const existing = linkFor(sql, source, sourceId);
+
+  if (existing) {
+    const stale = existing.status === "pending" && now - existing.createdAt >= staleMs;
+    if (!stale) return { reserved: false, link: existing };
+    deleteLinkGroup(sql, existing.linkGroup);
+  }
+
+  const linkGroup = newLinkGroup();
+  sql.exec(
+    `INSERT INTO bridge_links
+       (source, source_id, target, target_channel_id, target_message_id,
+        target_webhook_id, target_webhook_token, link_group, status, created_at)
+     VALUES (?, ?, ?, ?, '', NULL, NULL, ?, 'pending', ?)`,
+    source,
+    sourceId,
+    target,
+    targetChannelId,
+    linkGroup,
+    now,
+  );
+  mapLinkMessage(sql, source, sourceId, linkGroup);
+
+  return {
+    reserved: true,
+    link: {
+      linkGroup,
+      source,
+      sourceId,
+      target,
+      targetChannelId,
+      targetMessageId: "",
+      webhook: null,
+      status: "pending",
+      createdAt: now,
+    },
+  };
+}
+
+export const claimLink = reserveLink;
+
+export function finalizeLink(
+  sql: SqlStorage,
+  linkGroup: string,
+  targetMessageId: string,
+  webhook: StoredWebhook | null = null,
+): Link | null {
+  ensureBridge(sql);
+  const link = linkForGroup(sql, linkGroup);
+  if (!link) return null;
+
+  sql.exec(
+    `UPDATE bridge_links
+     SET target_message_id = ?, target_webhook_id = ?, target_webhook_token = ?,
+         status = 'active'
+     WHERE link_group = ?`,
+    targetMessageId,
+    webhook?.id ?? null,
+    webhook?.token ?? null,
+    linkGroup,
+  );
+  sql.exec("DELETE FROM bridge_link_messages WHERE link_group = ?", linkGroup);
+  mapLinkMessage(sql, link.source, link.sourceId, linkGroup);
+  if (targetMessageId) mapLinkMessage(sql, link.target, targetMessageId, linkGroup);
+
+  return { ...link, targetMessageId, webhook, status: "active" };
+}
+
+export function releaseLink(sql: SqlStorage, linkGroup: string): boolean {
+  ensureBridge(sql);
+  const row = sql
+    .exec<{ status: string }>(
+      "SELECT status FROM bridge_links WHERE link_group = ? LIMIT 1",
+      linkGroup,
+    )
+    .toArray()[0];
+  if (!row || row.status !== "pending") return false;
+  deleteLinkGroup(sql, linkGroup);
+  return true;
 }
 
 export function saveLink(
@@ -522,17 +795,29 @@ export function saveLink(
   webhook: StoredWebhook | null = null,
 ): void {
   ensureBridge(sql);
+  const existing = sql
+    .exec<{ link_group: string | null }>(
+      "SELECT link_group FROM bridge_links WHERE source = ? AND source_id = ?",
+      source,
+      sourceId,
+    )
+    .toArray()[0];
+  const linkGroup =
+    existing?.link_group && existing.link_group.length > 0 ? existing.link_group : newLinkGroup();
+
   sql.exec(
     `INSERT INTO bridge_links
        (source, source_id, target, target_channel_id, target_message_id,
-        target_webhook_id, target_webhook_token, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        target_webhook_id, target_webhook_token, link_group, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
      ON CONFLICT(source, source_id) DO UPDATE SET
        target = excluded.target,
        target_channel_id = excluded.target_channel_id,
        target_message_id = excluded.target_message_id,
        target_webhook_id = excluded.target_webhook_id,
        target_webhook_token = excluded.target_webhook_token,
+       link_group = excluded.link_group,
+       status = 'active',
        created_at = excluded.created_at`,
     source,
     sourceId,
@@ -541,13 +826,40 @@ export function saveLink(
     targetMessageId,
     webhook?.id ?? null,
     webhook?.token ?? null,
+    linkGroup,
     Date.now(),
   );
+  sql.exec("DELETE FROM bridge_link_messages WHERE link_group = ?", linkGroup);
+  mapLinkMessage(sql, source, sourceId, linkGroup);
+  if (targetMessageId) mapLinkMessage(sql, target, targetMessageId, linkGroup);
+}
+
+export function deleteLinkGroup(sql: SqlStorage, linkGroup: string): void {
+  ensureBridge(sql);
+  sql.exec("DELETE FROM bridge_link_messages WHERE link_group = ?", linkGroup);
+  sql.exec("DELETE FROM bridge_links WHERE link_group = ?", linkGroup);
 }
 
 export function deleteLink(sql: SqlStorage, source: Platform, sourceId: string): void {
   ensureBridge(sql);
-  sql.exec("DELETE FROM bridge_links WHERE source = ? AND source_id = ?", source, sourceId);
+  const link = linkFor(sql, source, sourceId);
+  if (link) {
+    deleteLinkGroup(sql, link.linkGroup);
+    return;
+  }
+
+  const row = sql
+    .exec<{ link_group: string | null }>(
+      "SELECT link_group FROM bridge_links WHERE source = ? AND source_id = ?",
+      source,
+      sourceId,
+    )
+    .toArray()[0];
+  if (row?.link_group) {
+    deleteLinkGroup(sql, row.link_group);
+  } else if (row) {
+    sql.exec("DELETE FROM bridge_links WHERE source = ? AND source_id = ?", source, sourceId);
+  }
 }
 
 export function cursorFor(sql: SqlStorage, platform: Platform, channelId: string): string | null {
