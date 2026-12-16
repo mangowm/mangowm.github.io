@@ -43,6 +43,19 @@ export type FluxerAttachment = {
   spoiler?: boolean;
 };
 
+export type FluxerMentionChannel = {
+  id?: string | null;
+  name?: string | null;
+  type?: number | null;
+};
+
+export type FluxerMentionRole =
+  | string
+  | {
+      id?: string | null;
+      name?: string | null;
+    };
+
 export type FluxerMessage = {
   id: string;
   channel_id?: string;
@@ -54,6 +67,9 @@ export type FluxerMessage = {
   content?: string | null;
   attachments?: FluxerAttachment[] | null;
   message_reference?: { message_id?: string | null } | null;
+  mentions?: FluxerUser[] | null;
+  mention_roles?: FluxerMentionRole[] | null;
+  mention_channels?: FluxerMentionChannel[] | null;
 };
 
 export type FluxerWebhook = {

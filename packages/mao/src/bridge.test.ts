@@ -2139,6 +2139,165 @@ describe("bridge reply handling", () => {
   });
 });
 
+describe("bridge mention formatting", () => {
+  it("formats mentions on Discord to Fluxer create and update", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+    const message = {
+      id: "8101",
+      channel_id: "123456789012345678",
+      content: "hi <@111> <@!222> in <#333> <@&444> <@&445> <@999> <:cat:555> <a:spin:666>",
+      author: { username: "alice" },
+      mentions: [
+        { id: "111", username: "bob", global_name: "Bobby" },
+        { id: "222", username: "legacy" },
+      ],
+      mention_roles: [{ id: "444", name: "Mods" }, "445"],
+      mention_channels: [{ id: "333", name: "general", type: 0 }],
+    };
+
+    await expect(relayDiscordCreate(message, env, sql)).resolves.toBe("relayed");
+    const createBody = jsonBody(sendCalls(calls)[0].init);
+    expect(createBody.content).toBe(
+      "hi @Bobby @legacy in #general @Mods @role @user <:cat:555> <a:spin:666>",
+    );
+    expect(createBody.content).not.toMatch(/<@[!&]?\d+>|<#\d+>/);
+    expect(createBody.allowed_mentions).toEqual({});
+
+    saveLink(sql, "discord", "8102", "fluxer", "223456789012345678", "8103", {
+      id: "fluxer-hook",
+      token: "fluxer-secret",
+    });
+    await expect(
+      relayDiscordUpdate(
+        {
+          id: "8102",
+          content: "edit <@111> <@!222> <#333> <@&445> <@999>",
+          mentions: [
+            { id: "111", username: "bob", global_name: "Bobby" },
+            { id: "222", username: "legacy" },
+          ],
+          mention_roles: ["445"],
+          mention_channels: [{ id: "333", name: "general", type: 0 }],
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("edited");
+
+    const patch = calls.find(
+      (call) =>
+        call.init?.method === "PATCH" &&
+        call.url === "https://fluxer.test/api/webhooks/fluxer-hook/fluxer-secret/messages/8103",
+    );
+    const patchBody = jsonBody(patch?.init);
+    expect(patchBody.content).toBe("edit @Bobby @legacy #general @role @user");
+    expect(patchBody.content).not.toMatch(/<@[!&]?\d+>|<#\d+>/);
+    expect(patchBody.allowed_mentions).toEqual({});
+  });
+
+  it("formats mentions on Fluxer to Discord create and update", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+    const message = {
+      id: "8201",
+      channel_id: "223456789012345678",
+      content: "hi <@111> <@!222> in <#333> <@&444> <@&445> <@999> <:cat:555> <a:spin:666>",
+      author: { username: "bob" },
+      mentions: [
+        { id: "111", username: "alice", global_name: "Alice" },
+        { id: "222", username: "legacy" },
+      ],
+      mention_roles: [{ id: "444", name: "Mods" }, "445"],
+      mention_channels: [{ id: "333", name: "general", type: 0 }],
+    };
+
+    await expect(relayFluxerCreate(message, env, sql)).resolves.toBe("relayed");
+    const createBody = jsonBody(sendCalls(calls)[0].init);
+    expect(createBody.content).toBe(
+      "hi @Alice @legacy in #general @Mods @role @user <:cat:555> <a:spin:666>",
+    );
+    expect(createBody.content).not.toMatch(/<@[!&]?\d+>|<#\d+>/);
+    expect(createBody.allowed_mentions).toEqual({ parse: [] });
+
+    saveLink(sql, "fluxer", "8202", "discord", "123456789012345678", "8203", {
+      id: "discord-hook",
+      token: "discord-secret",
+    });
+    await expect(
+      relayFluxerUpdate(
+        {
+          id: "8202",
+          channel_id: "223456789012345678",
+          content: "edit <@111> <@!222> <#333> <@&445> <@999>",
+          mentions: [
+            { id: "111", username: "alice", global_name: "Alice" },
+            { id: "222", username: "legacy" },
+          ],
+          mention_roles: ["445"],
+          mention_channels: [{ id: "333", name: "general", type: 0 }],
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("edited");
+
+    const patch = calls.find(
+      (call) =>
+        call.init?.method === "PATCH" &&
+        call.url ===
+          "https://discord.com/api/v10/webhooks/discord-hook/discord-secret/messages/8203",
+    );
+    const patchBody = jsonBody(patch?.init);
+    expect(patchBody.content).toBe("edit @Alice @legacy #general @role @user");
+    expect(patchBody.content).not.toMatch(/<@[!&]?\d+>|<#\d+>/);
+    expect(patchBody.allowed_mentions).toEqual({ parse: [] });
+  });
+
+  it("sanitizes pings and preserves code spans, emoji, and timestamps in both directions", async () => {
+    const content =
+      "hey @everyone @HERE `<@111>` ```\n@here <#222>\n``` <:cat:123> <a:spin:456> <t:1700000000:R>";
+    const expected =
+      "hey @\u200beveryone @\u200bHERE `<@111>` ```\n@here <#222>\n``` <:cat:123> <a:spin:456> <t:1700000000:R>";
+
+    const discordSql = memorySql().sql;
+    const discordCalls = stubBridgeFetch();
+    await expect(
+      relayDiscordCreate(
+        {
+          id: "8301",
+          channel_id: "123456789012345678",
+          content,
+          author: { username: "alice" },
+        },
+        env,
+        discordSql,
+      ),
+    ).resolves.toBe("relayed");
+    const fluxerBody = jsonBody(sendCalls(discordCalls)[0].init);
+    expect(fluxerBody.content).toBe(expected);
+    expect(fluxerBody.allowed_mentions).toEqual({});
+
+    const fluxerSql = memorySql().sql;
+    const fluxerCalls = stubBridgeFetch();
+    await expect(
+      relayFluxerCreate(
+        {
+          id: "8302",
+          channel_id: "223456789012345678",
+          content,
+          author: { username: "bob" },
+        },
+        env,
+        fluxerSql,
+      ),
+    ).resolves.toBe("relayed");
+    const discordBody = jsonBody(sendCalls(fluxerCalls)[0].init);
+    expect(discordBody.content).toBe(expected);
+    expect(discordBody.allowed_mentions).toEqual({ parse: [] });
+  });
+});
+
 describe("bridge link migration", () => {
   it("backfills link groups and reverse lookup for old schema rows", () => {
     const { sql, db } = memorySql();

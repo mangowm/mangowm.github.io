@@ -57,6 +57,31 @@ export type DiscordAuthor = {
   bot?: boolean;
 };
 
+export type BridgeMentionUser = {
+  id?: string | null;
+  username?: string | null;
+  global_name?: string | null;
+};
+
+export type BridgeMentionRole =
+  | string
+  | {
+      id?: string | null;
+      name?: string | null;
+    };
+
+export type BridgeMentionChannel = {
+  id?: string | null;
+  name?: string | null;
+  type?: number | null;
+};
+
+export type BridgeMentionMetadata = {
+  mentions?: readonly BridgeMentionUser[] | null;
+  mention_roles?: readonly BridgeMentionRole[] | null;
+  mention_channels?: readonly BridgeMentionChannel[] | null;
+};
+
 export type DiscordBridgeMessage = {
   id: string;
   channel_id?: string | null;
@@ -68,6 +93,10 @@ export type DiscordBridgeMessage = {
   member?: { nick?: string | null; avatar?: string | null } | null;
   attachments?: BridgeAttachment[] | null;
   message_reference?: { message_id?: string | null } | null;
+  mentions?: BridgeMentionUser[] | null;
+  mention_roles?: BridgeMentionRole[] | null;
+  mention_channels?: BridgeMentionChannel[] | null;
+  mention_everyone?: boolean | null;
 };
 
 export type BridgeAttachment = {
@@ -411,7 +440,7 @@ export async function relayDiscordCreate(
 
     const linkGroup = reservation.link.linkGroup;
     try {
-      const content = message.content ?? "";
+      const content = formatBridgeMentions(message.content ?? "", message);
       const { files, skipped } = await downloadFiles(message.attachments, "fluxer");
       if (!content.trim() && files.length === 0) {
         if (skipped === 0) {
@@ -512,7 +541,7 @@ export async function relayFluxerCreate(
 
     const linkGroup = reservation.link.linkGroup;
     try {
-      const content = message.content ?? "";
+      const content = formatBridgeMentions(message.content ?? "", message);
       const { files, skipped } = await downloadFiles(message.attachments, "discord");
       if (!content.trim() && files.length === 0) {
         if (skipped === 0) {
@@ -594,7 +623,7 @@ export async function relayDiscordUpdate(
     const webhook = link.webhook ?? (await fluxerWebhookForChannel(env, sql, link.targetChannelId));
     if (!webhook) return "no-webhook";
 
-    const content = message.content ?? "";
+    const content = formatBridgeMentions(message.content ?? "", message);
     let skipped = 0;
     if (message.attachments !== undefined && message.attachments !== null) {
       // Fluxer's documented webhook edit schema accepts only content, embeds,
@@ -641,7 +670,7 @@ export async function relayFluxerUpdate(
         fluxer: message.channel_id ?? "",
       };
 
-    const content = message.content ?? "";
+    const content = formatBridgeMentions(message.content ?? "", message);
     let files: BridgeFile[] = [];
     let skipped = 0;
     if (message.attachments !== undefined && message.attachments !== null) {
@@ -1971,7 +2000,10 @@ async function fetchFluxerMessage(
 }
 
 function replyExcerpt(message: FluxerMessage): string {
-  const raw = sanitizeReplyText((message.content ?? "").replace(/\s+/g, " ").trim());
+  const formatted = formatBridgeMentions(message.content ?? "", message)
+    .replace(/\s+/g, " ")
+    .trim();
+  const raw = sanitizeReplyText(formatted);
   if (!raw) {
     if ((message.attachments?.length ?? 0) > 0) return "*Attachment*";
     return "*Empty message*";
@@ -1979,8 +2011,139 @@ function replyExcerpt(message: FluxerMessage): string {
   return clip(raw, 80);
 }
 
+const BRIDGE_MENTION_NAME_LIMIT = 32;
+const BRIDGE_MENTION_FALLBACKS = {
+  user: "@user",
+  role: "@role",
+  channel: "#channel",
+} as const;
+
+// The first alternative protects fenced and inline code spans; subsequent
+// groups match user/role/channel mention tokens and active ping text.
+const BRIDGE_MENTION_TOKEN_PATTERN =
+  /(```[\s\S]*?```|`[^`\n]*`)|<@!?(\d+)>|<@&(\d+)>|<#(\d+)>|@(everyone|here)/gi;
+
+function sanitizePingText(value: string): string {
+  return value.replace(/@(everyone|here)/gi, "@\u200b$1");
+}
+
+function mentionId(value: unknown): string | null {
+  if (typeof value === "string" && value) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+function firstNonBlank(...values: Array<string | null | undefined>): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return null;
+}
+
+function clipMentionLabel(value: string): string {
+  const collapsed = value.replace(/\s+/g, " ").trim();
+  if (!collapsed) return "";
+  const withoutTokens = collapsed
+    .replace(/<@!?\d+>/g, BRIDGE_MENTION_FALLBACKS.user)
+    .replace(/<@&\d+>/g, BRIDGE_MENTION_FALLBACKS.role)
+    .replace(/<#\d+>/g, BRIDGE_MENTION_FALLBACKS.channel);
+  return clip(withoutTokens, BRIDGE_MENTION_NAME_LIMIT);
+}
+
+function mentionLabel(
+  prefix: string,
+  rawName: string | null | undefined,
+  fallback: string,
+): string {
+  if (typeof rawName !== "string") return fallback;
+  const label = clipMentionLabel(rawName);
+  if (!label) return fallback;
+  return sanitizePingText(`${prefix}${label}`);
+}
+
+/**
+ * Rewrites cross-platform mention tokens into readable plain text before
+ * relaying:
+ * - `<@id>` and legacy `<@!id>` become `@displayName` from `mentions`
+ *   metadata (`global_name`, then `username`), falling back to `@user`.
+ * - `<@&id>` becomes `@roleName` when role metadata includes a name (object
+ *   entries with `{ id, name }`), otherwise `@role`.
+ * - `<#id>` becomes `#channelName` from `mention_channels`, otherwise
+ *   `#channel`.
+ * - `@everyone` and `@here` become zero-width-separated text so they remain
+ *   readable without pinging.
+ *
+ * Fenced and inline code spans are left untouched, as are custom emoji and
+ * timestamps. Display names are whitespace-collapsed, clipped to 32
+ * characters, stripped of raw mention tokens, and ping-sanitized.
+ */
+export function formatBridgeMentions(
+  content: string,
+  metadata: BridgeMentionMetadata = {},
+): string {
+  if (!content) return content;
+
+  const users = new Map<string, BridgeMentionUser>();
+  for (const mention of metadata.mentions ?? []) {
+    if (!mention || typeof mention !== "object") continue;
+    const id = mentionId(mention.id);
+    if (id && !users.has(id)) users.set(id, mention);
+  }
+
+  const roles = new Map<string, string>();
+  for (const role of metadata.mention_roles ?? []) {
+    if (!role || typeof role !== "object") continue;
+    const id = mentionId(role.id);
+    if (id && typeof role.name === "string" && role.name.trim() && !roles.has(id)) {
+      roles.set(id, role.name);
+    }
+  }
+
+  const channels = new Map<string, string>();
+  for (const channel of metadata.mention_channels ?? []) {
+    if (!channel || typeof channel !== "object") continue;
+    const id = mentionId(channel.id);
+    if (id && typeof channel.name === "string" && channel.name.trim() && !channels.has(id)) {
+      channels.set(id, channel.name);
+    }
+  }
+
+  return content.replace(
+    BRIDGE_MENTION_TOKEN_PATTERN,
+    (
+      match: string,
+      code: string | undefined,
+      userId: string | undefined,
+      roleId: string | undefined,
+      channelId: string | undefined,
+      ping: string | undefined,
+    ) => {
+      if (code) return code;
+      if (userId) {
+        const user = users.get(userId);
+        return mentionLabel(
+          "@",
+          firstNonBlank(user?.global_name, user?.username),
+          BRIDGE_MENTION_FALLBACKS.user,
+        );
+      }
+      if (roleId) {
+        return mentionLabel("@", roles.get(roleId), BRIDGE_MENTION_FALLBACKS.role);
+      }
+      if (channelId) {
+        return mentionLabel("#", channels.get(channelId), BRIDGE_MENTION_FALLBACKS.channel);
+      }
+      if (ping) return `@\u200b${ping}`;
+      return match;
+    },
+  );
+}
+
 function sanitizeReplyText(value: string): string {
-  return value.replace(/@(everyone|here)/gi, "@\u200b$1").replace(/<@[!&]?\d+>/g, "@user");
+  return sanitizePingText(value)
+    .replace(/<@!?\d+>/g, BRIDGE_MENTION_FALLBACKS.user)
+    .replace(/<@&\d+>/g, BRIDGE_MENTION_FALLBACKS.role)
+    .replace(/<#\d+>/g, BRIDGE_MENTION_FALLBACKS.channel);
 }
 
 function escapeLinkLabel(value: string): string {
