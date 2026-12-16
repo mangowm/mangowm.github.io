@@ -443,6 +443,56 @@ describe("bridge edits", () => {
     });
   });
 
+  it("restores the unbridged reply fallback when editing a Discord source message", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+    saveLink(sql, "discord", "3901", "fluxer", "223456789012345678", "3902", {
+      id: "fluxer-hook",
+      token: "fluxer-secret",
+    });
+    saveLink(sql, "discord", "3903", "fluxer", "223456789012345678", "3904");
+
+    await expect(
+      relayDiscordUpdate(
+        {
+          id: "3901",
+          channel_id: "123456789012345678",
+          content: "edited reply",
+          message_reference: { message_id: "unknown" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("edited");
+
+    const firstPatch = calls.find(
+      (call) =>
+        call.init?.method === "PATCH" &&
+        call.url === "https://fluxer.test/api/webhooks/fluxer-hook/fluxer-secret/messages/3902",
+    );
+    expect(jsonBody(firstPatch?.init).content).toBe("-# Unbridged message\nedited reply");
+
+    await expect(
+      relayDiscordUpdate(
+        {
+          id: "3901",
+          channel_id: "123456789012345678",
+          content: "edited linked reply",
+          message_reference: { message_id: "3903" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("edited");
+
+    const patches = calls.filter(
+      (call) =>
+        call.init?.method === "PATCH" &&
+        call.url === "https://fluxer.test/api/webhooks/fluxer-hook/fluxer-secret/messages/3902",
+    );
+    expect(jsonBody(patches.at(-1)?.init).content).toBe("edited linked reply");
+  });
+
   it("drops links when edits return 404", async () => {
     const { sql } = memorySql();
     saveLink(sql, "discord", "3701", "fluxer", "223456789012345678", "3702", {

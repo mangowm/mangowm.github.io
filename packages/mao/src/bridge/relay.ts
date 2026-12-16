@@ -272,7 +272,15 @@ export async function relayDiscordUpdate(
       // allowed_mentions, so existing target attachments stay untouched.
       ({ skipped } = await downloadFiles(message.attachments, "fluxer"));
     }
-    const clipped = composeMessageContent({ limit: FLUXER_MESSAGE_LIMIT, content, skipped });
+    const mapping = mappingForFluxerTarget(env, message.channel_id, link);
+    const replyId = message.message_reference?.message_id;
+    const replyFallback = Boolean(replyId && !resolveFluxerReplyTarget(sql, replyId, mapping));
+    const clipped = composeMessageContent({
+      limit: FLUXER_MESSAGE_LIMIT,
+      content,
+      header: replyFallback ? UNBRIDGED_REPLY_LINE : "",
+      skipped,
+    });
 
     const response = await editFluxerWebhookMessage(env, webhook, link.targetMessageId, {
       content: clipped,
@@ -305,7 +313,7 @@ export async function relayFluxerUpdate(
       link.webhook ?? (await discordWebhookForChannel(env, sql, link.targetChannelId));
     if (!webhook) return "no-webhook";
 
-    const mapping = updateMapping(env, message.channel_id, link);
+    const mapping = mappingForDiscordTarget(env, message.channel_id, link);
 
     const content = formatBridgeMentions(message.content ?? "", message);
     let files: BridgeFile[] = [];
@@ -351,9 +359,9 @@ export async function relayFluxerUpdate(
   });
 }
 
-function updateMapping(
+function mappingForDiscordTarget(
   env: BridgeEnv,
-  sourceChannelId: string | undefined,
+  sourceChannelId: string | null | undefined,
   link: Link,
 ): BridgeChannel {
   return (
@@ -361,6 +369,20 @@ function updateMapping(
     bridgeChannels(env).find((channel) => channel.discord === link.targetChannelId) ?? {
       discord: link.targetChannelId,
       fluxer: sourceChannelId ?? "",
+    }
+  );
+}
+
+function mappingForFluxerTarget(
+  env: BridgeEnv,
+  sourceChannelId: string | null | undefined,
+  link: Link,
+): BridgeChannel {
+  return (
+    bridgeChannel(env, "discord", sourceChannelId ?? "") ??
+    bridgeChannels(env).find((channel) => channel.fluxer === link.targetChannelId) ?? {
+      discord: sourceChannelId ?? "",
+      fluxer: link.targetChannelId,
     }
   );
 }
