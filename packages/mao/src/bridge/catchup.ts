@@ -1,5 +1,6 @@
 import { listMessages as listDiscordMessages } from "../discord.ts";
 import { listMessages as listFluxerMessages, type FluxerMessage } from "../fluxer.ts";
+import { responseRetryAfterMs } from "../retry.ts";
 import { bridgeChannels, bridgeEnabled } from "./config.ts";
 import { cursorFor, recordCursor } from "./links.ts";
 import { relayDiscordCreate, relayFluxerCreate } from "./relay.ts";
@@ -279,34 +280,6 @@ class BridgePageError extends Error {
   }
 }
 
-async function retryAfterMsOf(response: Response, now: number): Promise<number | null> {
-  const header = response.headers.get("retry-after");
-  if (header) {
-    const trimmed = header.trim();
-    const seconds = Number(trimmed);
-    if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000);
-    const date = Date.parse(trimmed);
-    if (Number.isFinite(date)) return Math.max(0, date - now);
-  }
-
-  if (response.status === 429) {
-    try {
-      const body = (await response.clone().json()) as { retry_after?: unknown } | null;
-      if (
-        typeof body?.retry_after === "number" &&
-        Number.isFinite(body.retry_after) &&
-        body.retry_after >= 0
-      ) {
-        return Math.round(body.retry_after * 1000);
-      }
-    } catch {
-      // Malformed rate-limit bodies fall back to normal backoff.
-    }
-  }
-
-  return null;
-}
-
 async function pageOf(
   platform: Platform,
   env: BridgeEnv,
@@ -326,7 +299,7 @@ async function pageOf(
   }
 
   if (!response.ok) {
-    const retryAfterMs = await retryAfterMsOf(response, now);
+    const retryAfterMs = await responseRetryAfterMs(response, now);
     throw new BridgePageError(
       `${platform} list messages ${response.status}`,
       response.status,

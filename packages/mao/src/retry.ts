@@ -1,7 +1,6 @@
 export type RetrySleep = (ms: number) => Promise<void>;
 
 export type RetryConfig = {
-  /** Total number of attempts, including the first request. */
   attempts: number;
   baseDelayMs: number;
   maxDelayMs: number;
@@ -81,7 +80,10 @@ function parseRetryAfterHeader(value: string, now: number): number | null {
   return null;
 }
 
-async function retryAfterMsOf(response: Response, now: number): Promise<number | null> {
+export async function responseRetryAfterMs(
+  response: Response,
+  now: number,
+): Promise<number | null> {
   const candidates: number[] = [];
 
   const header = response.headers.get("retry-after");
@@ -106,7 +108,7 @@ async function retryAfterMsOf(response: Response, now: number): Promise<number |
         candidates.push(Math.round(retryAfterMs));
       }
     } catch {
-      // Ignore malformed rate-limit responses and fall back to backoff.
+      // Malformed rate-limit bodies fall back to normal backoff.
     }
   }
 
@@ -122,11 +124,8 @@ function isReplayableBody(body: RequestInit["body"]): boolean {
   return true;
 }
 
-/**
- * Fetch with bounded retries for 429, 5xx, and network failures.
- * Other 4xx responses are returned immediately. Non-replayable bodies (streams)
- * are sent only once because a consumed stream cannot be resent.
- */
+// Retries 429, 5xx, and network failures. Other 4xx responses return
+// immediately. Streaming bodies are sent once because they cannot be replayed.
 export async function fetchWithRetry(
   url: string,
   init: RequestInit,
@@ -149,7 +148,7 @@ export async function fetchWithRetry(
       return response;
     }
 
-    const retryAfter = await retryAfterMsOf(response, config.now());
+    const retryAfter = await responseRetryAfterMs(response, config.now());
     const delay =
       retryAfter === null
         ? backoffMs(attempt, config)
