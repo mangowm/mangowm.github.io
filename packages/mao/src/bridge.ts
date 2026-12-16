@@ -9,10 +9,12 @@ import {
 } from "./discord.ts";
 import {
   createWebhook as createFluxerWebhook,
+  DEFAULT_FLUXER_MEDIA_URL,
   deleteMessage as deleteFluxerMessage,
   deleteWebhookMessage as deleteFluxerWebhookMessage,
   editWebhookMessage as editFluxerWebhookMessage,
   executeWebhook as executeFluxerWebhook,
+  fluxerMediaBase,
   getMessage as getFluxerMessage,
   listMessages as listFluxerMessages,
   type FluxerMessage,
@@ -50,6 +52,7 @@ export type DiscordAuthor = {
   id?: string;
   username?: string | null;
   global_name?: string | null;
+  discriminator?: string | null;
   avatar?: string | null;
   bot?: boolean;
 };
@@ -545,7 +548,9 @@ export async function relayFluxerCreate(
         }));
       }
 
-      const avatar = fluxerAvatar(message, env);
+      const avatar = message.author?.id
+        ? fluxerAvatar(message, env, await fluxerMediaBase(env))
+        : null;
       if (avatar) payload.avatar_url = avatar;
 
       const sent = await executeRelay(
@@ -1500,33 +1505,53 @@ export function fluxerName(message: FluxerMessage): string {
 
 export function discordAvatar(message: DiscordBridgeMessage): string | null {
   const user = message.author;
-  if (!user?.id) return null;
+  if (!user) return null;
 
-  if (message.member?.avatar && message.guild_id) {
+  if (user.id && message.member?.avatar && message.guild_id) {
     return `https://cdn.discordapp.com/guilds/${message.guild_id}/users/${user.id}/avatars/${message.member.avatar}.png?size=128`;
   }
 
-  if (user.avatar) {
+  if (user.id && user.avatar) {
     return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128`;
   }
 
-  return null;
+  return `https://cdn.discordapp.com/embed/avatars/${defaultAvatarIndex(user.id, user.discriminator)}.png`;
 }
 
-export function fluxerAvatar(message: FluxerMessage, env?: BridgeEnv): string | null {
+export function fluxerAvatar(
+  message: FluxerMessage,
+  env?: BridgeEnv,
+  mediaBase?: string,
+): string | null {
   const user = message.author;
   if (!user?.id) return null;
 
-  const base = env?.FLUXER_MEDIA_URL?.replace(/\/+$/, "") ?? "https://fluxerusercontent.com";
-  const hash = message.member?.avatar ?? user.avatar;
-  if (!hash) return null;
-
-  const extension = hash.startsWith("a_") ? "gif" : "png";
-  if (message.member?.avatar && message.guild_id) {
-    return `${base}/guilds/${message.guild_id}/users/${user.id}/avatars/${hash}.${extension}`;
+  const base = (mediaBase ?? env?.FLUXER_MEDIA_URL ?? DEFAULT_FLUXER_MEDIA_URL).replace(/\/+$/, "");
+  const memberHash = message.member?.avatar;
+  if (memberHash && message.guild_id) {
+    const extension = memberHash.startsWith("a_") ? "gif" : "webp";
+    return `${base}/guilds/${message.guild_id}/users/${user.id}/avatars/${memberHash}.${extension}?size=160`;
+  }
+  if (user.avatar) {
+    const extension = user.avatar.startsWith("a_") ? "gif" : "webp";
+    return `${base}/avatars/${user.id}/${user.avatar}.${extension}?size=160`;
   }
 
-  return `${base}/avatars/${user.id}/${hash}.${extension}`;
+  // Fluxer follows Discord's snowflake-derived default avatar indices; serve
+  // it from the media CDN, falling back to index 0 for malformed ids.
+  return `${base}/embed/avatars/${defaultAvatarIndex(user.id)}.png`;
+}
+
+function defaultAvatarIndex(id?: string, discriminator?: string | null): number {
+  const legacy = discriminator?.trim();
+  if (legacy && legacy !== "0" && /^\d+$/.test(legacy)) return Number(legacy) % 5;
+  const snowflake = id?.trim();
+  if (!snowflake || !/^\d+$/.test(snowflake)) return 0;
+  try {
+    return Number((BigInt(snowflake) >> 22n) % 6n);
+  } catch {
+    return 0;
+  }
 }
 
 function isBridgeableDiscord(message: DiscordBridgeMessage): boolean {

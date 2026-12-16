@@ -2,6 +2,7 @@ import { fetchWithRetry, type RetryOptions } from "./retry.ts";
 
 const DISCOVERY = "https://fluxer.com/.well-known/fluxer";
 const USER_AGENT = "mao (https://mangowm.github.io)";
+export const DEFAULT_FLUXER_MEDIA_URL = "https://fluxerusercontent.com";
 
 export type FluxerEnv = {
   FLUXER_BOT_TOKEN?: string;
@@ -85,6 +86,20 @@ export async function fluxerEndpoints(env: FluxerEnv): Promise<FluxerEndpoints> 
   };
 }
 
+export async function fluxerMediaBase(env: FluxerEnv = {}): Promise<string> {
+  if (env.FLUXER_MEDIA_URL) return stripSlash(env.FLUXER_MEDIA_URL);
+  try {
+    return (await fluxerEndpoints(env)).media;
+  } catch (error) {
+    console.error("fluxer media discovery failed", error);
+    return DEFAULT_FLUXER_MEDIA_URL;
+  }
+}
+
+export function resetFluxerDiscovery(): void {
+  discovery = undefined;
+}
+
 export function discover(): Promise<FluxerEndpoints> {
   discovery ??= fetch(DISCOVERY, { headers: { "user-agent": USER_AGENT } })
     .then(async (response) => {
@@ -112,7 +127,7 @@ export function parseDiscovery(body: unknown): FluxerEndpoints {
   return {
     api: stripSlash(base),
     gateway,
-    media: stripSlash(typeof media === "string" ? media : "https://fluxerusercontent.com"),
+    media: stripSlash(typeof media === "string" ? media : DEFAULT_FLUXER_MEDIA_URL),
   };
 }
 

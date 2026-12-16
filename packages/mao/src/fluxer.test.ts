@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { call, parseDiscovery } from "./fluxer.ts";
+import { call, fluxerMediaBase, parseDiscovery, resetFluxerDiscovery } from "./fluxer.ts";
 import type { RetryOptions } from "./retry.ts";
 
 describe("fluxer discovery", () => {
@@ -104,8 +104,40 @@ function retryRecorder(overrides: RetryOptions = {}): {
 }
 
 afterEach(() => {
+  resetFluxerDiscovery();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("fluxer media base", () => {
+  it("uses the discovered media endpoint", async () => {
+    stubFluxerFetch(() => json({ id: "unused" }));
+    await expect(fluxerMediaBase({})).resolves.toBe("https://fluxer.test/media");
+  });
+
+  it("prefers FLUXER_MEDIA_URL and strips trailing slashes", async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new Error("unexpected fetch");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      fluxerMediaBase({ FLUXER_MEDIA_URL: "https://media.fluxer.test/root/" }),
+    ).resolves.toBe("https://media.fluxer.test/root");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the default media host when discovery fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("discovery down");
+      }),
+    );
+
+    await expect(fluxerMediaBase({})).resolves.toBe("https://fluxerusercontent.com");
+  });
 });
 
 describe("fluxer request retries", () => {

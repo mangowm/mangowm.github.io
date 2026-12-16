@@ -38,6 +38,7 @@ import {
   type BridgeEnv,
   type Link,
 } from "./bridge.ts";
+import { resetFluxerDiscovery } from "./fluxer.ts";
 import { configureRetry, resetRetry } from "./retry.ts";
 
 const env = {
@@ -114,19 +115,68 @@ describe("bridge formatting", () => {
     );
   });
 
-  it("builds Fluxer avatars and uses gif for animated hashes", () => {
+  it("falls back to Discord default avatars", () => {
+    expect(discordAvatar({ id: "1", author: { id: "4194304" } })).toBe(
+      "https://cdn.discordapp.com/embed/avatars/1.png",
+    );
+    expect(discordAvatar({ id: "1", author: { id: "4194304", discriminator: "0" } })).toBe(
+      "https://cdn.discordapp.com/embed/avatars/1.png",
+    );
+    expect(discordAvatar({ id: "1", author: { id: "4194304", discriminator: "1234" } })).toBe(
+      "https://cdn.discordapp.com/embed/avatars/4.png",
+    );
+    expect(discordAvatar({ id: "1", author: { id: "not-a-snowflake" } })).toBe(
+      "https://cdn.discordapp.com/embed/avatars/0.png",
+    );
+    expect(discordAvatar({ id: "1", author: { username: "legacy" } })).toBe(
+      "https://cdn.discordapp.com/embed/avatars/0.png",
+    );
+    expect(discordAvatar({ id: "1" })).toBeNull();
+  });
+
+  it("builds Fluxer avatars with the media base and Fluxcord format", () => {
+    expect(
+      fluxerAvatar(
+        {
+          id: "1",
+          guild_id: "2",
+          member: { avatar: "a_member-hash" },
+          author: { id: "3", avatar: "user-hash" },
+        },
+        undefined,
+        "https://fluxer.test/media/",
+      ),
+    ).toBe("https://fluxer.test/media/guilds/2/users/3/avatars/a_member-hash.gif?size=160");
+
     expect(
       fluxerAvatar({
         id: "1",
-        guild_id: "2",
-        member: { avatar: "a_member-hash" },
         author: { id: "3", avatar: "user-hash" },
       }),
-    ).toBe("https://fluxerusercontent.com/guilds/2/users/3/avatars/a_member-hash.gif");
+    ).toBe("https://fluxerusercontent.com/avatars/3/user-hash.webp?size=160");
 
-    expect(fluxerAvatar({ id: "1", author: { id: "3", avatar: "user-hash" } })).toBe(
-      "https://fluxerusercontent.com/avatars/3/user-hash.png",
+    expect(
+      fluxerAvatar(
+        { id: "1", author: { id: "3", avatar: "user-hash" } },
+        { ...env, FLUXER_MEDIA_URL: "https://media.override/" },
+      ),
+    ).toBe("https://media.override/avatars/3/user-hash.webp?size=160");
+  });
+
+  it("falls back to Fluxer default avatars", () => {
+    expect(
+      fluxerAvatar({ id: "1", author: { id: "4194304" } }, undefined, "https://fluxer.test/media"),
+    ).toBe("https://fluxer.test/media/embed/avatars/1.png");
+    expect(fluxerAvatar({ id: "1", author: { id: "not-a-snowflake" } })).toBe(
+      "https://fluxerusercontent.com/embed/avatars/0.png",
     );
+    expect(
+      fluxerAvatar(
+        { id: "1", author: { id: "3" } },
+        { ...env, FLUXER_MEDIA_URL: "https://media.override/" },
+      ),
+    ).toBe("https://media.override/embed/avatars/0.png");
+    expect(fluxerAvatar({ id: "1", author: { username: "no-id" } })).toBeNull();
   });
 
   it("uses the display name for Fluxer messages", () => {
@@ -287,6 +337,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetRetry();
+  resetFluxerDiscovery();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -515,6 +566,95 @@ describe("bridge create relays", () => {
       status: "active",
     });
     expect(linkFor(sql, "discord", "discord-created")).toEqual(link);
+  });
+
+  it("uses the discovered Fluxer media base for relayed avatars", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+
+    await expect(
+      relayFluxerCreate(
+        {
+          id: "2002",
+          channel_id: "223456789012345678",
+          content: "from fluxer",
+          author: { id: "3", username: "bob", avatar: "a_face" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    const payload = jsonBody(sendCalls(calls)[0].init);
+    expect(payload.avatar_url).toBe("https://fluxer.test/media/avatars/3/a_face.gif?size=160");
+  });
+
+  it("falls back to the default media base when Fluxer discovery fails once", async () => {
+    const { sql } = memorySql();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    let discoveryAttempts = 0;
+    const calls = stubBridgeFetch({
+      customFetch: (url) => {
+        if (url === "https://fluxer.com/.well-known/fluxer" && discoveryAttempts++ === 0) {
+          throw new Error("discovery down");
+        }
+        return undefined;
+      },
+    });
+
+    await expect(
+      relayFluxerCreate(
+        {
+          id: "2003",
+          channel_id: "223456789012345678",
+          content: "from fluxer",
+          author: { id: "3", username: "bob", avatar: "face" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    const payload = jsonBody(sendCalls(calls)[0].init);
+    expect(payload.avatar_url).toBe("https://fluxerusercontent.com/avatars/3/face.webp?size=160");
+    expect(errors).toHaveBeenCalled();
+  });
+
+  it("relays default avatars when no custom hash is present", async () => {
+    const { sql } = memorySql();
+    const fluxerCalls = stubBridgeFetch();
+    await expect(
+      relayFluxerCreate(
+        {
+          id: "2004",
+          channel_id: "223456789012345678",
+          content: "from fluxer",
+          author: { id: "4194304", username: "bob" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+    expect(jsonBody(sendCalls(fluxerCalls)[0].init).avatar_url).toBe(
+      "https://fluxer.test/media/embed/avatars/1.png",
+    );
+
+    const discordCalls = stubBridgeFetch();
+    await expect(
+      relayDiscordCreate(
+        {
+          id: "2005",
+          channel_id: "123456789012345678",
+          content: "from discord",
+          author: { id: "4194304", username: "alice" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+    expect(jsonBody(sendCalls(discordCalls)[0].init).avatar_url).toBe(
+      "https://cdn.discordapp.com/embed/avatars/1.png",
+    );
   });
 
   it("keeps active edits and deletes working while ignoring pending links", async () => {
