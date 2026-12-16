@@ -1,3 +1,5 @@
+import { fetchWithRetry, type RetryOptions } from "./retry.ts";
+
 const DISCOVERY = "https://fluxer.com/.well-known/fluxer";
 const USER_AGENT = "mao (https://mangowm.github.io)";
 
@@ -65,6 +67,7 @@ export type CallInit = Omit<RequestInit, "headers"> & {
   quiet?: boolean;
   auth?: boolean;
   headers?: Record<string, string>;
+  retry?: RetryOptions | false;
 };
 
 let discovery: Promise<FluxerEndpoints> | undefined;
@@ -110,18 +113,22 @@ export function parseDiscovery(body: unknown): FluxerEndpoints {
 }
 
 export async function call(env: FluxerEnv, path: string, init: CallInit = {}): Promise<Response> {
-  const { quiet = false, auth = true, ...request } = init;
+  const { quiet = false, auth = true, retry, ...request } = init;
   const { api } = await fluxerEndpoints(env);
   const multipart = request.body instanceof FormData;
-  const response = await fetch(`${api}${path}`, {
-    ...request,
-    headers: {
-      "user-agent": USER_AGENT,
-      ...(auth && env.FLUXER_BOT_TOKEN ? { authorization: `Bot ${env.FLUXER_BOT_TOKEN}` } : {}),
-      ...(request.body && !multipart ? { "content-type": "application/json" } : {}),
-      ...request.headers,
+  const response = await fetchWithRetry(
+    `${api}${path}`,
+    {
+      ...request,
+      headers: {
+        "user-agent": USER_AGENT,
+        ...(auth && env.FLUXER_BOT_TOKEN ? { authorization: `Bot ${env.FLUXER_BOT_TOKEN}` } : {}),
+        ...(request.body && !multipart ? { "content-type": "application/json" } : {}),
+        ...request.headers,
+      },
     },
-  });
+    retry,
+  );
 
   if (!response.ok && !quiet) {
     const detail = await response

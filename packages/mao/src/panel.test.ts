@@ -8,6 +8,9 @@ import {
   postPanel,
   selectRow,
 } from "./panel.ts";
+import { configureRetry } from "./retry.ts";
+
+configureRetry({ baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} });
 
 const CHANNEL = "123456789012345678";
 const MESSAGE = "987654321098765432";

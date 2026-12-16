@@ -1,6 +1,9 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { handle } from "./app.ts";
+import { configureRetry } from "./retry.ts";
+
+configureRetry({ baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} });
 
 const SECRET = "github-secret";
 const CHANNEL = "123456789012345678";

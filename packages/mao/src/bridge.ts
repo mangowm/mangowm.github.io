@@ -154,6 +154,40 @@ const BRIDGE_SCHEMA_VERSION = 2;
 export const PENDING_LINK_TTL_MS = 5 * 60 * 1000;
 const UNBRIDGED_REPLY_LINE = "-# Unbridged message";
 
+const bridgeLocks = new Map<string, Promise<void>>();
+
+async function withBridgeLock<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const previous = bridgeLocks.get(key);
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous ? previous.then(() => current) : current;
+  bridgeLocks.set(key, tail);
+
+  if (previous) await previous;
+  try {
+    return await work();
+  } finally {
+    release();
+    if (bridgeLocks.get(key) === tail) {
+      bridgeLocks.delete(key);
+    }
+  }
+}
+
+function channelLockKey(platform: Platform, channelId: string): string {
+  return `channel:${platform}:${channelId}`;
+}
+
+function webhookLockKey(platform: Platform, channelId: string): string {
+  return `webhook:${platform}:${channelId}`;
+}
+
+function linkGroupLockKey(linkGroup: string): string {
+  return `group:${linkGroup}`;
+}
+
 export function ensureBridge(sql: SqlStorage): void {
   sql.exec(
     `CREATE TABLE IF NOT EXISTS bridge_links (
@@ -325,89 +359,92 @@ export async function relayDiscordCreate(
 ): Promise<string> {
   if (!bridgeEnabled(env)) return "disabled";
   if (!message.channel_id) return "no-channel";
+  const channelId = message.channel_id;
 
-  const mapping = bridgeChannel(env, "discord", message.channel_id);
+  const mapping = bridgeChannel(env, "discord", channelId);
   if (!mapping) return "unmapped";
 
   if (!isBridgeableDiscord(message)) {
-    recordCursor(sql, "discord", message.channel_id, message.id);
+    recordCursor(sql, "discord", channelId, message.id);
     return "ignored";
   }
 
-  const reservation = reserveLink(sql, "discord", message.id, "fluxer", mapping.fluxer, {
-    sourceChannelId: message.channel_id,
-  });
-  if (!reservation.reserved) {
-    recordCursor(sql, "discord", message.channel_id, message.id);
-    return "duplicate";
-  }
+  return withBridgeLock(channelLockKey("fluxer", mapping.fluxer), async () => {
+    const reservation = reserveLink(sql, "discord", message.id, "fluxer", mapping.fluxer, {
+      sourceChannelId: channelId,
+    });
+    if (!reservation.reserved) {
+      recordCursor(sql, "discord", channelId, message.id);
+      return "duplicate";
+    }
 
-  const linkGroup = reservation.link.linkGroup;
-  try {
-    const content = message.content ?? "";
-    const { files, skipped } = await downloadFiles(message.attachments);
-    if (!content.trim() && files.length === 0) {
-      if (skipped === 0) {
-        recordCursor(sql, "discord", message.channel_id, message.id);
-        return "empty";
+    const linkGroup = reservation.link.linkGroup;
+    try {
+      const content = message.content ?? "";
+      const { files, skipped } = await downloadFiles(message.attachments);
+      if (!content.trim() && files.length === 0) {
+        if (skipped === 0) {
+          recordCursor(sql, "discord", channelId, message.id);
+          return "empty";
+        }
       }
+
+      const webhook = await fluxerWebhook(env, sql, mapping);
+      if (!webhook) return "no-webhook";
+
+      const payload: Record<string, unknown> = {
+        allowed_mentions: {},
+        nonce: message.id,
+        username: discordName(message),
+      };
+
+      const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
+      const replyId = message.message_reference?.message_id;
+      const replyTarget = replyId ? resolveFluxerReplyTarget(sql, replyId, mapping) : null;
+      const contentFor = (fallback: boolean): string =>
+        clip(withReplyLine(text, fallback ? UNBRIDGED_REPLY_LINE : ""), FLUXER_LIMIT);
+
+      const clipped = contentFor(Boolean(replyId && !replyTarget));
+      if (clipped) payload.content = clipped;
+      if (files.length > 0) {
+        payload.attachments = files.map((file, id) => ({
+          id,
+          filename: file.filename,
+          content_type: file.type,
+          size: file.data.byteLength,
+        }));
+      }
+
+      const avatar = discordAvatar(message);
+      if (avatar) payload.avatar_url = avatar;
+
+      if (replyTarget) payload.message_reference = { message_id: replyTarget.messageId };
+
+      let sent = await executeRelay("fluxer", env, sql, mapping.fluxer, webhook, payload, files);
+      if (
+        !sent.response.ok &&
+        payload.message_reference &&
+        (await isMissingReferenceResponse(sent.response))
+      ) {
+        delete payload.message_reference;
+        const retryContent = contentFor(true);
+        if (retryContent) payload.content = retryContent;
+        else delete payload.content;
+        sent = await executeRelay("fluxer", env, sql, mapping.fluxer, sent.webhook, payload, files);
+      }
+      if (!sent.response.ok) throw new Error(`fluxer webhook ${sent.response.status}`);
+
+      const created = (await sent.response.json()) as FluxerMessage;
+      if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
+        throw new Error("bridge link reservation expired");
+      }
+    } finally {
+      releaseLink(sql, linkGroup);
     }
 
-    const webhook = await fluxerWebhook(env, sql, mapping);
-    if (!webhook) return "no-webhook";
-
-    const payload: Record<string, unknown> = {
-      allowed_mentions: {},
-      nonce: message.id,
-      username: discordName(message),
-    };
-
-    const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
-    const replyId = message.message_reference?.message_id;
-    const replyTarget = replyId ? resolveFluxerReplyTarget(sql, replyId, mapping) : null;
-    const contentFor = (fallback: boolean): string =>
-      clip(withReplyLine(text, fallback ? UNBRIDGED_REPLY_LINE : ""), FLUXER_LIMIT);
-
-    const clipped = contentFor(Boolean(replyId && !replyTarget));
-    if (clipped) payload.content = clipped;
-    if (files.length > 0) {
-      payload.attachments = files.map((file, id) => ({
-        id,
-        filename: file.filename,
-        content_type: file.type,
-        size: file.data.byteLength,
-      }));
-    }
-
-    const avatar = discordAvatar(message);
-    if (avatar) payload.avatar_url = avatar;
-
-    if (replyTarget) payload.message_reference = { message_id: replyTarget.messageId };
-
-    let sent = await executeRelay("fluxer", env, sql, mapping.fluxer, webhook, payload, files);
-    if (
-      !sent.response.ok &&
-      payload.message_reference &&
-      (await isMissingReferenceResponse(sent.response))
-    ) {
-      delete payload.message_reference;
-      const retryContent = contentFor(true);
-      if (retryContent) payload.content = retryContent;
-      else delete payload.content;
-      sent = await executeRelay("fluxer", env, sql, mapping.fluxer, sent.webhook, payload, files);
-    }
-    if (!sent.response.ok) throw new Error(`fluxer webhook ${sent.response.status}`);
-
-    const created = (await sent.response.json()) as FluxerMessage;
-    if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
-      throw new Error("bridge link reservation expired");
-    }
-  } finally {
-    releaseLink(sql, linkGroup);
-  }
-
-  recordCursor(sql, "discord", message.channel_id, message.id);
-  return "relayed";
+    recordCursor(sql, "discord", channelId, message.id);
+    return "relayed";
+  });
 }
 
 export async function relayFluxerCreate(
@@ -417,67 +454,80 @@ export async function relayFluxerCreate(
 ): Promise<string> {
   if (!bridgeEnabled(env)) return "disabled";
   if (!message.channel_id) return "no-channel";
+  const channelId = message.channel_id;
 
-  const mapping = bridgeChannel(env, "fluxer", message.channel_id);
+  const mapping = bridgeChannel(env, "fluxer", channelId);
   if (!mapping) return "unmapped";
 
   if (!isBridgeableFluxer(message)) {
-    recordCursor(sql, "fluxer", message.channel_id, message.id);
+    recordCursor(sql, "fluxer", channelId, message.id);
     return "ignored";
   }
 
-  const reservation = reserveLink(sql, "fluxer", message.id, "discord", mapping.discord, {
-    sourceChannelId: message.channel_id,
-  });
-  if (!reservation.reserved) {
-    recordCursor(sql, "fluxer", message.channel_id, message.id);
-    return "duplicate";
-  }
+  return withBridgeLock(channelLockKey("discord", mapping.discord), async () => {
+    const reservation = reserveLink(sql, "fluxer", message.id, "discord", mapping.discord, {
+      sourceChannelId: channelId,
+    });
+    if (!reservation.reserved) {
+      recordCursor(sql, "fluxer", channelId, message.id);
+      return "duplicate";
+    }
 
-  const linkGroup = reservation.link.linkGroup;
-  try {
-    const content = message.content ?? "";
-    const { files, skipped } = await downloadFiles(message.attachments);
-    if (!content.trim() && files.length === 0) {
-      if (skipped === 0) {
-        recordCursor(sql, "fluxer", message.channel_id, message.id);
-        return "empty";
+    const linkGroup = reservation.link.linkGroup;
+    try {
+      const content = message.content ?? "";
+      const { files, skipped } = await downloadFiles(message.attachments);
+      if (!content.trim() && files.length === 0) {
+        if (skipped === 0) {
+          recordCursor(sql, "fluxer", channelId, message.id);
+          return "empty";
+        }
       }
+
+      const webhook = await discordWebhook(env, sql, mapping);
+      if (!webhook) return "no-webhook";
+
+      const payload: Record<string, unknown> = {
+        allowed_mentions: { parse: [] },
+        username: fluxerName(message),
+      };
+
+      const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
+      const replyId = message.message_reference?.message_id;
+      const replyHeader = replyId
+        ? await fluxerReplyHeader(message, replyId, env, sql, mapping)
+        : "";
+      const clipped = clip(withReplyLine(text, replyHeader), DISCORD_LIMIT);
+      if (clipped) payload.content = clipped;
+      if (files.length > 0) {
+        payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
+      }
+
+      const avatar = fluxerAvatar(message, env);
+      if (avatar) payload.avatar_url = avatar;
+
+      const sent = await executeRelay(
+        "discord",
+        env,
+        sql,
+        mapping.discord,
+        webhook,
+        payload,
+        files,
+      );
+      if (!sent.response.ok) throw new Error(`discord webhook ${sent.response.status}`);
+
+      const created = (await sent.response.json()) as { id: string };
+      if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
+        throw new Error("bridge link reservation expired");
+      }
+    } finally {
+      releaseLink(sql, linkGroup);
     }
 
-    const webhook = await discordWebhook(env, sql, mapping);
-    if (!webhook) return "no-webhook";
-
-    const payload: Record<string, unknown> = {
-      allowed_mentions: { parse: [] },
-      username: fluxerName(message),
-    };
-
-    const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
-    const replyId = message.message_reference?.message_id;
-    const replyHeader = replyId ? await fluxerReplyHeader(message, replyId, env, sql, mapping) : "";
-    const clipped = clip(withReplyLine(text, replyHeader), DISCORD_LIMIT);
-    if (clipped) payload.content = clipped;
-    if (files.length > 0) {
-      payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
-    }
-
-    const avatar = fluxerAvatar(message, env);
-    if (avatar) payload.avatar_url = avatar;
-
-    const sent = await executeRelay("discord", env, sql, mapping.discord, webhook, payload, files);
-    if (!sent.response.ok) throw new Error(`discord webhook ${sent.response.status}`);
-
-    const created = (await sent.response.json()) as { id: string };
-    if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
-      throw new Error("bridge link reservation expired");
-    }
-  } finally {
-    releaseLink(sql, linkGroup);
-  }
-
-  recordCursor(sql, "fluxer", message.channel_id, message.id);
-  return "relayed";
+    recordCursor(sql, "fluxer", channelId, message.id);
+    return "relayed";
+  });
 }
 
 export async function relayDiscordUpdate(
@@ -487,33 +537,38 @@ export async function relayDiscordUpdate(
 ): Promise<string> {
   if (!bridgeEnabled(env) || !isBridgeableDiscord(message)) return "ignored";
 
-  const link = linkFor(sql, "discord", message.id);
-  if (!link || link.status !== "active" || link.target !== "fluxer") return "unmapped";
+  const initial = linkFor(sql, "discord", message.id);
+  if (!initial || initial.status !== "active" || initial.target !== "fluxer") return "unmapped";
 
-  const webhook = link.webhook ?? (await fluxerWebhookForChannel(env, sql, link.targetChannelId));
-  if (!webhook) return "no-webhook";
+  return withBridgeLock(channelLockKey("fluxer", initial.targetChannelId), async () => {
+    const link = linkFor(sql, "discord", message.id);
+    if (!link || link.status !== "active" || link.target !== "fluxer") return "unmapped";
 
-  const content = message.content ?? "";
-  let skipped = 0;
-  if (message.attachments !== undefined && message.attachments !== null) {
-    // Fluxer's documented webhook edit schema accepts only content, embeds,
-    // flags and allowed_mentions; it cannot update attachments. Preserve the
-    // target's existing attachments and only reflect download omissions.
-    ({ skipped } = await downloadFiles(message.attachments));
-  }
-  const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
-  const clipped = clip(text, FLUXER_LIMIT);
+    const webhook = link.webhook ?? (await fluxerWebhookForChannel(env, sql, link.targetChannelId));
+    if (!webhook) return "no-webhook";
 
-  const response = await editFluxerWebhookMessage(env, webhook, link.targetMessageId, {
-    content: clipped,
-    allowed_mentions: {},
+    const content = message.content ?? "";
+    let skipped = 0;
+    if (message.attachments !== undefined && message.attachments !== null) {
+      // Fluxer's documented webhook edit schema accepts only content, embeds,
+      // flags and allowed_mentions; it cannot update attachments. Preserve the
+      // target's existing attachments and only reflect download omissions.
+      ({ skipped } = await downloadFiles(message.attachments));
+    }
+    const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
+    const clipped = clip(text, FLUXER_LIMIT);
+
+    const response = await editFluxerWebhookMessage(env, webhook, link.targetMessageId, {
+      content: clipped,
+      allowed_mentions: {},
+    });
+    if (response.status === 404) {
+      deleteLink(sql, "discord", message.id);
+      return "missing";
+    }
+    if (!response.ok) throw new Error(`fluxer edit ${response.status}`);
+    return "edited";
   });
-  if (response.status === 404) {
-    deleteLink(sql, "discord", message.id);
-    return "missing";
-  }
-  if (!response.ok) throw new Error(`fluxer edit ${response.status}`);
-  return "edited";
 }
 
 export async function relayFluxerUpdate(
@@ -523,51 +578,57 @@ export async function relayFluxerUpdate(
 ): Promise<string> {
   if (!bridgeEnabled(env) || !isBridgeableFluxer(message)) return "ignored";
 
-  const link = linkFor(sql, "fluxer", message.id);
-  if (!link || link.status !== "active" || link.target !== "discord") return "unmapped";
+  const initial = linkFor(sql, "fluxer", message.id);
+  if (!initial || initial.status !== "active" || initial.target !== "discord") return "unmapped";
 
-  const webhook = link.webhook ?? (await discordWebhookForChannel(env, sql, link.targetChannelId));
-  if (!webhook) return "no-webhook";
+  return withBridgeLock(channelLockKey("discord", initial.targetChannelId), async () => {
+    const link = linkFor(sql, "fluxer", message.id);
+    if (!link || link.status !== "active" || link.target !== "discord") return "unmapped";
 
-  const mapping = bridgeChannel(env, "fluxer", message.channel_id ?? "") ??
-    bridgeChannels(env).find((channel) => channel.discord === link.targetChannelId) ?? {
-      discord: link.targetChannelId,
-      fluxer: message.channel_id ?? "",
+    const webhook =
+      link.webhook ?? (await discordWebhookForChannel(env, sql, link.targetChannelId));
+    if (!webhook) return "no-webhook";
+
+    const mapping = bridgeChannel(env, "fluxer", message.channel_id ?? "") ??
+      bridgeChannels(env).find((channel) => channel.discord === link.targetChannelId) ?? {
+        discord: link.targetChannelId,
+        fluxer: message.channel_id ?? "",
+      };
+
+    const content = message.content ?? "";
+    let files: BridgeFile[] = [];
+    let skipped = 0;
+    if (message.attachments !== undefined && message.attachments !== null) {
+      ({ files, skipped } = await downloadFiles(message.attachments));
+    }
+
+    const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
+    const replyId = message.message_reference?.message_id;
+    const replyHeader = replyId ? await fluxerReplyHeader(message, replyId, env, sql, mapping) : "";
+    const clipped = clip(withReplyLine(text, replyHeader), DISCORD_LIMIT);
+
+    const payload: Record<string, unknown> = {
+      content: clipped,
+      allowed_mentions: { parse: [] },
     };
+    if (message.attachments !== undefined && message.attachments !== null) {
+      payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
+    }
 
-  const content = message.content ?? "";
-  let files: BridgeFile[] = [];
-  let skipped = 0;
-  if (message.attachments !== undefined && message.attachments !== null) {
-    ({ files, skipped } = await downloadFiles(message.attachments));
-  }
-
-  const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
-  const replyId = message.message_reference?.message_id;
-  const replyHeader = replyId ? await fluxerReplyHeader(message, replyId, env, sql, mapping) : "";
-  const clipped = clip(withReplyLine(text, replyHeader), DISCORD_LIMIT);
-
-  const payload: Record<string, unknown> = {
-    content: clipped,
-    allowed_mentions: { parse: [] },
-  };
-  if (message.attachments !== undefined && message.attachments !== null) {
-    payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
-  }
-
-  const response = await editDiscordWebhookMessage(
-    env,
-    webhook,
-    link.targetMessageId,
-    payload,
-    files,
-  );
-  if (response.status === 404) {
-    deleteLink(sql, "fluxer", message.id);
-    return "missing";
-  }
-  if (!response.ok) throw new Error(`discord edit ${response.status}`);
-  return "edited";
+    const response = await editDiscordWebhookMessage(
+      env,
+      webhook,
+      link.targetMessageId,
+      payload,
+      files,
+    );
+    if (response.status === 404) {
+      deleteLink(sql, "fluxer", message.id);
+      return "missing";
+    }
+    if (!response.ok) throw new Error(`discord edit ${response.status}`);
+    return "edited";
+  });
 }
 
 export async function relayDiscordDelete(
@@ -589,7 +650,13 @@ export async function relayFluxerDelete(
 }
 
 type DeleteTarget =
-  | { kind: "webhook"; platform: Platform; webhook: StoredWebhook; messageId: string }
+  | {
+      kind: "webhook";
+      platform: Platform;
+      channelId: string;
+      webhook: StoredWebhook;
+      messageId: string;
+    }
   | { kind: "channel"; platform: Platform; channelId: string; messageId: string };
 
 async function relayDelete(
@@ -598,63 +665,76 @@ async function relayDelete(
   env: BridgeEnv,
   sql: SqlStorage,
 ): Promise<string> {
-  const link = linkFor(sql, platform, messageId);
-  if (!link || link.status !== "active") return "unmapped";
+  const initial = linkFor(sql, platform, messageId);
+  if (!initial || initial.status !== "active") return "unmapped";
 
-  const deletions: DeleteTarget[] = [];
-  for (const item of linksForGroup(sql, link.linkGroup)) {
-    if (item.status !== "active") continue;
+  return withBridgeLock(linkGroupLockKey(initial.linkGroup), async () => {
+    const link = linkFor(sql, platform, messageId);
+    if (!link || link.status !== "active") return "unmapped";
 
-    if (item.source === platform && item.sourceId === messageId) {
-      if (!item.targetMessageId) continue;
-      if (item.webhook) {
-        deletions.push({
-          kind: "webhook",
-          platform: item.target,
-          webhook: item.webhook,
-          messageId: item.targetMessageId,
-        });
-      } else {
+    const deletions: DeleteTarget[] = [];
+    for (const item of linksForGroup(sql, link.linkGroup)) {
+      if (item.status !== "active") continue;
+
+      if (item.source === platform && item.sourceId === messageId) {
+        if (!item.targetMessageId) continue;
+        if (item.webhook) {
+          deletions.push({
+            kind: "webhook",
+            platform: item.target,
+            channelId: item.targetChannelId,
+            webhook: item.webhook,
+            messageId: item.targetMessageId,
+          });
+        } else {
+          deletions.push({
+            kind: "channel",
+            platform: item.target,
+            channelId: item.targetChannelId,
+            messageId: item.targetMessageId,
+          });
+        }
+      } else if (item.target === platform && item.targetMessageId === messageId) {
+        const channelId = sourceChannelIdFor(env, item);
+        if (!channelId) {
+          throw new Error(`bridge source channel missing for ${item.source}:${item.sourceId}`);
+        }
         deletions.push({
           kind: "channel",
-          platform: item.target,
-          channelId: item.targetChannelId,
-          messageId: item.targetMessageId,
+          platform: item.source,
+          channelId,
+          messageId: item.sourceId,
         });
       }
-    } else if (item.target === platform && item.targetMessageId === messageId) {
-      const channelId = sourceChannelIdFor(env, item);
-      if (!channelId) {
-        throw new Error(`bridge source channel missing for ${item.source}:${item.sourceId}`);
-      }
-      deletions.push({
-        kind: "channel",
-        platform: item.source,
-        channelId,
-        messageId: item.sourceId,
+    }
+
+    if (deletions.length === 0) return "unmapped";
+
+    for (const deletion of deletions) {
+      await withBridgeLock(channelLockKey(deletion.platform, deletion.channelId), async () => {
+        const response =
+          deletion.kind === "webhook"
+            ? await deleteWebhookMessage(
+                deletion.platform,
+                env,
+                deletion.webhook,
+                deletion.messageId,
+              )
+            : await deleteChannelMessage(
+                deletion.platform,
+                env,
+                deletion.channelId,
+                deletion.messageId,
+              );
+        if (!response.ok && response.status !== 404) {
+          throw new Error(`${deletion.platform} delete ${response.status}`);
+        }
       });
     }
-  }
 
-  if (deletions.length === 0) return "unmapped";
-
-  for (const deletion of deletions) {
-    const response =
-      deletion.kind === "webhook"
-        ? await deleteWebhookMessage(deletion.platform, env, deletion.webhook, deletion.messageId)
-        : await deleteChannelMessage(
-            deletion.platform,
-            env,
-            deletion.channelId,
-            deletion.messageId,
-          );
-    if (!response.ok && response.status !== 404) {
-      throw new Error(`${deletion.platform} delete ${response.status}`);
-    }
-  }
-
-  deleteLinkGroup(sql, link.linkGroup);
-  return "deleted";
+    deleteLinkGroup(sql, link.linkGroup);
+    return "deleted";
+  });
 }
 
 function sourceChannelIdFor(env: BridgeEnv, link: Link): string | null {
@@ -1478,27 +1558,32 @@ async function fluxerWebhookForChannel(
   const cached = cachedWebhook(sql, "fluxer", channelId);
   if (cached) return { ...cached, channel_id: channelId };
 
-  if (configured) {
-    const parsed = webhookFromUrl(configured);
-    if (parsed) {
-      saveWebhook(sql, "fluxer", channelId, parsed);
-      return { ...parsed, channel_id: channelId };
+  return withBridgeLock(webhookLockKey("fluxer", channelId), async () => {
+    const existing = cachedWebhook(sql, "fluxer", channelId);
+    if (existing) return { ...existing, channel_id: channelId };
+
+    if (configured) {
+      const parsed = webhookFromUrl(configured);
+      if (parsed) {
+        saveWebhook(sql, "fluxer", channelId, parsed);
+        return { ...parsed, channel_id: channelId };
+      }
     }
-  }
 
-  if (!env.FLUXER_BOT_TOKEN) return null;
+    if (!env.FLUXER_BOT_TOKEN) return null;
 
-  const response = await createFluxerWebhook(env, channelId, { name: "mao bridge" });
-  if (!response.ok) {
-    console.error("bridge: could not create a Fluxer webhook", response.status);
-    return null;
-  }
+    const response = await createFluxerWebhook(env, channelId, { name: "mao bridge" });
+    if (!response.ok) {
+      console.error("bridge: could not create a Fluxer webhook", response.status);
+      return null;
+    }
 
-  const created = (await response.json()) as { id?: string; token?: string };
-  if (typeof created.id !== "string" || typeof created.token !== "string") return null;
+    const created = (await response.json()) as { id?: string; token?: string };
+    if (typeof created.id !== "string" || typeof created.token !== "string") return null;
 
-  saveWebhook(sql, "fluxer", channelId, { id: created.id, token: created.token });
-  return { id: created.id, token: created.token, channel_id: channelId };
+    saveWebhook(sql, "fluxer", channelId, { id: created.id, token: created.token });
+    return { id: created.id, token: created.token, channel_id: channelId };
+  });
 }
 
 async function discordWebhook(
@@ -1518,25 +1603,30 @@ async function discordWebhookForChannel(
   const cached = cachedWebhook(sql, "discord", channelId);
   if (cached) return cached;
 
-  if (configured) {
-    const parsed = webhookFromUrl(configured);
-    if (parsed) {
-      saveWebhook(sql, "discord", channelId, parsed);
-      return parsed;
+  return withBridgeLock(webhookLockKey("discord", channelId), async () => {
+    const existing = cachedWebhook(sql, "discord", channelId);
+    if (existing) return existing;
+
+    if (configured) {
+      const parsed = webhookFromUrl(configured);
+      if (parsed) {
+        saveWebhook(sql, "discord", channelId, parsed);
+        return parsed;
+      }
     }
-  }
 
-  const response = await createDiscordWebhook(env, channelId, { name: "mao bridge" });
-  if (!response.ok) {
-    console.error("bridge: could not create a Discord webhook", response.status);
-    return null;
-  }
+    const response = await createDiscordWebhook(env, channelId, { name: "mao bridge" });
+    if (!response.ok) {
+      console.error("bridge: could not create a Discord webhook", response.status);
+      return null;
+    }
 
-  const created = (await response.json()) as { id?: string; token?: string };
-  if (typeof created.id !== "string" || typeof created.token !== "string") return null;
+    const created = (await response.json()) as { id?: string; token?: string };
+    if (typeof created.id !== "string" || typeof created.token !== "string") return null;
 
-  saveWebhook(sql, "discord", channelId, { id: created.id, token: created.token });
-  return { id: created.id, token: created.token };
+    saveWebhook(sql, "discord", channelId, { id: created.id, token: created.token });
+    return { id: created.id, token: created.token };
+  });
 }
 
 async function executeRelay(

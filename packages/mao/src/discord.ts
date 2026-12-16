@@ -1,3 +1,5 @@
+import { fetchWithRetry, type RetryOptions } from "./retry.ts";
+
 const API = "https://discord.com/api/v10";
 const USER_AGENT = "DiscordBot (https://mangowm.github.io, 1.0)";
 
@@ -29,6 +31,7 @@ export type CallInit = Omit<RequestInit, "headers"> & {
   quiet?: boolean;
   auth?: boolean;
   headers?: Record<string, string>;
+  retry?: RetryOptions | false;
 };
 
 export type DiscordWebhook = {
@@ -37,17 +40,21 @@ export type DiscordWebhook = {
 };
 
 export async function call(env: DiscordEnv, path: string, init: CallInit = {}): Promise<Response> {
-  const { quiet = false, auth = true, ...request } = init;
+  const { quiet = false, auth = true, retry, ...request } = init;
   const multipart = request.body instanceof FormData;
-  const response = await fetch(`${API}${path}`, {
-    ...request,
-    headers: {
-      ...(auth ? { authorization: `Bot ${env.DISCORD_BOT_TOKEN}` } : {}),
-      "user-agent": USER_AGENT,
-      ...(request.body && !multipart ? { "content-type": "application/json" } : {}),
-      ...request.headers,
+  const response = await fetchWithRetry(
+    `${API}${path}`,
+    {
+      ...request,
+      headers: {
+        ...(auth ? { authorization: `Bot ${env.DISCORD_BOT_TOKEN}` } : {}),
+        "user-agent": USER_AGENT,
+        ...(request.body && !multipart ? { "content-type": "application/json" } : {}),
+        ...request.headers,
+      },
     },
-  });
+    retry,
+  );
 
   if (!response.ok && !quiet) {
     const detail = await response

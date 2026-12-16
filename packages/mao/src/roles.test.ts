@@ -3,6 +3,9 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { handle } from "./app.ts";
 import { buildRoleComponents, parseRoleId } from "./roles.ts";
+import { configureRetry } from "./retry.ts";
+
+configureRetry({ baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} });
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
 const publicKeyHex = Buffer.from(publicKey.export({ format: "jwk" }).x!, "base64url").toString(

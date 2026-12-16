@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   bridgeChannel,
   bridgeChannels,
@@ -34,6 +34,7 @@ import {
   type BridgeEnv,
   type Link,
 } from "./bridge.ts";
+import { configureRetry, resetRetry } from "./retry.ts";
 
 const env = {
   DISCORD_BOT_TOKEN: "discord-token",
@@ -197,7 +198,11 @@ function stubBridgeFetch(
     fluxerSend?: (body: Record<string, unknown>, attempt: number) => Response | undefined;
     fluxerMessage?: (channelId: string, messageId: string) => Response | undefined;
     fluxerWebhookCreate?: (attempt: number) => Response | undefined;
-    customFetch?: (url: string, init?: RequestInit, calls?: FetchCall[]) => Response | undefined;
+    customFetch?: (
+      url: string,
+      init?: RequestInit,
+      calls?: FetchCall[],
+    ) => Response | undefined | Promise<Response | undefined>;
   } = {},
 ): FetchCall[] {
   const calls: FetchCall[] = [];
@@ -208,7 +213,7 @@ function stubBridgeFetch(
       const url = urlOf(input);
       calls.push({ url, init });
 
-      const custom = options.customFetch?.(url, init, calls);
+      const custom = await options.customFetch?.(url, init, calls);
       if (custom) return custom;
 
       if (url === "https://fluxer.com/.well-known/fluxer") {
@@ -258,7 +263,12 @@ function stubBridgeFetch(
 const sendCalls = (calls: FetchCall[]) =>
   calls.filter((call) => /\/webhooks\/[^/]+\/[^/]+\?wait=true$/.test(call.url));
 
+beforeEach(() => {
+  configureRetry({ attempts: 3, baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} });
+});
+
 afterEach(() => {
+  resetRetry();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -518,6 +528,252 @@ describe("bridge create relays", () => {
     await expect(relayDiscordDelete({ id: "4001" }, env, sql)).resolves.toBe("deleted");
     expect(linkFor(sql, "discord", "4001")).toBeNull();
     expect(linkFor(sql, "fluxer", "5001")).toBeNull();
+  });
+
+  it("retries a rate-limited webhook send before finalizing the link", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch({
+      fluxerSend: (_body, attempt) => (attempt === 1 ? json({ retry_after: 1 }, 429) : undefined),
+    });
+
+    await expect(
+      relayDiscordCreate(
+        {
+          id: "1501",
+          channel_id: "123456789012345678",
+          content: "slow down",
+          author: { username: "alice" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    expect(sendCalls(calls)).toHaveLength(2);
+    expect(linkFor(sql, "discord", "1501")).toMatchObject({
+      status: "active",
+      targetMessageId: "fluxer-created",
+    });
+    expect(
+      calls.filter(
+        (call) =>
+          call.url === "https://fluxer.test/api/channels/223456789012345678/webhooks" &&
+          call.init?.method === "POST",
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe("bridge serialization", () => {
+  it("creates only one webhook for concurrent relays to the same channel", async () => {
+    const { sql } = memorySql();
+    const webhookUrl = "https://fluxer.test/api/channels/223456789012345678/webhooks";
+    let creates = 0;
+    let createStarted!: () => void;
+    let releaseCreate!: () => void;
+    const started = new Promise<void>((resolve) => {
+      createStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseCreate = resolve;
+    });
+    const calls = stubBridgeFetch({
+      customFetch: async (url) => {
+        if (url === webhookUrl) {
+          creates += 1;
+          createStarted();
+          await gate;
+          return json({ id: "fluxer-hook", token: "fluxer-secret" });
+        }
+        return undefined;
+      },
+    });
+
+    const first = relayDiscordCreate(
+      {
+        id: "1101",
+        channel_id: "123456789012345678",
+        content: "one",
+        author: { username: "alice" },
+      },
+      env,
+      sql,
+    );
+    const second = relayDiscordCreate(
+      {
+        id: "1102",
+        channel_id: "123456789012345678",
+        content: "two",
+        author: { username: "alice" },
+      },
+      env,
+      sql,
+    );
+
+    await started;
+    expect(creates).toBe(1);
+    releaseCreate();
+    await expect(Promise.all([first, second])).resolves.toEqual(["relayed", "relayed"]);
+    expect(creates).toBe(1);
+    expect(
+      calls.filter((call) => call.url === webhookUrl && call.init?.method === "POST"),
+    ).toHaveLength(1);
+  });
+
+  it("serializes concurrent sends to the same target channel", async () => {
+    const { sql } = memorySql();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let sends = 0;
+    let sendStarted!: () => void;
+    let releaseSend!: () => void;
+    const started = new Promise<void>((resolve) => {
+      sendStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseSend = resolve;
+    });
+    const calls = stubBridgeFetch({
+      customFetch: async (url) => {
+        if (url.startsWith("https://fluxer.test/api/webhooks/")) {
+          sends += 1;
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          if (sends === 1) {
+            sendStarted();
+            await gate;
+          }
+          inFlight -= 1;
+          return json({ id: `fluxer-created-${sends}` });
+        }
+        return undefined;
+      },
+    });
+
+    const first = relayDiscordCreate(
+      {
+        id: "1201",
+        channel_id: "123456789012345678",
+        content: "one",
+        author: { username: "alice" },
+      },
+      env,
+      sql,
+    );
+    const second = relayDiscordCreate(
+      {
+        id: "1202",
+        channel_id: "123456789012345678",
+        content: "two",
+        author: { username: "alice" },
+      },
+      env,
+      sql,
+    );
+
+    await started;
+    expect(sends).toBe(1);
+    expect(inFlight).toBe(1);
+    releaseSend();
+    await expect(Promise.all([first, second])).resolves.toEqual(["relayed", "relayed"]);
+    expect(sends).toBe(2);
+    expect(maxInFlight).toBe(1);
+    expect(sendCalls(calls)).toHaveLength(2);
+  });
+
+  it("serializes edits and creates targeting the same channel", async () => {
+    const { sql } = memorySql();
+    saveLink(sql, "discord", "1301", "fluxer", "223456789012345678", "1302", {
+      id: "fluxer-hook",
+      token: "fluxer-secret",
+    });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let requests = 0;
+    let requestStarted!: () => void;
+    let releaseRequest!: () => void;
+    const started = new Promise<void>((resolve) => {
+      requestStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseRequest = resolve;
+    });
+    stubBridgeFetch({
+      customFetch: async (url, init) => {
+        if (url.startsWith("https://fluxer.test/api/webhooks/")) {
+          requests += 1;
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          if (requests === 1) {
+            requestStarted();
+            await gate;
+          }
+          inFlight -= 1;
+          return json({ id: init?.method === "POST" ? "fluxer-created-1303" : "edited" });
+        }
+        return undefined;
+      },
+    });
+
+    const edit = relayDiscordUpdate({ id: "1301", content: "edited" }, env, sql);
+    const create = relayDiscordCreate(
+      {
+        id: "1303",
+        channel_id: "123456789012345678",
+        content: "new",
+        author: { username: "alice" },
+      },
+      env,
+      sql,
+    );
+
+    await started;
+    expect(requests).toBe(1);
+    expect(inFlight).toBe(1);
+    releaseRequest();
+    await expect(Promise.all([edit, create])).resolves.toEqual(["edited", "relayed"]);
+    expect(requests).toBe(2);
+    expect(maxInFlight).toBe(1);
+  });
+
+  it("releases the channel lock when a relay fails so queued work proceeds", async () => {
+    const { sql } = memorySql();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const calls = stubBridgeFetch({
+      fluxerSend: (body) =>
+        body.nonce === "1401" ? new Response("down", { status: 500 }) : undefined,
+    });
+
+    const first = relayDiscordCreate(
+      {
+        id: "1401",
+        channel_id: "123456789012345678",
+        content: "fails",
+        author: { username: "alice" },
+      },
+      env,
+      sql,
+    );
+    const second = relayDiscordCreate(
+      {
+        id: "1402",
+        channel_id: "123456789012345678",
+        content: "succeeds",
+        author: { username: "alice" },
+      },
+      env,
+      sql,
+    );
+
+    await expect(first).rejects.toThrow("fluxer webhook 500");
+    await expect(second).resolves.toBe("relayed");
+    expect(linkFor(sql, "discord", "1401")).toBeNull();
+    expect(linkFor(sql, "discord", "1402")).toMatchObject({
+      status: "active",
+      targetMessageId: "fluxer-created",
+    });
+    expect(sendCalls(calls)).toHaveLength(4);
+    expect(errors).toHaveBeenCalled();
   });
 });
 
@@ -1705,6 +1961,7 @@ describe("bridge catch-up", () => {
 
   it("does not treat malformed or non-2xx pages as empty success", async () => {
     const { sql } = memorySql();
+    configureRetry({ attempts: 1 });
     vi.spyOn(console, "error").mockImplementation(() => {});
     recordCursor(sql, "discord", catchUpChannel, "4000");
     const responses = [
