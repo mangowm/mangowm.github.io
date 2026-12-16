@@ -150,6 +150,14 @@ export function listMessages(
   });
 }
 
+export function getMessage(
+  env: FluxerEnv,
+  channelId: string,
+  messageId: string,
+): Promise<Response> {
+  return call(env, `/channels/${channelId}/messages/${messageId}`, { quiet: true });
+}
+
 export function createWebhook(env: FluxerEnv, channelId: string, body: unknown): Promise<Response> {
   return call(env, `/channels/${channelId}/webhooks`, {
     method: "POST",

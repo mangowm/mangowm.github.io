@@ -11,6 +11,7 @@ import {
   deleteWebhookMessage as deleteFluxerWebhookMessage,
   editWebhookMessage as editFluxerWebhookMessage,
   executeWebhook as executeFluxerWebhook,
+  getMessage as getFluxerMessage,
   listMessages as listFluxerMessages,
   type FluxerMessage,
   type FluxerWebhook,
@@ -117,6 +118,7 @@ const FLUXER_LIMIT = 4_000;
 const CHANNEL_ID = /^\d{5,22}$/;
 const BRIDGE_SCHEMA_VERSION = 1;
 export const PENDING_LINK_TTL_MS = 5 * 60 * 1000;
+const UNBRIDGED_REPLY_LINE = "-# Unbridged message";
 
 export function ensureBridge(sql: SqlStorage): void {
   sql.exec(
@@ -312,7 +314,12 @@ export async function relayDiscordCreate(
     };
 
     const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
-    const clipped = clip(text, FLUXER_LIMIT);
+    const replyId = message.message_reference?.message_id;
+    const replyTarget = replyId ? resolveFluxerReplyTarget(sql, replyId, mapping) : null;
+    const contentFor = (fallback: boolean): string =>
+      clip(withReplyLine(text, fallback ? UNBRIDGED_REPLY_LINE : ""), FLUXER_LIMIT);
+
+    const clipped = contentFor(Boolean(replyId && !replyTarget));
     if (clipped) payload.content = clipped;
     if (files.length > 0) {
       payload.attachments = files.map((file, id) => ({
@@ -326,13 +333,20 @@ export async function relayDiscordCreate(
     const avatar = discordAvatar(message);
     if (avatar) payload.avatar_url = avatar;
 
-    const reply = message.message_reference?.message_id;
-    const link = reply ? linkFor(sql, "discord", reply) : null;
-    if (link && link.status === "active" && link.targetChannelId === mapping.fluxer) {
-      payload.message_reference = { message_id: link.targetMessageId };
-    }
+    if (replyTarget) payload.message_reference = { message_id: replyTarget.messageId };
 
-    const sent = await executeRelay("fluxer", env, sql, mapping.fluxer, webhook, payload, files);
+    let sent = await executeRelay("fluxer", env, sql, mapping.fluxer, webhook, payload, files);
+    if (
+      !sent.response.ok &&
+      payload.message_reference &&
+      (await isMissingReferenceResponse(sent.response))
+    ) {
+      delete payload.message_reference;
+      const retryContent = contentFor(true);
+      if (retryContent) payload.content = retryContent;
+      else delete payload.content;
+      sent = await executeRelay("fluxer", env, sql, mapping.fluxer, sent.webhook, payload, files);
+    }
     if (!sent.response.ok) throw new Error(`fluxer webhook ${sent.response.status}`);
 
     const created = (await sent.response.json()) as FluxerMessage;
@@ -389,7 +403,9 @@ export async function relayFluxerCreate(
     };
 
     const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
-    const clipped = clip(text, DISCORD_LIMIT);
+    const replyId = message.message_reference?.message_id;
+    const replyHeader = replyId ? await fluxerReplyHeader(message, replyId, env, sql, mapping) : "";
+    const clipped = clip(withReplyLine(text, replyHeader), DISCORD_LIMIT);
     if (clipped) payload.content = clipped;
     if (files.length > 0) {
       payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
@@ -1107,6 +1123,9 @@ async function executeRelay(
 
   // A moderator may delete the bridge webhook. Recreate it once and retry.
   if (first.status !== 404) return { response: first, webhook };
+  // Fluxer also reports a missing message_reference as 404. Keep the webhook
+  // in that case so the caller can retry the message without the reference.
+  if (await isMissingReferenceResponse(first)) return { response: first, webhook };
 
   forgetWebhook(sql, platform, channelId);
   const replacement = await webhookFor(platform, env, sql, channelId);
@@ -1184,6 +1203,189 @@ function saveWebhook(
     webhook.id,
     webhook.token,
   );
+}
+
+type ResolvedReplyTarget = { channelId: string; messageId: string };
+
+function resolveFluxerReplyTarget(
+  sql: SqlStorage,
+  refId: string,
+  mapping: BridgeChannel,
+): ResolvedReplyTarget | null {
+  const linkGroup = linkGroupFor(sql, "discord", refId);
+  if (!linkGroup) return null;
+
+  for (const link of linksForGroup(sql, linkGroup)) {
+    if (link.status !== "active") continue;
+
+    if (
+      link.source === "discord" &&
+      link.sourceId === refId &&
+      link.target === "fluxer" &&
+      link.targetChannelId === mapping.fluxer &&
+      link.targetMessageId
+    ) {
+      return { channelId: link.targetChannelId, messageId: link.targetMessageId };
+    }
+
+    if (
+      link.source === "fluxer" &&
+      link.target === "discord" &&
+      link.targetMessageId === refId &&
+      link.targetChannelId === mapping.discord &&
+      link.sourceId
+    ) {
+      return { channelId: mapping.fluxer, messageId: link.sourceId };
+    }
+  }
+
+  return null;
+}
+
+function resolveDiscordReplyTarget(
+  sql: SqlStorage,
+  refId: string,
+  mapping: BridgeChannel,
+): ResolvedReplyTarget | null {
+  const linkGroup = linkGroupFor(sql, "fluxer", refId);
+  if (!linkGroup) return null;
+
+  for (const link of linksForGroup(sql, linkGroup)) {
+    if (link.status !== "active") continue;
+
+    if (
+      link.source === "discord" &&
+      link.target === "fluxer" &&
+      link.targetMessageId === refId &&
+      link.targetChannelId === mapping.fluxer &&
+      link.sourceId
+    ) {
+      return { channelId: mapping.discord, messageId: link.sourceId };
+    }
+
+    if (
+      link.source === "fluxer" &&
+      link.sourceId === refId &&
+      link.target === "discord" &&
+      link.targetChannelId === mapping.discord &&
+      link.targetMessageId
+    ) {
+      return { channelId: link.targetChannelId, messageId: link.targetMessageId };
+    }
+  }
+
+  return null;
+}
+
+async function fluxerReplyHeader(
+  message: FluxerMessage,
+  refId: string,
+  env: BridgeEnv,
+  sql: SqlStorage,
+  mapping: BridgeChannel,
+): Promise<string> {
+  const discordTarget = resolveDiscordReplyTarget(sql, refId, mapping);
+  const referenced = await fetchFluxerMessage(env, message.channel_id, refId);
+
+  if (referenced) {
+    const author = sanitizeReplyText(fluxerName(referenced));
+    const excerpt = replyExcerpt(referenced);
+    const url = fluxerMessageUrl(referenced, message.channel_id);
+    const body = url ? `[${escapeLinkLabel(excerpt)}](<${url}>)` : excerpt;
+    return `-# Replying to ${author}: ${body}`;
+  }
+
+  if (discordTarget) return "-# Replying to *original message*";
+  return UNBRIDGED_REPLY_LINE;
+}
+
+async function fetchFluxerMessage(
+  env: BridgeEnv,
+  channelId: string | undefined,
+  messageId: string,
+): Promise<FluxerMessage | null> {
+  if (!channelId) return null;
+  try {
+    const response = await getFluxerMessage(env, channelId, messageId);
+    if (!response.ok) return null;
+    const body = (await response.json().catch(() => null)) as unknown;
+    if (!isRecord(body) || typeof body.id !== "string") return null;
+    return body as FluxerMessage;
+  } catch (error) {
+    console.error("bridge: could not fetch replied Fluxer message", error);
+    return null;
+  }
+}
+
+function replyExcerpt(message: FluxerMessage): string {
+  const raw = sanitizeReplyText((message.content ?? "").replace(/\s+/g, " ").trim());
+  if (!raw) {
+    if ((message.attachments?.length ?? 0) > 0) return "*Attachment*";
+    return "*Empty message*";
+  }
+  return clip(raw, 80);
+}
+
+function sanitizeReplyText(value: string): string {
+  return value.replace(/@(everyone|here)/gi, "@\u200b$1").replace(/<@[!&]?\d+>/g, "@user");
+}
+
+function escapeLinkLabel(value: string): string {
+  return value.replace(/[\\[\]]/g, (char) => `\\${char}`);
+}
+
+function fluxerMessageUrl(message: FluxerMessage, fallbackChannelId?: string): string | null {
+  const channelId = message.channel_id ?? fallbackChannelId;
+  if (!message.guild_id || !channelId || !message.id) return null;
+  return `https://fluxer.com/channels/${encodeURIComponent(message.guild_id)}/${encodeURIComponent(channelId)}/${encodeURIComponent(message.id)}`;
+}
+
+function withReplyLine(text: string, line: string): string {
+  if (!line) return text;
+  return text ? `${line}\n${text}` : line;
+}
+
+async function isMissingReferenceResponse(response: Response): Promise<boolean> {
+  if (response.ok) return false;
+  if (response.status !== 400 && response.status !== 404 && response.status !== 422) return false;
+
+  const text = await response
+    .clone()
+    .text()
+    .catch(() => "");
+  if (!text) return false;
+
+  try {
+    const body = JSON.parse(text) as unknown;
+    if (!isRecord(body)) return false;
+
+    const rawCode = body.code;
+    const code =
+      typeof rawCode === "string"
+        ? rawCode.toUpperCase()
+        : typeof rawCode === "number"
+          ? String(rawCode)
+          : "";
+    if (code === "UNKNOWN_MESSAGE" || code === "MESSAGE_NOT_FOUND" || code === "10008") {
+      return true;
+    }
+
+    const error = typeof body.error === "string" ? body.error.toUpperCase() : "";
+    if (error === "UNKNOWN_MESSAGE" || error === "MESSAGE_NOT_FOUND") return true;
+
+    const message =
+      typeof body.message === "string"
+        ? body.message.toLowerCase()
+        : typeof body.error === "string"
+          ? body.error.toLowerCase()
+          : "";
+    return (
+      /\b(unknown|missing|not found)\b/.test(message) &&
+      /\b(message|reference|reply)\b/.test(message)
+    );
+  } catch {
+    return false;
+  }
 }
 
 function withOmittedNote(content: string, skipped: number): string {

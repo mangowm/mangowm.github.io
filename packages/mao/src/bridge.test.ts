@@ -177,13 +177,22 @@ const fluxerDiscovery = {
   },
 };
 
+function jsonBody(init?: RequestInit): Record<string, unknown> {
+  if (typeof init?.body !== "string") return {};
+  return JSON.parse(init.body) as Record<string, unknown>;
+}
+
 function stubBridgeFetch(
   options: {
     failFluxerSend?: boolean;
     failDiscordSend?: boolean;
+    fluxerSend?: (body: Record<string, unknown>, attempt: number) => Response | undefined;
+    fluxerMessage?: (channelId: string, messageId: string) => Response | undefined;
+    fluxerWebhookCreate?: (attempt: number) => Response | undefined;
   } = {},
 ): FetchCall[] {
   const calls: FetchCall[] = [];
+  let fluxerSendAttempts = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -194,10 +203,23 @@ function stubBridgeFetch(
         return json(fluxerDiscovery);
       }
       if (url === "https://fluxer.test/api/channels/223456789012345678/webhooks") {
+        const attempt = calls.filter((call) => call.url === url).length;
+        const custom = options.fluxerWebhookCreate?.(attempt);
+        if (custom) return custom;
         return json({ id: "fluxer-hook", token: "fluxer-secret" });
+      }
+      const fluxerMessage =
+        /^https:\/\/fluxer\.test\/api\/channels\/([^/]+)\/messages\/([^/]+)$/.exec(url);
+      if (fluxerMessage) {
+        const custom = options.fluxerMessage?.(fluxerMessage[1], fluxerMessage[2]);
+        if (custom) return custom;
+        return json({ message: "not found" }, 404);
       }
       if (url.startsWith("https://fluxer.test/api/webhooks/")) {
         if (options.failFluxerSend) return new Response("nope", { status: 500 });
+        fluxerSendAttempts += 1;
+        const custom = options.fluxerSend?.(jsonBody(init), fluxerSendAttempts);
+        if (custom) return custom;
         return json({ id: "fluxer-created" });
       }
       if (url === "https://discord.com/api/v10/channels/123456789012345678/webhooks") {
@@ -475,6 +497,261 @@ describe("bridge create relays", () => {
     await expect(relayDiscordDelete({ id: "4001" }, env, sql)).resolves.toBe("deleted");
     expect(linkFor(sql, "discord", "4001")).toBeNull();
     expect(linkFor(sql, "fluxer", "5001")).toBeNull();
+  });
+});
+
+describe("bridge reply handling", () => {
+  it("references the Fluxer copy when replying to a Discord original", async () => {
+    const { sql } = memorySql();
+    saveLink(sql, "discord", "7001", "fluxer", "223456789012345678", "7002", {
+      id: "fluxer-hook",
+      token: "fluxer-secret",
+    });
+    const calls = stubBridgeFetch();
+
+    await expect(
+      relayDiscordCreate(
+        {
+          id: "7100",
+          channel_id: "123456789012345678",
+          content: "replying",
+          author: { username: "alice" },
+          message_reference: { message_id: "7001" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    const body = jsonBody(sendCalls(calls)[0].init);
+    expect(body.message_reference).toEqual({ message_id: "7002" });
+    expect(body.content).toBe("replying");
+  });
+
+  it("references the Fluxer original when replying to its Discord copy", async () => {
+    const { sql } = memorySql();
+    saveLink(sql, "fluxer", "7201", "discord", "123456789012345678", "7202", {
+      id: "discord-hook",
+      token: "discord-secret",
+    });
+    const calls = stubBridgeFetch();
+
+    await expect(
+      relayDiscordCreate(
+        {
+          id: "7101",
+          channel_id: "123456789012345678",
+          content: "replying to the copy",
+          author: { username: "alice" },
+          message_reference: { message_id: "7202" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    const body = jsonBody(sendCalls(calls)[0].init);
+    expect(body.message_reference).toEqual({ message_id: "7201" });
+  });
+
+  it("falls back for unbridged, pending, deleted, and wrong-channel replies", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+    const reply = (id: string, ref: string) =>
+      relayDiscordCreate(
+        {
+          id,
+          channel_id: "123456789012345678",
+          content: `reply ${id}`,
+          author: { username: "alice" },
+          message_reference: { message_id: ref },
+        },
+        env,
+        sql,
+      );
+
+    await expect(reply("7301", "unknown")).resolves.toBe("relayed");
+
+    reserveLink(sql, "discord", "7302", "fluxer", "223456789012345678");
+    await expect(reply("7303", "7302")).resolves.toBe("relayed");
+
+    saveLink(sql, "discord", "7304", "fluxer", "423456789012345678", "7305");
+    await expect(reply("7306", "7304")).resolves.toBe("relayed");
+
+    saveLink(sql, "discord", "7307", "fluxer", "223456789012345678", "7308");
+    deleteLink(sql, "discord", "7307");
+    await expect(reply("7309", "7307")).resolves.toBe("relayed");
+
+    const bodies = sendCalls(calls).map((call) => jsonBody(call.init));
+    expect(bodies).toHaveLength(4);
+    for (const body of bodies) {
+      expect(body.message_reference).toBeUndefined();
+      expect(body.content).toContain("-# Unbridged message");
+    }
+  });
+
+  it("retries without message_reference when Fluxer rejects the reference", async () => {
+    for (const [status, errorBody] of [
+      [404, { code: "UNKNOWN_MESSAGE", message: "Unknown Message" }],
+      [400, { code: "MESSAGE_NOT_FOUND", message: "Message not found" }],
+    ] as const) {
+      const { sql } = memorySql();
+      saveLink(sql, "discord", "7401", "fluxer", "223456789012345678", "7402", {
+        id: "fluxer-hook",
+        token: "fluxer-secret",
+      });
+      const calls = stubBridgeFetch({
+        fluxerSend: (_body, attempt) => (attempt === 1 ? json(errorBody, status) : undefined),
+      });
+
+      await expect(
+        relayDiscordCreate(
+          {
+            id: "7403",
+            channel_id: "123456789012345678",
+            content: "with missing reference",
+            author: { username: "alice" },
+            message_reference: { message_id: "7401" },
+          },
+          env,
+          sql,
+        ),
+      ).resolves.toBe("relayed");
+
+      const sends = sendCalls(calls);
+      expect(sends).toHaveLength(2);
+      expect(jsonBody(sends[0].init).message_reference).toEqual({ message_id: "7402" });
+      const retried = jsonBody(sends[1].init);
+      expect(retried.message_reference).toBeUndefined();
+      expect(retried.content).toContain("-# Unbridged message");
+      expect(retried.content).toContain("with missing reference");
+      expect(
+        calls.filter(
+          (call) => call.url === "https://fluxer.test/api/channels/223456789012345678/webhooks",
+        ),
+      ).toHaveLength(1);
+      expect(linkFor(sql, "discord", "7403")).toMatchObject({
+        status: "active",
+        targetMessageId: "fluxer-created",
+      });
+    }
+  });
+
+  it("still recreates a deleted webhook when the relay has a message reference", async () => {
+    const { sql } = memorySql();
+    saveLink(sql, "discord", "7501", "fluxer", "223456789012345678", "7502", {
+      id: "fluxer-hook",
+      token: "fluxer-secret",
+    });
+    const calls = stubBridgeFetch({
+      fluxerWebhookCreate: (attempt) =>
+        attempt === 1 ? undefined : json({ id: "fluxer-hook-2", token: "fluxer-secret-2" }),
+      fluxerSend: (_body, attempt) =>
+        attempt === 1
+          ? json({ code: "UNKNOWN_WEBHOOK", message: "Unknown Webhook" }, 404)
+          : undefined,
+    });
+
+    await expect(
+      relayDiscordCreate(
+        {
+          id: "7503",
+          channel_id: "123456789012345678",
+          content: "replying after webhook deletion",
+          author: { username: "alice" },
+          message_reference: { message_id: "7501" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    const sends = sendCalls(calls);
+    expect(sends).toHaveLength(2);
+    expect(sends[0].url).toBe(
+      "https://fluxer.test/api/webhooks/fluxer-hook/fluxer-secret?wait=true",
+    );
+    expect(sends[1].url).toBe(
+      "https://fluxer.test/api/webhooks/fluxer-hook-2/fluxer-secret-2?wait=true",
+    );
+    expect(jsonBody(sends[1].init).message_reference).toEqual({ message_id: "7502" });
+    expect(
+      calls.filter(
+        (call) => call.url === "https://fluxer.test/api/channels/223456789012345678/webhooks",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("prepends a readable reply header when relaying a Fluxer reply to Discord", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch({
+      fluxerMessage: (_channelId, messageId) =>
+        messageId === "7601"
+          ? json({
+              id: "7601",
+              channel_id: "223456789012345678",
+              guild_id: "999",
+              author: { username: "carol" },
+              content: "the original words",
+            })
+          : undefined,
+    });
+
+    await expect(
+      relayFluxerCreate(
+        {
+          id: "7602",
+          channel_id: "223456789012345678",
+          content: "my answer",
+          author: { username: "bob" },
+          message_reference: { message_id: "7601" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    const body = jsonBody(sendCalls(calls)[0].init);
+    expect(body.allowed_mentions).toEqual({ parse: [] });
+    expect(body.content).toBe(
+      "-# Replying to carol: [the original words](<https://fluxer.com/channels/999/223456789012345678/7601>)\nmy answer",
+    );
+  });
+
+  it("falls back gracefully when fetching a replied Fluxer message fails", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+    saveLink(sql, "fluxer", "7701", "discord", "123456789012345678", "7702", {
+      id: "discord-hook",
+      token: "discord-secret",
+    });
+    saveLink(sql, "discord", "7801", "fluxer", "223456789012345678", "7802");
+
+    const relay = (id: string, ref: string) =>
+      relayFluxerCreate(
+        {
+          id,
+          channel_id: "223456789012345678",
+          content: `answer ${id}`,
+          author: { username: "bob" },
+          message_reference: { message_id: ref },
+        },
+        env,
+        sql,
+      );
+
+    await expect(relay("7703", "7701")).resolves.toBe("relayed");
+    await expect(relay("7704", "unknown")).resolves.toBe("relayed");
+    await expect(relay("7705", "7802")).resolves.toBe("relayed");
+
+    const sends = sendCalls(calls);
+    expect(sends).toHaveLength(3);
+    for (const call of sends) {
+      expect(jsonBody(call.init).allowed_mentions).toEqual({ parse: [] });
+    }
+    expect(jsonBody(sends[0].init).content).toContain("Replying to *original message*");
+    expect(jsonBody(sends[1].init).content).toContain("-# Unbridged message");
+    expect(jsonBody(sends[2].init).content).toContain("Replying to *original message*");
   });
 });
 
