@@ -373,7 +373,8 @@ export function bridgeChannels(env: BridgeEnv): BridgeChannel[] {
   }
 
   const channels: BridgeChannel[] = [];
-  const seen = new Set<string>();
+  const discordToFluxer = new Map<string, string>();
+  const fluxerToDiscord = new Map<string, string>();
 
   for (const entry of parsed) {
     if (!isRecord(entry)) continue;
@@ -381,9 +382,26 @@ export function bridgeChannels(env: BridgeEnv): BridgeChannel[] {
     if (typeof discord !== "string" || typeof fluxer !== "string") continue;
     if (!CHANNEL_ID.test(discord) || !CHANNEL_ID.test(fluxer)) continue;
 
-    const key = `${discord}:${fluxer}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const mappedFluxer = discordToFluxer.get(discord);
+    const mappedDiscord = fluxerToDiscord.get(fluxer);
+    if (mappedFluxer === fluxer && mappedDiscord === discord) continue;
+
+    if (mappedFluxer !== undefined && mappedFluxer !== fluxer) {
+      console.error(
+        `bridge: BRIDGE_CHANNELS conflict: discord channel ${discord} is already mapped to fluxer channel ${mappedFluxer}; skipping conflicting mapping to fluxer channel ${fluxer}`,
+      );
+      continue;
+    }
+
+    if (mappedDiscord !== undefined && mappedDiscord !== discord) {
+      console.error(
+        `bridge: BRIDGE_CHANNELS conflict: fluxer channel ${fluxer} is already mapped to discord channel ${mappedDiscord}; skipping conflicting mapping from discord channel ${discord}`,
+      );
+      continue;
+    }
+
+    discordToFluxer.set(discord, fluxer);
+    fluxerToDiscord.set(fluxer, discord);
 
     channels.push({
       discord,
@@ -1583,13 +1601,15 @@ function defaultAvatarIndex(id?: string, discriminator?: string | null): number 
   }
 }
 
+// Bridge copies are posted through webhooks, so webhook_id (not author.bot)
+// is what drops bridge echoes and foreign webhooks while allowing ordinary bots.
 function isBridgeableDiscord(message: DiscordBridgeMessage): boolean {
-  if (message.author?.bot || message.webhook_id) return false;
+  if (message.webhook_id) return false;
   return message.type == null || message.type === 0 || message.type === 19 || message.type === 21;
 }
 
 function isBridgeableFluxer(message: FluxerMessage): boolean {
-  if (message.author?.bot || message.webhook_id) return false;
+  if (message.webhook_id) return false;
   return message.type == null || message.type === 0 || message.type === 19;
 }
 

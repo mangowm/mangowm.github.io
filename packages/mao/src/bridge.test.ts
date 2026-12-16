@@ -73,6 +73,80 @@ describe("bridge channels", () => {
     expect(channels).toHaveLength(1);
   });
 
+  it("ignores exact duplicate pairs without logging an error", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const channels = bridgeChannels({
+      ...env,
+      BRIDGE_CHANNELS: JSON.stringify([
+        { discord: "123456789012345678", fluxer: "223456789012345678" },
+        { discord: "123456789012345678", fluxer: "223456789012345678" },
+      ]),
+    });
+
+    expect(channels).toEqual([{ discord: "123456789012345678", fluxer: "223456789012345678" }]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("keeps the first mapping when a Discord channel is reused", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const conflicting = {
+      ...env,
+      BRIDGE_CHANNELS: JSON.stringify([
+        { discord: "123456789012345678", fluxer: "223456789012345678" },
+        { discord: "123456789012345678", fluxer: "423456789012345678" },
+        { discord: "323456789012345678", fluxer: "523456789012345678" },
+      ]),
+    };
+
+    const channels = bridgeChannels(conflicting);
+    expect(channels).toEqual([
+      { discord: "123456789012345678", fluxer: "223456789012345678" },
+      { discord: "323456789012345678", fluxer: "523456789012345678" },
+    ]);
+    expect(errors).toHaveBeenCalledTimes(1);
+    const message = String(errors.mock.calls[0][0]);
+    expect(message).toContain("discord channel 123456789012345678");
+    expect(message).toContain("fluxer channel 223456789012345678");
+    expect(message).toContain("423456789012345678");
+    expect(bridgeChannel(conflicting, "discord", "123456789012345678")?.fluxer).toBe(
+      "223456789012345678",
+    );
+    expect(bridgeChannel(conflicting, "fluxer", "423456789012345678")).toBeNull();
+    expect(bridgeChannel(conflicting, "discord", "323456789012345678")?.fluxer).toBe(
+      "523456789012345678",
+    );
+  });
+
+  it("keeps the first mapping when a Fluxer channel is reused", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const conflicting = {
+      ...env,
+      BRIDGE_CHANNELS: JSON.stringify([
+        { discord: "123456789012345678", fluxer: "223456789012345678" },
+        { discord: "323456789012345678", fluxer: "223456789012345678" },
+        { discord: "423456789012345678", fluxer: "523456789012345678" },
+      ]),
+    };
+
+    const channels = bridgeChannels(conflicting);
+    expect(channels).toEqual([
+      { discord: "123456789012345678", fluxer: "223456789012345678" },
+      { discord: "423456789012345678", fluxer: "523456789012345678" },
+    ]);
+    expect(errors).toHaveBeenCalledTimes(1);
+    const message = String(errors.mock.calls[0][0]);
+    expect(message).toContain("fluxer channel 223456789012345678");
+    expect(message).toContain("discord channel 123456789012345678");
+    expect(message).toContain("323456789012345678");
+    expect(bridgeChannel(conflicting, "fluxer", "223456789012345678")?.discord).toBe(
+      "123456789012345678",
+    );
+    expect(bridgeChannel(conflicting, "discord", "323456789012345678")).toBeNull();
+    expect(bridgeChannel(conflicting, "fluxer", "523456789012345678")?.discord).toBe(
+      "423456789012345678",
+    );
+  });
+
   it("returns an empty list for bad JSON", () => {
     expect(bridgeChannels({ ...env, BRIDGE_CHANNELS: "{" })).toEqual([]);
   });
@@ -686,6 +760,97 @@ describe("bridge create relays", () => {
     await expect(relayDiscordDelete({ id: "4001" }, env, sql)).resolves.toBe("deleted");
     expect(linkFor(sql, "discord", "4001")).toBeNull();
     expect(linkFor(sql, "fluxer", "5001")).toBeNull();
+  });
+
+  it("relays bot-authored Discord messages without a webhook id", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+
+    await expect(
+      relayDiscordCreate(
+        {
+          id: "1601",
+          channel_id: "123456789012345678",
+          content: "bot update",
+          author: { id: "9", username: "BotUser", bot: true },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    expect(linkFor(sql, "discord", "1601")).toMatchObject({
+      target: "fluxer",
+      targetChannelId: "223456789012345678",
+      status: "active",
+    });
+    expect(sendCalls(calls)).toHaveLength(1);
+    expect(jsonBody(sendCalls(calls)[0].init).username).toBe("BotUser");
+  });
+
+  it("relays bot-authored Fluxer messages without a webhook id", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+
+    await expect(
+      relayFluxerCreate(
+        {
+          id: "1602",
+          channel_id: "223456789012345678",
+          content: "bot update",
+          author: { id: "9", username: "BotUser", bot: true },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    expect(linkFor(sql, "fluxer", "1602")).toMatchObject({
+      target: "discord",
+      targetChannelId: "123456789012345678",
+      status: "active",
+    });
+    expect(sendCalls(calls)).toHaveLength(1);
+    expect(jsonBody(sendCalls(calls)[0].init).username).toBe("BotUser");
+  });
+
+  it("ignores webhook-authored messages in both directions", async () => {
+    const calls = stubBridgeFetch();
+    const discordSql = memorySql().sql;
+    const fluxerSql = memorySql().sql;
+
+    await expect(
+      relayDiscordCreate(
+        {
+          id: "1603",
+          channel_id: "123456789012345678",
+          content: "echo",
+          webhook_id: "777",
+          author: { id: "9", username: "Bridge", bot: true },
+        },
+        env,
+        discordSql,
+      ),
+    ).resolves.toBe("ignored");
+    expect(linkFor(discordSql, "discord", "1603")).toBeNull();
+    expect(cursorFor(discordSql, "discord", "123456789012345678")).toBe("1603");
+
+    await expect(
+      relayFluxerCreate(
+        {
+          id: "1604",
+          channel_id: "223456789012345678",
+          content: "echo",
+          webhook_id: "888",
+          author: { id: "9", username: "Bridge", bot: true },
+        },
+        env,
+        fluxerSql,
+      ),
+    ).resolves.toBe("ignored");
+    expect(linkFor(fluxerSql, "fluxer", "1604")).toBeNull();
+    expect(cursorFor(fluxerSql, "fluxer", "223456789012345678")).toBe("1604");
+    expect(calls).toHaveLength(0);
   });
 
   it("retries a rate-limited webhook send before finalizing the link", async () => {
@@ -2469,6 +2634,7 @@ type CatchUpMessage = {
   id: string;
   channel_id: string;
   content: string;
+  type?: number;
   author: { username: string; bot?: boolean };
 };
 
@@ -2686,9 +2852,12 @@ describe("bridge catch-up", () => {
 
   it("persists continuation after the page cap and resumes from the advanced cursor", async () => {
     const { sql } = memorySql();
-    const messages = Array.from({ length: 205 }, (_, index) =>
-      catchUpMessage(String(3001 + index), true),
-    );
+    // System messages are ignored by the bridge, so catch-up advances the
+    // cursor through pages without posting relay webhooks.
+    const messages = Array.from({ length: 205 }, (_, index) => ({
+      ...catchUpMessage(String(3001 + index), true),
+      type: 6,
+    }));
     recordCursor(sql, "discord", catchUpChannel, "3000");
     stubDiscordCatchUpFetch({
       list: (_channelId, query) => pagedListResponse(messages, query),
