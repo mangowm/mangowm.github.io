@@ -151,6 +151,23 @@ describe("bridge link reservations", () => {
 });
 
 describe("bridge link migration", () => {
+  it("initializes the schema once per SQL storage", () => {
+    const { sql } = memorySql();
+    const originalExec = sql.exec.bind(sql);
+    let statements = 0;
+    sql.exec = ((query: string, ...bindings: unknown[]) => {
+      statements += 1;
+      return originalExec(query, ...bindings);
+    }) as SqlStorage["exec"];
+
+    ensureBridge(sql);
+    const afterFirst = statements;
+    expect(afterFirst).toBeGreaterThan(0);
+
+    ensureBridge(sql);
+    expect(statements).toBe(afterFirst);
+  });
+
   it("backfills link groups and reverse lookup for old schema rows", () => {
     const { sql, db } = memorySql();
     db.exec(

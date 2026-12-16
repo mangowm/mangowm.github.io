@@ -1,6 +1,9 @@
 const BRIDGE_SCHEMA_VERSION = 2;
+const initialized = new WeakSet<SqlStorage>();
 
 export function ensureBridge(sql: SqlStorage): void {
+  if (initialized.has(sql)) return;
+
   sql.exec(
     `CREATE TABLE IF NOT EXISTS bridge_links (
       source TEXT NOT NULL,
@@ -61,7 +64,10 @@ export function ensureBridge(sql: SqlStorage): void {
   const version = sql
     .exec<{ value: string }>("SELECT value FROM bridge_meta WHERE key = 'schema_version'")
     .toArray()[0];
-  if (Number(version?.value ?? 0) >= BRIDGE_SCHEMA_VERSION) return;
+  if (Number(version?.value ?? 0) >= BRIDGE_SCHEMA_VERSION) {
+    initialized.add(sql);
+    return;
+  }
 
   const columns = new Set(
     sql
@@ -106,4 +112,5 @@ export function ensureBridge(sql: SqlStorage): void {
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     String(BRIDGE_SCHEMA_VERSION),
   );
+  initialized.add(sql);
 }
