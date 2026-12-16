@@ -6,3 +6,4 @@ dist
 **/public/og/
 **/public/banner.*
 .vitest/
+.wrangler
