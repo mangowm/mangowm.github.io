@@ -72,12 +72,18 @@ export type BridgeAttachment = {
   filename?: string | null;
   content_type?: string | null;
   size?: number | null;
+  description?: string | null;
+  title?: string | null;
+  flags?: number | null;
+  spoiler?: boolean;
 };
 
 type BridgeFile = {
   data: Uint8Array;
   filename: string;
   type: string;
+  description?: string;
+  spoiler?: boolean;
 };
 
 type LinkRow = {
@@ -139,8 +145,30 @@ type StoredWebhook = {
   token: string;
 };
 
-const MAX_FILES = 10;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+// Maximum attachments relayed per source message.
+export const MAX_FILES = 10;
+
+// Per-target upload limits. These match what each platform accepts for a
+// single attachment: Fluxer allows 20 MiB, Discord allows 25 MiB.
+export const FLUXER_MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+export const DISCORD_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
+// Defensive total budget for bytes buffered in memory for one relay. Without a
+// total budget ten 25 MiB attachments would allocate 250 MiB in a Worker
+// isolate, so anything past this cap is skipped and reported in the omission
+// note.
+export const MAX_TOTAL_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
+// Discord attachment metadata requires SPOILER_ filename prefixes (and incoming
+// attachments can mark spoilers via `spoiler`, flags bit 8, or the filename
+// prefix). Fluxer carries the same bit in attachment flags.
+const SPOILER_ATTACHMENT_FLAG = 8;
+const SPOILER_FILENAME_PREFIX = "SPOILER_";
+
+// Longest description relayed in attachment metadata. Discord requires at most
+// 1024 characters; clipping to that keeps metadata valid on either side.
+const MAX_ATTACHMENT_DESCRIPTION = 1024;
+
 const MAX_PAGES = 10;
 const PAGE_LIMIT = 100;
 const CATCHUP_SUCCESS = new Set(["relayed", "duplicate", "ignored", "empty"]);
@@ -381,7 +409,7 @@ export async function relayDiscordCreate(
     const linkGroup = reservation.link.linkGroup;
     try {
       const content = message.content ?? "";
-      const { files, skipped } = await downloadFiles(message.attachments);
+      const { files, skipped } = await downloadFiles(message.attachments, "fluxer");
       if (!content.trim() && files.length === 0) {
         if (skipped === 0) {
           recordCursor(sql, "discord", channelId, message.id);
@@ -398,11 +426,15 @@ export async function relayDiscordCreate(
         username: discordName(message),
       };
 
-      const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
       const replyId = message.message_reference?.message_id;
       const replyTarget = replyId ? resolveFluxerReplyTarget(sql, replyId, mapping) : null;
       const contentFor = (fallback: boolean): string =>
-        clip(withReplyLine(text, fallback ? UNBRIDGED_REPLY_LINE : ""), FLUXER_LIMIT);
+        composeMessageContent({
+          limit: FLUXER_LIMIT,
+          content,
+          header: fallback ? UNBRIDGED_REPLY_LINE : "",
+          skipped,
+        });
 
       const clipped = contentFor(Boolean(replyId && !replyTarget));
       if (clipped) payload.content = clipped;
@@ -412,6 +444,8 @@ export async function relayDiscordCreate(
           filename: file.filename,
           content_type: file.type,
           size: file.data.byteLength,
+          ...(file.description ? { description: file.description } : {}),
+          ...(file.spoiler ? { flags: SPOILER_ATTACHMENT_FLAG } : {}),
         }));
       }
 
@@ -476,7 +510,7 @@ export async function relayFluxerCreate(
     const linkGroup = reservation.link.linkGroup;
     try {
       const content = message.content ?? "";
-      const { files, skipped } = await downloadFiles(message.attachments);
+      const { files, skipped } = await downloadFiles(message.attachments, "discord");
       if (!content.trim() && files.length === 0) {
         if (skipped === 0) {
           recordCursor(sql, "fluxer", channelId, message.id);
@@ -492,15 +526,23 @@ export async function relayFluxerCreate(
         username: fluxerName(message),
       };
 
-      const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
       const replyId = message.message_reference?.message_id;
       const replyHeader = replyId
         ? await fluxerReplyHeader(message, replyId, env, sql, mapping)
         : "";
-      const clipped = clip(withReplyLine(text, replyHeader), DISCORD_LIMIT);
+      const clipped = composeMessageContent({
+        limit: DISCORD_LIMIT,
+        content,
+        header: replyHeader,
+        skipped,
+      });
       if (clipped) payload.content = clipped;
       if (files.length > 0) {
-        payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
+        payload.attachments = files.map((file, id) => ({
+          id,
+          filename: file.filename,
+          ...(file.description ? { description: file.description } : {}),
+        }));
       }
 
       const avatar = fluxerAvatar(message, env);
@@ -553,10 +595,9 @@ export async function relayDiscordUpdate(
       // Fluxer's documented webhook edit schema accepts only content, embeds,
       // flags and allowed_mentions; it cannot update attachments. Preserve the
       // target's existing attachments and only reflect download omissions.
-      ({ skipped } = await downloadFiles(message.attachments));
+      ({ skipped } = await downloadFiles(message.attachments, "fluxer"));
     }
-    const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
-    const clipped = clip(text, FLUXER_LIMIT);
+    const clipped = composeMessageContent({ limit: FLUXER_LIMIT, content, skipped });
 
     const response = await editFluxerWebhookMessage(env, webhook, link.targetMessageId, {
       content: clipped,
@@ -599,20 +640,28 @@ export async function relayFluxerUpdate(
     let files: BridgeFile[] = [];
     let skipped = 0;
     if (message.attachments !== undefined && message.attachments !== null) {
-      ({ files, skipped } = await downloadFiles(message.attachments));
+      ({ files, skipped } = await downloadFiles(message.attachments, "discord"));
     }
 
-    const text = skipped > 0 ? withOmittedNote(content, skipped) : content;
     const replyId = message.message_reference?.message_id;
     const replyHeader = replyId ? await fluxerReplyHeader(message, replyId, env, sql, mapping) : "";
-    const clipped = clip(withReplyLine(text, replyHeader), DISCORD_LIMIT);
+    const clipped = composeMessageContent({
+      limit: DISCORD_LIMIT,
+      content,
+      header: replyHeader,
+      skipped,
+    });
 
     const payload: Record<string, unknown> = {
       content: clipped,
       allowed_mentions: { parse: [] },
     };
     if (message.attachments !== undefined && message.attachments !== null) {
-      payload.attachments = files.map((file, id) => ({ id, filename: file.filename }));
+      payload.attachments = files.map((file, id) => ({
+        id,
+        filename: file.filename,
+        ...(file.description ? { description: file.description } : {}),
+      }));
     }
 
     const response = await editDiscordWebhookMessage(
@@ -1490,12 +1539,60 @@ function isBridgeableFluxer(message: FluxerMessage): boolean {
   return message.type == null || message.type === 0 || message.type === 19;
 }
 
+function maxAttachmentBytes(target: Platform): number {
+  return target === "fluxer" ? FLUXER_MAX_ATTACHMENT_BYTES : DISCORD_MAX_ATTACHMENT_BYTES;
+}
+
+function isSpoilerAttachment(attachment: BridgeAttachment): boolean {
+  if (attachment.spoiler) return true;
+  if (typeof attachment.flags === "number" && (attachment.flags & SPOILER_ATTACHMENT_FLAG) !== 0) {
+    return true;
+  }
+  return (attachment.filename ?? "").startsWith(SPOILER_FILENAME_PREFIX);
+}
+
+// Discord only marks spoilers through the filename prefix, so a spoiler file
+// relayed to Discord must carry it. Fluxer uses attachment flags instead and
+// keeps the source filename untouched.
+function targetFilename(filename: string, spoiler: boolean, target: Platform): string {
+  if (target !== "discord" || !spoiler) return filename;
+  if (filename.startsWith(SPOILER_FILENAME_PREFIX)) return filename;
+  return `${SPOILER_FILENAME_PREFIX}${filename}`;
+}
+
+function attachmentDescription(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return clip(trimmed, MAX_ATTACHMENT_DESCRIPTION);
+}
+
+function declaredLength(response: Response): number | null {
+  const header = response.headers.get("content-length");
+  if (header === null) return null;
+  const value = Number(header.trim());
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/**
+ * Downloads source attachments into memory for a relay to `target`.
+ *
+ * A single relay buffers at most MAX_FILES files, each within the target's
+ * per-attachment upload limit, and never more than MAX_TOTAL_ATTACHMENT_BYTES
+ * in total. Anything that cannot be relayed (too many files, missing URL,
+ * over the per-file or total budget, failed download) is counted in `skipped`
+ * so the caller can add the omission note. Files are considered in source
+ * order; a skipped file never prevents earlier files from being sent.
+ */
 async function downloadFiles(
   attachments: BridgeAttachment[] | null | undefined,
+  target: Platform,
 ): Promise<{ files: BridgeFile[]; skipped: number }> {
   const list = attachments ?? [];
+  const perFileLimit = maxAttachmentBytes(target);
   const files: BridgeFile[] = [];
   let skipped = Math.max(0, list.length - MAX_FILES);
+  let buffered = 0;
 
   for (const attachment of list.slice(0, MAX_FILES)) {
     if (!attachment.url) {
@@ -1503,7 +1600,7 @@ async function downloadFiles(
       continue;
     }
 
-    if (typeof attachment.size === "number" && attachment.size > MAX_FILE_BYTES) {
+    if (typeof attachment.size === "number" && attachment.size > perFileLimit) {
       skipped += 1;
       continue;
     }
@@ -1515,22 +1612,34 @@ async function downloadFiles(
         continue;
       }
 
-      const declared = Number(response.headers.get("content-length") ?? "");
-      if (Number.isFinite(declared) && declared > MAX_FILE_BYTES) {
+      // Reject before buffering the body when the declared size cannot fit.
+      const declared = declaredLength(response);
+      if (
+        declared !== null &&
+        (declared > perFileLimit || buffered + declared > MAX_TOTAL_ATTACHMENT_BYTES)
+      ) {
         skipped += 1;
         continue;
       }
 
       const data = new Uint8Array(await response.arrayBuffer());
-      if (data.byteLength > MAX_FILE_BYTES) {
+      if (
+        data.byteLength > perFileLimit ||
+        buffered + data.byteLength > MAX_TOTAL_ATTACHMENT_BYTES
+      ) {
         skipped += 1;
         continue;
       }
 
+      buffered += data.byteLength;
+      const spoiler = isSpoilerAttachment(attachment);
+      const description = attachmentDescription(attachment.description);
       files.push({
         data,
-        filename: attachment.filename || "file",
+        filename: targetFilename(attachment.filename || "file", spoiler, target),
         type: attachment.content_type || "application/octet-stream",
+        ...(description ? { description } : {}),
+        ...(spoiler ? { spoiler } : {}),
       });
     } catch (error) {
       skipped += 1;
@@ -1859,9 +1968,65 @@ function fluxerMessageUrl(message: FluxerMessage, fallbackChannelId?: string): s
   return `https://fluxer.com/channels/${encodeURIComponent(message.guild_id)}/${encodeURIComponent(channelId)}/${encodeURIComponent(message.id)}`;
 }
 
-function withReplyLine(text: string, line: string): string {
-  if (!line) return text;
-  return text ? `${line}\n${text}` : line;
+function omittedNote(skipped: number): string {
+  if (skipped <= 0) return "";
+  return `*${skipped} attachment${skipped === 1 ? "" : "s"} omitted*`;
+}
+
+/**
+ * Builds relay content while guaranteeing the attachment-omission note survives
+ * the length limit.
+ *
+ * The note is the only signal that files were dropped, so it is never clipped:
+ * space for it (and the blank line before it) is reserved up front. The reply
+ * header is clipped next, and the body is clipped into whatever remains. If a
+ * caller passes a limit smaller than the note itself the note still wins and is
+ * clipped only as a last resort.
+ */
+export function composeMessageContent(options: {
+  limit: number;
+  content: string;
+  header?: string | null;
+  skipped?: number;
+}): string {
+  const limit = Math.max(1, Math.floor(options.limit));
+  const content = options.content;
+  const note = omittedNote(options.skipped ?? 0);
+  let header = options.header ?? "";
+
+  if (!note) {
+    if (!header) return clip(content, limit);
+    const head = clip(header, limit);
+    if (!content) return head;
+    const bodyRoom = limit - head.length - 1;
+    if (bodyRoom <= 0) return head;
+    return `${head}\n${clip(content, bodyRoom)}`;
+  }
+
+  if (note.length >= limit) return clip(note, limit);
+
+  // Reserve the note and the blank line separating it from the body.
+  const available = limit - note.length - 2;
+
+  if (!content) {
+    // Note only, optionally preceded by the reply header on a single line.
+    const room = limit - note.length - 1;
+    const head = header && room > 0 ? clip(header, room) : "";
+    return head ? `${head}\n${note}` : note;
+  }
+
+  if (available <= 0) return note;
+
+  if (header.length > available) header = clip(header, available);
+  const bodyRoom = available - (header ? header.length + 1 : 0);
+  const body = bodyRoom > 0 ? clip(content, bodyRoom) : "";
+  if (!body) {
+    const room = limit - note.length - 1;
+    const head = header && room > 0 ? clip(header, room) : "";
+    return head ? `${head}\n${note}` : note;
+  }
+
+  return `${header ? `${header}\n` : ""}${body}\n\n${note}`;
 }
 
 async function isMissingReferenceResponse(response: Response): Promise<boolean> {
@@ -1905,11 +2070,6 @@ async function isMissingReferenceResponse(response: Response): Promise<boolean> 
   } catch {
     return false;
   }
-}
-
-function withOmittedNote(content: string, skipped: number): string {
-  const note = `*${skipped} attachment${skipped === 1 ? "" : "s"} omitted*`;
-  return content ? `${content}\n\n${note}` : note;
 }
 
 function isNewer(id: string, cursor: string): boolean {

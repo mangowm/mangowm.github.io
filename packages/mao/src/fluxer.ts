@@ -36,6 +36,10 @@ export type FluxerAttachment = {
   content_type?: string | null;
   size?: number | null;
   url?: string | null;
+  description?: string | null;
+  title?: string | null;
+  flags?: number | null;
+  spoiler?: boolean;
 };
 
 export type FluxerMessage = {
