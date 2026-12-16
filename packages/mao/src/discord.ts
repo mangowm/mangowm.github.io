@@ -173,6 +173,17 @@ export function deleteWebhookMessage(
   });
 }
 
+export function deleteMessage(
+  env: DiscordEnv,
+  channelId: string,
+  messageId: string,
+): Promise<Response> {
+  return call(env, `/channels/${channelId}/messages/${messageId}`, {
+    method: "DELETE",
+    quiet: true,
+  });
+}
+
 export function edit(
   env: DiscordEnv,
   channelId: string,

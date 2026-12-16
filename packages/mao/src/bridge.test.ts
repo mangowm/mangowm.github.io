@@ -19,6 +19,7 @@ import {
   relayDiscordDelete,
   relayDiscordUpdate,
   relayFluxerCreate,
+  relayFluxerDelete,
   relayFluxerUpdate,
   releaseLink,
   reserveLink,
@@ -218,6 +219,7 @@ function stubBridgeFetch(
       if (fluxerMessage) {
         const custom = options.fluxerMessage?.(fluxerMessage[1], fluxerMessage[2]);
         if (custom) return custom;
+        if (init?.method === "DELETE") return new Response(null, { status: 204 });
         return json({ message: "not found" }, 404);
       }
       if (url.startsWith("https://fluxer.test/api/webhooks/")) {
@@ -233,6 +235,12 @@ function stubBridgeFetch(
       if (url.startsWith("https://discord.com/api/v10/webhooks/")) {
         if (options.failDiscordSend) return new Response("nope", { status: 500 });
         return json({ id: "discord-created" });
+      }
+      if (
+        /^https:\/\/discord\.com\/api\/v10\/channels\/[^/]+\/messages\/[^/]+$/.test(url) &&
+        init?.method === "DELETE"
+      ) {
+        return new Response(null, { status: 204 });
       }
 
       throw new Error(`unexpected fetch ${url}`);
@@ -392,6 +400,7 @@ describe("bridge create relays", () => {
     expect(link).toMatchObject({
       source: "discord",
       sourceId: "1001",
+      sourceChannelId: "123456789012345678",
       target: "fluxer",
       targetChannelId: "223456789012345678",
       targetMessageId: "fluxer-created",
@@ -465,6 +474,7 @@ describe("bridge create relays", () => {
     expect(link).toMatchObject({
       source: "fluxer",
       sourceId: "2001",
+      sourceChannelId: "223456789012345678",
       target: "discord",
       targetChannelId: "123456789012345678",
       targetMessageId: "discord-created",
@@ -502,6 +512,227 @@ describe("bridge create relays", () => {
     await expect(relayDiscordDelete({ id: "4001" }, env, sql)).resolves.toBe("deleted");
     expect(linkFor(sql, "discord", "4001")).toBeNull();
     expect(linkFor(sql, "fluxer", "5001")).toBeNull();
+  });
+});
+
+describe("bridge deletes", () => {
+  it("deletes the target copy through its stored webhook from either source side", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+    saveLink(
+      sql,
+      "discord",
+      "5101",
+      "fluxer",
+      "223456789012345678",
+      "5102",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      "123456789012345678",
+    );
+    saveLink(
+      sql,
+      "fluxer",
+      "5201",
+      "discord",
+      "123456789012345678",
+      "5202",
+      { id: "discord-hook", token: "discord-secret" },
+      "223456789012345678",
+    );
+    const fluxerGroup = linkFor(sql, "discord", "5101")!.linkGroup;
+    const discordGroup = linkFor(sql, "fluxer", "5201")!.linkGroup;
+
+    await expect(relayDiscordDelete({ id: "5101" }, env, sql)).resolves.toBe("deleted");
+    expect(
+      calls.some(
+        (call) =>
+          call.init?.method === "DELETE" &&
+          call.url === "https://fluxer.test/api/webhooks/fluxer-hook/fluxer-secret/messages/5102",
+      ),
+    ).toBe(true);
+    expect(linkFor(sql, "discord", "5101")).toBeNull();
+    expect(linkFor(sql, "fluxer", "5102")).toBeNull();
+    expect(linksForGroup(sql, fluxerGroup)).toEqual([]);
+
+    await expect(relayFluxerDelete({ id: "5201" }, env, sql)).resolves.toBe("deleted");
+    expect(
+      calls.some(
+        (call) =>
+          call.init?.method === "DELETE" &&
+          call.url ===
+            "https://discord.com/api/v10/webhooks/discord-hook/discord-secret/messages/5202",
+      ),
+    ).toBe(true);
+    expect(linkFor(sql, "fluxer", "5201")).toBeNull();
+    expect(linkFor(sql, "discord", "5202")).toBeNull();
+    expect(linksForGroup(sql, discordGroup)).toEqual([]);
+  });
+
+  it("deletes the original Discord source when its Fluxer copy is deleted", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+    saveLink(
+      sql,
+      "discord",
+      "5301",
+      "fluxer",
+      "223456789012345678",
+      "5302",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      "123456789012345678",
+    );
+
+    await expect(relayFluxerDelete({ id: "5302" }, env, sql)).resolves.toBe("deleted");
+
+    const deletion = calls.find((call) => call.init?.method === "DELETE");
+    expect(deletion?.url).toBe(
+      "https://discord.com/api/v10/channels/123456789012345678/messages/5301",
+    );
+    expect((deletion?.init?.headers as Record<string, string>)?.authorization).toBe(
+      "Bot discord-token",
+    );
+    expect(linkFor(sql, "discord", "5301")).toBeNull();
+    expect(linkFor(sql, "fluxer", "5302")).toBeNull();
+  });
+
+  it("deletes the original Fluxer source when its Discord copy is deleted", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+    saveLink(
+      sql,
+      "fluxer",
+      "5401",
+      "discord",
+      "123456789012345678",
+      "5402",
+      { id: "discord-hook", token: "discord-secret" },
+      "223456789012345678",
+    );
+
+    await expect(relayDiscordDelete({ id: "5402" }, env, sql)).resolves.toBe("deleted");
+
+    const deletion = calls.find((call) => call.init?.method === "DELETE");
+    expect(deletion?.url).toBe("https://fluxer.test/api/channels/223456789012345678/messages/5401");
+    expect((deletion?.init?.headers as Record<string, string>)?.authorization).toBe(
+      "Bot fluxer-token",
+    );
+    expect(linkFor(sql, "fluxer", "5401")).toBeNull();
+    expect(linkFor(sql, "discord", "5402")).toBeNull();
+  });
+
+  it("falls back to bot message deletion when the target has no stored webhook", async () => {
+    const { sql } = memorySql();
+    const calls = stubBridgeFetch();
+    saveLink(
+      sql,
+      "discord",
+      "5501",
+      "fluxer",
+      "223456789012345678",
+      "5502",
+      null,
+      "123456789012345678",
+    );
+    saveLink(
+      sql,
+      "fluxer",
+      "5601",
+      "discord",
+      "123456789012345678",
+      "5602",
+      null,
+      "223456789012345678",
+    );
+
+    await expect(relayDiscordDelete({ id: "5501" }, env, sql)).resolves.toBe("deleted");
+    const fluxerDelete = calls.find(
+      (call) =>
+        call.init?.method === "DELETE" &&
+        call.url === "https://fluxer.test/api/channels/223456789012345678/messages/5502",
+    );
+    expect(fluxerDelete).toBeTruthy();
+    expect((fluxerDelete?.init?.headers as Record<string, string>)?.authorization).toBe(
+      "Bot fluxer-token",
+    );
+    expect(linkFor(sql, "discord", "5501")).toBeNull();
+
+    await expect(relayFluxerDelete({ id: "5601" }, env, sql)).resolves.toBe("deleted");
+    const discordDelete = calls.find(
+      (call) =>
+        call.init?.method === "DELETE" &&
+        call.url === "https://discord.com/api/v10/channels/123456789012345678/messages/5602",
+    );
+    expect(discordDelete).toBeTruthy();
+    expect((discordDelete?.init?.headers as Record<string, string>)?.authorization).toBe(
+      "Bot discord-token",
+    );
+    expect(linkFor(sql, "fluxer", "5601")).toBeNull();
+  });
+
+  it("clears links on DELETE 404 and keeps them when DELETE fails", async () => {
+    const { sql } = memorySql();
+    let deleteStatus = 404;
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if (init?.method !== "DELETE") return undefined;
+        if (/\/messages\/(?:5702|5802|5901)$/.test(url)) {
+          return new Response(null, { status: deleteStatus });
+        }
+        return undefined;
+      },
+    });
+
+    saveLink(
+      sql,
+      "discord",
+      "5701",
+      "fluxer",
+      "223456789012345678",
+      "5702",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      "123456789012345678",
+    );
+    await expect(relayDiscordDelete({ id: "5701" }, env, sql)).resolves.toBe("deleted");
+    expect(linkFor(sql, "discord", "5701")).toBeNull();
+    expect(linkFor(sql, "fluxer", "5702")).toBeNull();
+
+    deleteStatus = 500;
+    saveLink(
+      sql,
+      "discord",
+      "5801",
+      "fluxer",
+      "223456789012345678",
+      "5802",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      "123456789012345678",
+    );
+    await expect(relayDiscordDelete({ id: "5801" }, env, sql)).rejects.toThrow("fluxer delete 500");
+    expect(linkFor(sql, "discord", "5801")).toMatchObject({ status: "active" });
+    expect(linkFor(sql, "fluxer", "5802")).toMatchObject({ status: "active" });
+
+    deleteStatus = 403;
+    saveLink(
+      sql,
+      "fluxer",
+      "5901",
+      "discord",
+      "123456789012345678",
+      "5902",
+      null,
+      "223456789012345678",
+    );
+    await expect(relayDiscordDelete({ id: "5902" }, env, sql)).rejects.toThrow("fluxer delete 403");
+    expect(linkFor(sql, "fluxer", "5901")).toMatchObject({ status: "active" });
+    expect(linkFor(sql, "discord", "5902")).toMatchObject({ status: "active" });
+    expect(
+      calls.some((call) => call.url.endsWith("/channels/223456789012345678/messages/5901")),
+    ).toBe(true);
+
+    deleteStatus = 204;
+    await expect(relayDiscordDelete({ id: "5902" }, env, sql)).resolves.toBe("deleted");
+    expect(linkFor(sql, "fluxer", "5901")).toBeNull();
+    expect(linkFor(sql, "discord", "5902")).toBeNull();
   });
 });
 
@@ -1053,5 +1284,107 @@ describe("bridge link migration", () => {
     saveLink(sql, "discord", "9001", "fluxer", "223456789012345678", "9003");
     expect(linkFor(sql, "fluxer", "9002")).toBeNull();
     expect(linkFor(sql, "fluxer", "9003")?.linkGroup).toBe("discord:9001");
+  });
+
+  it("migrates schema version 1 to add source channels while preserving links", async () => {
+    const { sql, db } = memorySql();
+    db.exec(
+      `CREATE TABLE bridge_links (
+        source TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        target TEXT NOT NULL,
+        target_channel_id TEXT NOT NULL,
+        target_message_id TEXT NOT NULL,
+        target_webhook_id TEXT,
+        target_webhook_token TEXT,
+        link_group TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (source, source_id)
+      ) WITHOUT ROWID`,
+    );
+    db.exec(
+      `CREATE TABLE bridge_meta (
+        key TEXT NOT NULL PRIMARY KEY,
+        value TEXT NOT NULL
+      ) WITHOUT ROWID`,
+    );
+    db.prepare("INSERT INTO bridge_meta (key, value) VALUES ('schema_version', '1')").run();
+    db.prepare(
+      `INSERT INTO bridge_links
+         (source, source_id, target, target_channel_id, target_message_id,
+          target_webhook_id, target_webhook_token, link_group, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "discord",
+      "9101",
+      "fluxer",
+      "223456789012345678",
+      "9102",
+      "legacy-hook",
+      "legacy-secret",
+      "legacy-group",
+      "active",
+      456,
+    );
+
+    ensureBridge(sql);
+    ensureBridge(sql);
+
+    const version = db
+      .prepare("SELECT value FROM bridge_meta WHERE key = 'schema_version'")
+      .get() as { value: string };
+    expect(version.value).toBe("2");
+    expect(
+      db
+        .prepare("PRAGMA table_info(bridge_links)")
+        .all()
+        .some((column) => (column as { name: string }).name === "source_channel_id"),
+    ).toBe(true);
+
+    const raw = db.prepare("SELECT * FROM bridge_links WHERE source_id = ?").get("9101") as Record<
+      string,
+      unknown
+    >;
+    expect(raw).toMatchObject({
+      source: "discord",
+      source_id: "9101",
+      source_channel_id: null,
+      target: "fluxer",
+      target_channel_id: "223456789012345678",
+      target_message_id: "9102",
+      target_webhook_id: "legacy-hook",
+      target_webhook_token: "legacy-secret",
+      link_group: "legacy-group",
+      status: "active",
+      created_at: 456,
+    });
+
+    const link = linkFor(sql, "discord", "9101");
+    expect(link).toMatchObject({
+      linkGroup: "legacy-group",
+      source: "discord",
+      sourceId: "9101",
+      sourceChannelId: null,
+      target: "fluxer",
+      targetChannelId: "223456789012345678",
+      targetMessageId: "9102",
+      webhook: { id: "legacy-hook", token: "legacy-secret" },
+      status: "active",
+      createdAt: 456,
+    });
+    expect(linkFor(sql, "fluxer", "9102")).toEqual(link);
+    expect(linksForGroup(sql, "legacy-group")).toEqual([link]);
+
+    const calls = stubBridgeFetch();
+    await expect(relayFluxerDelete({ id: "9102" }, env, sql)).resolves.toBe("deleted");
+    const deletion = calls.find((call) => call.init?.method === "DELETE");
+    expect(deletion?.url).toBe(
+      "https://discord.com/api/v10/channels/123456789012345678/messages/9101",
+    );
+    expect((deletion?.init?.headers as Record<string, string>)?.authorization).toBe(
+      "Bot discord-token",
+    );
+    expect(linkFor(sql, "discord", "9101")).toBeNull();
   });
 });

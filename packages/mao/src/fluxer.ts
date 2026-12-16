@@ -150,6 +150,17 @@ export function listMessages(
   });
 }
 
+export function deleteMessage(
+  env: FluxerEnv,
+  channelId: string,
+  messageId: string,
+): Promise<Response> {
+  return call(env, `/channels/${channelId}/messages/${messageId}`, {
+    method: "DELETE",
+    quiet: true,
+  });
+}
+
 export function getMessage(
   env: FluxerEnv,
   channelId: string,

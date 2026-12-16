@@ -1,5 +1,6 @@
 import {
   createWebhook as createDiscordWebhook,
+  deleteMessage as deleteDiscordMessage,
   deleteWebhookMessage as deleteDiscordWebhookMessage,
   editWebhookMessage as editDiscordWebhookMessage,
   executeWebhook as executeDiscordWebhook,
@@ -8,6 +9,7 @@ import {
 } from "./discord.ts";
 import {
   createWebhook as createFluxerWebhook,
+  deleteMessage as deleteFluxerMessage,
   deleteWebhookMessage as deleteFluxerWebhookMessage,
   editWebhookMessage as editFluxerWebhookMessage,
   executeWebhook as executeFluxerWebhook,
@@ -81,6 +83,7 @@ type BridgeFile = {
 type LinkRow = {
   source: string;
   source_id: string;
+  source_channel_id: string | null;
   target: string;
   target_channel_id: string;
   target_message_id: string;
@@ -97,6 +100,7 @@ export type Link = {
   linkGroup: string;
   source: Platform;
   sourceId: string;
+  sourceChannelId: string | null;
   target: Platform;
   targetChannelId: string;
   targetMessageId: string;
@@ -116,7 +120,7 @@ const MAX_PAGES = 10;
 const DISCORD_LIMIT = 2_000;
 const FLUXER_LIMIT = 4_000;
 const CHANNEL_ID = /^\d{5,22}$/;
-const BRIDGE_SCHEMA_VERSION = 1;
+const BRIDGE_SCHEMA_VERSION = 2;
 export const PENDING_LINK_TTL_MS = 5 * 60 * 1000;
 const UNBRIDGED_REPLY_LINE = "-# Unbridged message";
 
@@ -125,6 +129,7 @@ export function ensureBridge(sql: SqlStorage): void {
     `CREATE TABLE IF NOT EXISTS bridge_links (
       source TEXT NOT NULL,
       source_id TEXT NOT NULL,
+      source_channel_id TEXT,
       target TEXT NOT NULL,
       target_channel_id TEXT NOT NULL,
       target_message_id TEXT NOT NULL,
@@ -184,6 +189,9 @@ export function ensureBridge(sql: SqlStorage): void {
   }
   if (!columns.has("status")) {
     sql.exec("ALTER TABLE bridge_links ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+  }
+  if (!columns.has("source_channel_id")) {
+    sql.exec("ALTER TABLE bridge_links ADD COLUMN source_channel_id TEXT");
   }
 
   sql.exec(
@@ -287,7 +295,9 @@ export async function relayDiscordCreate(
     return "ignored";
   }
 
-  const reservation = reserveLink(sql, "discord", message.id, "fluxer", mapping.fluxer);
+  const reservation = reserveLink(sql, "discord", message.id, "fluxer", mapping.fluxer, {
+    sourceChannelId: message.channel_id,
+  });
   if (!reservation.reserved) {
     recordCursor(sql, "discord", message.channel_id, message.id);
     return "duplicate";
@@ -377,7 +387,9 @@ export async function relayFluxerCreate(
     return "ignored";
   }
 
-  const reservation = reserveLink(sql, "fluxer", message.id, "discord", mapping.discord);
+  const reservation = reserveLink(sql, "fluxer", message.id, "discord", mapping.discord, {
+    sourceChannelId: message.channel_id,
+  });
   if (!reservation.reserved) {
     recordCursor(sql, "fluxer", message.channel_id, message.id);
     return "duplicate";
@@ -525,17 +537,7 @@ export async function relayDiscordDelete(
   sql: SqlStorage,
 ): Promise<string> {
   if (!bridgeEnabled(env)) return "disabled";
-
-  const link = linkFor(sql, "discord", message.id);
-  if (!link || link.status !== "active" || link.target !== "fluxer") return "unmapped";
-
-  const webhook = link.webhook ?? (await fluxerWebhookForChannel(env, sql, link.targetChannelId));
-  if (webhook) {
-    await deleteFluxerWebhookMessage(env, webhook, link.targetMessageId);
-  }
-
-  deleteLink(sql, "discord", message.id);
-  return "deleted";
+  return relayDelete("discord", message.id, env, sql);
 }
 
 export async function relayFluxerDelete(
@@ -544,17 +546,105 @@ export async function relayFluxerDelete(
   sql: SqlStorage,
 ): Promise<string> {
   if (!bridgeEnabled(env)) return "disabled";
+  return relayDelete("fluxer", message.id, env, sql);
+}
 
-  const link = linkFor(sql, "fluxer", message.id);
-  if (!link || link.status !== "active" || link.target !== "discord") return "unmapped";
+type DeleteTarget =
+  | { kind: "webhook"; platform: Platform; webhook: StoredWebhook; messageId: string }
+  | { kind: "channel"; platform: Platform; channelId: string; messageId: string };
 
-  const webhook = link.webhook ?? (await discordWebhookForChannel(env, sql, link.targetChannelId));
-  if (webhook) {
-    await deleteDiscordWebhookMessage(env, webhook, link.targetMessageId);
+async function relayDelete(
+  platform: Platform,
+  messageId: string,
+  env: BridgeEnv,
+  sql: SqlStorage,
+): Promise<string> {
+  const link = linkFor(sql, platform, messageId);
+  if (!link || link.status !== "active") return "unmapped";
+
+  const deletions: DeleteTarget[] = [];
+  for (const item of linksForGroup(sql, link.linkGroup)) {
+    if (item.status !== "active") continue;
+
+    if (item.source === platform && item.sourceId === messageId) {
+      if (!item.targetMessageId) continue;
+      if (item.webhook) {
+        deletions.push({
+          kind: "webhook",
+          platform: item.target,
+          webhook: item.webhook,
+          messageId: item.targetMessageId,
+        });
+      } else {
+        deletions.push({
+          kind: "channel",
+          platform: item.target,
+          channelId: item.targetChannelId,
+          messageId: item.targetMessageId,
+        });
+      }
+    } else if (item.target === platform && item.targetMessageId === messageId) {
+      const channelId = sourceChannelIdFor(env, item);
+      if (!channelId) {
+        throw new Error(`bridge source channel missing for ${item.source}:${item.sourceId}`);
+      }
+      deletions.push({
+        kind: "channel",
+        platform: item.source,
+        channelId,
+        messageId: item.sourceId,
+      });
+    }
   }
 
-  deleteLink(sql, "fluxer", message.id);
+  if (deletions.length === 0) return "unmapped";
+
+  for (const deletion of deletions) {
+    const response =
+      deletion.kind === "webhook"
+        ? await deleteWebhookMessage(deletion.platform, env, deletion.webhook, deletion.messageId)
+        : await deleteChannelMessage(
+            deletion.platform,
+            env,
+            deletion.channelId,
+            deletion.messageId,
+          );
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`${deletion.platform} delete ${response.status}`);
+    }
+  }
+
+  deleteLinkGroup(sql, link.linkGroup);
   return "deleted";
+}
+
+function sourceChannelIdFor(env: BridgeEnv, link: Link): string | null {
+  if (link.sourceChannelId) return link.sourceChannelId;
+  const mapping = bridgeChannel(env, link.target, link.targetChannelId);
+  if (!mapping) return null;
+  return link.source === "discord" ? mapping.discord : mapping.fluxer;
+}
+
+function deleteWebhookMessage(
+  platform: Platform,
+  env: BridgeEnv,
+  webhook: StoredWebhook,
+  messageId: string,
+): Promise<Response> {
+  return platform === "discord"
+    ? deleteDiscordWebhookMessage(env, webhook, messageId)
+    : deleteFluxerWebhookMessage(env, webhook, messageId);
+}
+
+function deleteChannelMessage(
+  platform: Platform,
+  env: BridgeEnv,
+  channelId: string,
+  messageId: string,
+): Promise<Response> {
+  return platform === "discord"
+    ? deleteDiscordMessage(env, channelId, messageId)
+    : deleteFluxerMessage(env, channelId, messageId);
 }
 
 export async function catchUpBridge(
@@ -641,6 +731,7 @@ function rowToLink(row: LinkRow): Link | null {
       row.link_group && row.link_group.length > 0 ? row.link_group : `${source}:${row.source_id}`,
     source,
     sourceId: row.source_id,
+    sourceChannelId: row.source_channel_id || null,
     target,
     targetChannelId: row.target_channel_id,
     targetMessageId: row.target_message_id,
@@ -749,7 +840,7 @@ export function reserveLink(
   sourceId: string,
   target: Platform,
   targetChannelId: string,
-  options: { now?: number; staleMs?: number } = {},
+  options: { now?: number; staleMs?: number; sourceChannelId?: string | null } = {},
 ): LinkReservation {
   ensureBridge(sql);
   const now = options.now ?? Date.now();
@@ -762,14 +853,16 @@ export function reserveLink(
     deleteLinkGroup(sql, existing.linkGroup);
   }
 
+  const sourceChannelId = options.sourceChannelId ?? null;
   const linkGroup = newLinkGroup();
   sql.exec(
     `INSERT INTO bridge_links
-       (source, source_id, target, target_channel_id, target_message_id,
+       (source, source_id, source_channel_id, target, target_channel_id, target_message_id,
         target_webhook_id, target_webhook_token, link_group, status, created_at)
-     VALUES (?, ?, ?, ?, '', NULL, NULL, ?, 'pending', ?)`,
+     VALUES (?, ?, ?, ?, ?, '', NULL, NULL, ?, 'pending', ?)`,
     source,
     sourceId,
+    sourceChannelId,
     target,
     targetChannelId,
     linkGroup,
@@ -783,6 +876,7 @@ export function reserveLink(
       linkGroup,
       source,
       sourceId,
+      sourceChannelId,
       target,
       targetChannelId,
       targetMessageId: "",
@@ -843,6 +937,7 @@ export function saveLink(
   targetChannelId: string,
   targetMessageId: string,
   webhook: StoredWebhook | null = null,
+  sourceChannelId: string | null = null,
 ): void {
   ensureBridge(sql);
   const existing = sql
@@ -857,10 +952,11 @@ export function saveLink(
 
   sql.exec(
     `INSERT INTO bridge_links
-       (source, source_id, target, target_channel_id, target_message_id,
+       (source, source_id, source_channel_id, target, target_channel_id, target_message_id,
         target_webhook_id, target_webhook_token, link_group, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
      ON CONFLICT(source, source_id) DO UPDATE SET
+       source_channel_id = COALESCE(excluded.source_channel_id, bridge_links.source_channel_id),
        target = excluded.target,
        target_channel_id = excluded.target_channel_id,
        target_message_id = excluded.target_message_id,
@@ -871,6 +967,7 @@ export function saveLink(
        created_at = excluded.created_at`,
     source,
     sourceId,
+    sourceChannelId,
     target,
     targetChannelId,
     targetMessageId,
