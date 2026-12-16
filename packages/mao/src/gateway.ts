@@ -1,8 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { boostMessage, isBoost, type BoostMessage } from "./boost.ts";
 import {
-  catchUpBridge,
+  catchUpBridgeDetailed,
   ensureBridge,
+  pendingBridgeCatchUp,
   relayDiscordCreate,
   relayDiscordDelete,
   relayDiscordUpdate,
@@ -80,6 +81,7 @@ export class Gateway extends DurableObject<Env> {
   lastReaction: LastOutcome | null = null;
   lastBridge: LastOutcome | null = null;
   seen = new Set<string>();
+  alarmWrites: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -166,10 +168,25 @@ export class Gateway extends DurableObject<Env> {
     if (this.error) return;
     void this.keepalive();
     this.dial();
+    if (pendingBridgeCatchUp("discord", this.ctx.storage.sql).length > 0) {
+      this.catchUp(false);
+    }
+  }
+
+  scheduleAlarm(at: number): Promise<void> {
+    this.alarmWrites = this.alarmWrites
+      .then(async () => {
+        const current = await this.ctx.storage.getAlarm();
+        if (current === null || at < current) {
+          await this.ctx.storage.setAlarm(at);
+        }
+      })
+      .catch(() => {});
+    return this.alarmWrites;
   }
 
   keepalive(): Promise<void> {
-    return this.ctx.storage.setAlarm(Date.now() + KEEPALIVE).catch(() => {});
+    return this.scheduleAlarm(Date.now() + KEEPALIVE);
   }
 
   snapshot() {
@@ -415,13 +432,27 @@ export class Gateway extends DurableObject<Env> {
     );
   }
 
-  catchUp(): void {
+  catchUp(force = true): void {
     this.ctx.waitUntil(
-      catchUpBridge("discord", this.bridgeEnv(), this.ctx.storage.sql)
-        .then((relayed) => {
-          if (relayed > 0) this.lastBridge = { at: Date.now(), outcome: `caught up ${relayed}` };
+      catchUpBridgeDetailed("discord", this.bridgeEnv(), this.ctx.storage.sql, { force })
+        .then((result) => {
+          if (result.pending) {
+            const outcome =
+              result.relayed > 0
+                ? `caught up ${result.relayed}, retry pending`
+                : "catch-up pending";
+            this.lastBridge = { at: Date.now(), outcome };
+            if (result.nextAttemptAt !== null) {
+              void this.scheduleAlarm(result.nextAttemptAt);
+            }
+          } else if (result.relayed > 0) {
+            this.lastBridge = { at: Date.now(), outcome: `caught up ${result.relayed}` };
+          }
         })
-        .catch((error) => console.error("bridge catch-up failed", error)),
+        .catch((error) => {
+          this.lastBridge = { at: Date.now(), outcome: "failed" };
+          console.error("bridge catch-up failed", error);
+        }),
     );
   }
 
@@ -466,7 +497,7 @@ export class Gateway extends DurableObject<Env> {
 
     clearInterval(this.beatTimer);
     this.beatTimer = null;
-    this.ctx.storage.setAlarm(Date.now() + delay).catch(() => {});
+    void this.scheduleAlarm(Date.now() + delay);
   }
 
   backoff(): number {

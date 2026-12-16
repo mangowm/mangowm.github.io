@@ -1,7 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  catchUpBridge,
+  catchUpBridgeDetailed,
   ensureBridge,
+  pendingBridgeCatchUp,
   relayFluxerCreate,
   relayFluxerDelete,
   relayFluxerUpdate,
@@ -48,6 +49,7 @@ export class FluxerGateway extends DurableObject<Env> {
   error: string | null = null;
   lastBridge: LastOutcome | null = null;
   seen = new Set<string>();
+  alarmWrites: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -77,10 +79,25 @@ export class FluxerGateway extends DurableObject<Env> {
     if (this.error) return;
     void this.keepalive();
     void this.dial();
+    if (pendingBridgeCatchUp("fluxer", this.ctx.storage.sql).length > 0) {
+      this.catchUp(false);
+    }
+  }
+
+  scheduleAlarm(at: number): Promise<void> {
+    this.alarmWrites = this.alarmWrites
+      .then(async () => {
+        const current = await this.ctx.storage.getAlarm();
+        if (current === null || at < current) {
+          await this.ctx.storage.setAlarm(at);
+        }
+      })
+      .catch(() => {});
+    return this.alarmWrites;
   }
 
   keepalive(): Promise<void> {
-    return this.ctx.storage.setAlarm(Date.now() + KEEPALIVE).catch(() => {});
+    return this.scheduleAlarm(Date.now() + KEEPALIVE);
   }
 
   snapshot() {
@@ -236,13 +253,27 @@ export class FluxerGateway extends DurableObject<Env> {
     this.socket?.send(JSON.stringify({ op, d }));
   }
 
-  catchUp(): void {
+  catchUp(force = true): void {
     this.ctx.waitUntil(
-      catchUpBridge("fluxer", this.bridgeEnv(), this.ctx.storage.sql)
-        .then((relayed) => {
-          if (relayed > 0) this.lastBridge = { at: Date.now(), outcome: `caught up ${relayed}` };
+      catchUpBridgeDetailed("fluxer", this.bridgeEnv(), this.ctx.storage.sql, { force })
+        .then((result) => {
+          if (result.pending) {
+            const outcome =
+              result.relayed > 0
+                ? `caught up ${result.relayed}, retry pending`
+                : "catch-up pending";
+            this.lastBridge = { at: Date.now(), outcome };
+            if (result.nextAttemptAt !== null) {
+              void this.scheduleAlarm(result.nextAttemptAt);
+            }
+          } else if (result.relayed > 0) {
+            this.lastBridge = { at: Date.now(), outcome: `caught up ${result.relayed}` };
+          }
         })
-        .catch((error) => console.error("fluxer bridge catch-up failed", error)),
+        .catch((error) => {
+          this.lastBridge = { at: Date.now(), outcome: "failed" };
+          console.error("fluxer bridge catch-up failed", error);
+        }),
     );
   }
 
@@ -293,7 +324,7 @@ export class FluxerGateway extends DurableObject<Env> {
 
     clearInterval(this.beatTimer);
     this.beatTimer = null;
-    this.ctx.storage.setAlarm(Date.now() + delay).catch(() => {});
+    void this.scheduleAlarm(Date.now() + delay);
   }
 
   backoff(): number {
