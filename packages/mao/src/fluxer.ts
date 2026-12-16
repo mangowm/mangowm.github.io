@@ -1,0 +1,213 @@
+const DISCOVERY = "https://fluxer.com/.well-known/fluxer";
+const USER_AGENT = "mao (https://mangowm.github.io)";
+
+export type FluxerEnv = {
+  FLUXER_BOT_TOKEN?: string;
+  FLUXER_API_URL?: string;
+  FLUXER_GATEWAY_URL?: string;
+  FLUXER_MEDIA_URL?: string;
+};
+
+export type FluxerEndpoints = {
+  api: string;
+  gateway: string;
+  media: string;
+};
+
+export type FluxerUser = {
+  id?: string;
+  username?: string | null;
+  global_name?: string | null;
+  avatar?: string | null;
+  bot?: boolean;
+};
+
+export type FluxerMember = {
+  nick?: string | null;
+  avatar?: string | null;
+  user?: FluxerUser | null;
+};
+
+export type FluxerAttachment = {
+  id?: string;
+  filename?: string | null;
+  content_type?: string | null;
+  size?: number | null;
+  url?: string | null;
+};
+
+export type FluxerMessage = {
+  id: string;
+  channel_id?: string;
+  guild_id?: string | null;
+  author?: FluxerUser | null;
+  member?: FluxerMember | null;
+  webhook_id?: string | null;
+  type?: number | null;
+  content?: string | null;
+  attachments?: FluxerAttachment[] | null;
+  message_reference?: { message_id?: string | null } | null;
+};
+
+export type FluxerWebhook = {
+  id: string;
+  token: string;
+  channel_id?: string;
+};
+
+export type FluxerFile = {
+  data: Uint8Array;
+  filename: string;
+  type: string;
+};
+
+export type CallInit = Omit<RequestInit, "headers"> & {
+  quiet?: boolean;
+  auth?: boolean;
+  headers?: Record<string, string>;
+};
+
+let discovery: Promise<FluxerEndpoints> | undefined;
+
+export async function fluxerEndpoints(env: FluxerEnv): Promise<FluxerEndpoints> {
+  const discovered = await discover();
+  return {
+    api: stripSlash(env.FLUXER_API_URL ?? discovered.api),
+    gateway: env.FLUXER_GATEWAY_URL ?? discovered.gateway,
+    media: stripSlash(env.FLUXER_MEDIA_URL ?? discovered.media),
+  };
+}
+
+export function discover(): Promise<FluxerEndpoints> {
+  discovery ??= fetch(DISCOVERY, { headers: { "user-agent": USER_AGENT } })
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`fluxer discovery ${response.status}`);
+      return parseDiscovery(await response.json());
+    })
+    .catch((error) => {
+      discovery = undefined;
+      throw error;
+    });
+
+  return discovery;
+}
+
+type DiscoveryBody = {
+  endpoints?: { api?: unknown; api_public?: unknown; gateway?: unknown; media?: unknown };
+};
+
+export function parseDiscovery(body: unknown): FluxerEndpoints {
+  const { api, api_public, gateway, media } = (body as DiscoveryBody | null)?.endpoints ?? {};
+  const base = typeof api_public === "string" ? api_public : api;
+  if (typeof base !== "string" || typeof gateway !== "string") {
+    throw new Error("fluxer discovery is missing endpoints");
+  }
+  return {
+    api: stripSlash(base),
+    gateway,
+    media: stripSlash(typeof media === "string" ? media : "https://fluxerusercontent.com"),
+  };
+}
+
+export async function call(env: FluxerEnv, path: string, init: CallInit = {}): Promise<Response> {
+  const { quiet = false, auth = true, ...request } = init;
+  const { api } = await fluxerEndpoints(env);
+  const multipart = request.body instanceof FormData;
+  const response = await fetch(`${api}${path}`, {
+    ...request,
+    headers: {
+      "user-agent": USER_AGENT,
+      ...(auth && env.FLUXER_BOT_TOKEN ? { authorization: `Bot ${env.FLUXER_BOT_TOKEN}` } : {}),
+      ...(request.body && !multipart ? { "content-type": "application/json" } : {}),
+      ...request.headers,
+    },
+  });
+
+  if (!response.ok && !quiet) {
+    const detail = await response
+      .clone()
+      .text()
+      .catch(() => "");
+    console.error("fluxer request failed", request.method ?? "GET", path, response.status, detail);
+  }
+
+  return response;
+}
+
+export function listMessages(
+  env: FluxerEnv,
+  channelId: string,
+  query: { after?: string; before?: string; limit?: number } = {},
+): Promise<Response> {
+  const params = new URLSearchParams();
+  if (query.after) params.set("after", query.after);
+  if (query.before) params.set("before", query.before);
+  if (query.limit) params.set("limit", String(query.limit));
+  const search = params.toString();
+
+  return call(env, `/channels/${channelId}/messages${search ? `?${search}` : ""}`, {
+    quiet: true,
+  });
+}
+
+export function createWebhook(env: FluxerEnv, channelId: string, body: unknown): Promise<Response> {
+  return call(env, `/channels/${channelId}/webhooks`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function executeWebhook(
+  env: FluxerEnv,
+  webhook: FluxerWebhook,
+  body: unknown,
+  files: readonly FluxerFile[] = [],
+  wait = true,
+): Promise<Response> {
+  const path = `/webhooks/${webhook.id}/${webhook.token}${wait ? "?wait=true" : ""}`;
+  return call(env, path, {
+    method: "POST",
+    auth: false,
+    body: files.length > 0 ? form(body, files) : JSON.stringify(body),
+  });
+}
+
+export function editWebhookMessage(
+  env: FluxerEnv,
+  webhook: FluxerWebhook,
+  messageId: string,
+  body: unknown,
+): Promise<Response> {
+  return call(env, `/webhooks/${webhook.id}/${webhook.token}/messages/${messageId}`, {
+    method: "PATCH",
+    auth: false,
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteWebhookMessage(
+  env: FluxerEnv,
+  webhook: FluxerWebhook,
+  messageId: string,
+): Promise<Response> {
+  return call(env, `/webhooks/${webhook.id}/${webhook.token}/messages/${messageId}`, {
+    method: "DELETE",
+    auth: false,
+    quiet: true,
+  });
+}
+
+export function form(body: unknown, files: readonly FluxerFile[]): FormData {
+  const data = new FormData();
+  data.set("payload_json", JSON.stringify(body));
+
+  files.forEach((file, index) => {
+    data.set(`files[${index}]`, new Blob([file.data], { type: file.type }), file.filename);
+  });
+
+  return data;
+}
+
+function stripSlash(value: string): string {
+  return value.replace(/\/+$/, "");
+}

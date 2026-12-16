@@ -355,4 +355,52 @@ describe("worker", () => {
 
     expect((await run(request)).status).toBe(401);
   });
+
+  it("reports the Fluxer gateway status", async () => {
+    const fluxer = {
+      start: async () => ({ online: false }),
+      state: async () => ({ online: true, session: true, tries: 0, error: null }),
+    };
+    const request = new Request("https://worker.test/fluxer/status", {
+      headers: { "x-gateway-secret": env.GATEWAY_SECRET },
+    });
+
+    const response = await handle(request, env, {
+      getGateway: () => gateway,
+      getFluxerGateway: () => fluxer,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ online: true, session: true });
+  });
+
+  it("connects the Fluxer gateway", async () => {
+    const start = vi.fn(async () => ({ online: true }));
+    const request = new Request("https://worker.test/fluxer/connect", {
+      method: "POST",
+      headers: { "x-gateway-secret": env.GATEWAY_SECRET },
+    });
+
+    const response = await handle(request, env, {
+      getGateway: () => gateway,
+      getFluxerGateway: () => ({ start, state: async () => ({}) }),
+    });
+    expect(response.status).toBe(200);
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("returns 503 when the Fluxer bridge is not configured", async () => {
+    const request = new Request("https://worker.test/fluxer/status", {
+      headers: { "x-gateway-secret": env.GATEWAY_SECRET },
+    });
+
+    expect((await run(request)).status).toBe(503);
+  });
+
+  it("rejects an unsigned Fluxer status request", async () => {
+    const request = new Request("https://worker.test/fluxer/status", {
+      headers: { "x-gateway-secret": "wrong" },
+    });
+
+    expect((await run(request)).status).toBe(401);
+  });
 });

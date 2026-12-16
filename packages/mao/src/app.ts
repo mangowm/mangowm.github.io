@@ -38,9 +38,15 @@ export type GatewayLike = {
   exportLevels(): LevelRow[] | Promise<LevelRow[]>;
 };
 
+export type FluxerGatewayLike = {
+  start(): unknown;
+  state(): unknown;
+};
+
 export type AppDeps = {
   ctx?: { waitUntil(work: Promise<unknown>): void };
   getGateway(env: AppEnv): GatewayLike;
+  getFluxerGateway?(env: AppEnv): FluxerGatewayLike | undefined;
 };
 
 export type AppInteraction = {
@@ -98,6 +104,26 @@ export async function handle(request: Request, env: AppEnv, deps: AppDeps): Prom
     }
 
     return json(await deps.getGateway(env).state());
+  }
+
+  if (request.method === "POST" && url.pathname === "/fluxer/connect") {
+    if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
+      return new Response("unauthorized", { status: 401 });
+    }
+
+    const gateway = deps.getFluxerGateway?.(env);
+    if (!gateway) return new Response("fluxer bridge is not configured", { status: 503 });
+    return json(await gateway.start());
+  }
+
+  if (request.method === "GET" && url.pathname === "/fluxer/status") {
+    if (request.headers.get("x-gateway-secret") !== env.GATEWAY_SECRET) {
+      return new Response("unauthorized", { status: 401 });
+    }
+
+    const gateway = deps.getFluxerGateway?.(env);
+    if (!gateway) return new Response("fluxer bridge is not configured", { status: 503 });
+    return json(await gateway.state());
   }
 
   if (request.method === "POST" && url.pathname === "/send") {

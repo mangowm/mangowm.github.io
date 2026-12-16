@@ -1,6 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
 import { boostMessage, isBoost, type BoostMessage } from "./boost.ts";
 import {
+  catchUpBridge,
+  ensureBridge,
+  relayDiscordCreate,
+  relayDiscordDelete,
+  relayDiscordUpdate,
+  type BridgeEnv,
+  type DiscordBridgeMessage,
+} from "./bridge.ts";
+import {
   ensureLevels,
   messageXp,
   reactionXp,
@@ -69,6 +78,7 @@ export class Gateway extends DurableObject<Env> {
   lastBoost: LastOutcome | null = null;
   lastLevel: LastOutcome | null = null;
   lastReaction: LastOutcome | null = null;
+  lastBridge: LastOutcome | null = null;
   seen = new Set<string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -77,6 +87,7 @@ export class Gateway extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(async () => {
       ensureLevels(this.ctx.storage.sql);
       ensurePanelConfig(this.ctx.storage.sql);
+      ensureBridge(this.ctx.storage.sql);
       if (!env.DISCORD_BOT_TOKEN) return;
       await this.keepalive();
       this.dial();
@@ -172,6 +183,7 @@ export class Gateway extends DurableObject<Env> {
       lastBoost: this.lastBoost,
       lastLevel: this.lastLevel,
       lastReaction: this.lastReaction,
+      lastBridge: this.lastBridge,
     };
   }
 
@@ -251,9 +263,13 @@ export class Gateway extends DurableObject<Env> {
       this.resumeUrl = ready.resume_gateway_url ?? null;
       this.tries = 0;
       this.error = null;
+      this.catchUp();
     }
 
-    if (type === "RESUMED") this.tries = 0;
+    if (type === "RESUMED") {
+      this.tries = 0;
+      this.catchUp();
+    }
     if (type === "MESSAGE_CREATE") {
       const message = data as MessageCreateData;
       if (this.isNew(message.id)) {
@@ -262,6 +278,17 @@ export class Gateway extends DurableObject<Env> {
           this.preview(message);
           this.message(message);
         }
+        this.bridgeCreate(message as unknown as DiscordBridgeMessage);
+      }
+    }
+    if (type === "MESSAGE_UPDATE") {
+      this.bridgeUpdate(data as DiscordBridgeMessage);
+    }
+    if (type === "MESSAGE_DELETE") this.bridgeDelete(data as { id: string });
+    if (type === "MESSAGE_DELETE_BULK") {
+      const { ids } = data as { ids?: unknown[] };
+      for (const id of ids ?? []) {
+        if (typeof id === "string") this.bridgeDelete({ id });
       }
     }
     if (type === "MESSAGE_REACTION_ADD") this.reaction(data as Reaction);
@@ -386,6 +413,46 @@ export class Gateway extends DurableObject<Env> {
           console.error("reaction failed", error);
         }),
     );
+  }
+
+  catchUp(): void {
+    this.ctx.waitUntil(
+      catchUpBridge("discord", this.bridgeEnv(), this.ctx.storage.sql)
+        .then((relayed) => {
+          if (relayed > 0) this.lastBridge = { at: Date.now(), outcome: `caught up ${relayed}` };
+        })
+        .catch((error) => console.error("bridge catch-up failed", error)),
+    );
+  }
+
+  bridgeCreate(message: DiscordBridgeMessage): void {
+    this.trackBridge(relayDiscordCreate(message, this.bridgeEnv(), this.ctx.storage.sql));
+  }
+
+  bridgeUpdate(message: DiscordBridgeMessage): void {
+    this.trackBridge(relayDiscordUpdate(message, this.bridgeEnv(), this.ctx.storage.sql));
+  }
+
+  bridgeDelete(message: { id: string }): void {
+    if (!message.id) return;
+    this.trackBridge(relayDiscordDelete(message, this.bridgeEnv(), this.ctx.storage.sql));
+  }
+
+  trackBridge(work: Promise<string>): void {
+    this.ctx.waitUntil(
+      work
+        .then((outcome) => {
+          this.lastBridge = { at: Date.now(), outcome };
+        })
+        .catch((error) => {
+          this.lastBridge = { at: Date.now(), outcome: "failed" };
+          console.error("bridge failed", error);
+        }),
+    );
+  }
+
+  bridgeEnv(): BridgeEnv {
+    return this.env as Env & BridgeEnv;
   }
 
   retry(delay = this.backoff()): void {

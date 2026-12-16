@@ -27,16 +27,22 @@ export type DiscordFile = {
 
 export type CallInit = Omit<RequestInit, "headers"> & {
   quiet?: boolean;
+  auth?: boolean;
   headers?: Record<string, string>;
 };
 
+export type DiscordWebhook = {
+  id: string;
+  token: string;
+};
+
 export async function call(env: DiscordEnv, path: string, init: CallInit = {}): Promise<Response> {
-  const { quiet = false, ...request } = init;
+  const { quiet = false, auth = true, ...request } = init;
   const multipart = request.body instanceof FormData;
   const response = await fetch(`${API}${path}`, {
     ...request,
     headers: {
-      authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
+      ...(auth ? { authorization: `Bot ${env.DISCORD_BOT_TOKEN}` } : {}),
       "user-agent": USER_AGENT,
       ...(request.body && !multipart ? { "content-type": "application/json" } : {}),
       ...request.headers,
@@ -98,6 +104,72 @@ export function createForumThreadFiles(
 
 export function getChannel(env: DiscordEnv, channelId: string): Promise<Response> {
   return call(env, `/channels/${channelId}`, { quiet: true });
+}
+
+export function listMessages(
+  env: DiscordEnv,
+  channelId: string,
+  query: { after?: string; before?: string; limit?: number } = {},
+): Promise<Response> {
+  const params = new URLSearchParams();
+  if (query.after) params.set("after", query.after);
+  if (query.before) params.set("before", query.before);
+  if (query.limit) params.set("limit", String(query.limit));
+  const search = params.toString();
+
+  return call(env, `/channels/${channelId}/messages${search ? `?${search}` : ""}`, {
+    quiet: true,
+  });
+}
+
+export function createWebhook(
+  env: DiscordEnv,
+  channelId: string,
+  body: unknown,
+): Promise<Response> {
+  return call(env, `/channels/${channelId}/webhooks`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function executeWebhook(
+  env: DiscordEnv,
+  webhook: DiscordWebhook,
+  body: unknown,
+  files: readonly DiscordFile[] = [],
+  wait = true,
+): Promise<Response> {
+  return call(env, `/webhooks/${webhook.id}/${webhook.token}${wait ? "?wait=true" : ""}`, {
+    method: "POST",
+    auth: false,
+    body: files.length > 0 ? form(body, files) : JSON.stringify(body),
+  });
+}
+
+export function editWebhookMessage(
+  env: DiscordEnv,
+  webhook: DiscordWebhook,
+  messageId: string,
+  body: unknown,
+): Promise<Response> {
+  return call(env, `/webhooks/${webhook.id}/${webhook.token}/messages/${messageId}`, {
+    method: "PATCH",
+    auth: false,
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteWebhookMessage(
+  env: DiscordEnv,
+  webhook: DiscordWebhook,
+  messageId: string,
+): Promise<Response> {
+  return call(env, `/webhooks/${webhook.id}/${webhook.token}/messages/${messageId}`, {
+    method: "DELETE",
+    auth: false,
+    quiet: true,
+  });
 }
 
 export function edit(

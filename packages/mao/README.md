@@ -17,3 +17,4 @@ Discord app for the mangowm server.
 - `POST /roles/panel` posts an embed with buttons or a select menu that add, remove or swap server roles.
 - `PATCH /roles/panel` updates an existing role panel and its components.
 - `GET /builder` opens an interactive embed and role panel builder with a live preview and multi-file attachments.
+- Bridges mapped Discord and Fluxer channels two ways: text, attachments up to 10 MiB, edits, deletes and replies.
