@@ -11,7 +11,17 @@ import {
   type ImageNode,
   type Node,
 } from "takumi-js/helpers";
-import { post, postFiles } from "./discord.ts";
+import { post, postFiles } from "./messaging.ts";
+import {
+  avatarUrlFor,
+  hostnameOf,
+  memberAvatarUrlFor,
+  type AvatarMemberLike,
+  type AvatarUserLike,
+  type Destination,
+  type MessagingEnv,
+  type Platform,
+} from "./platform.ts";
 
 const CARD_WIDTH = 800;
 const CARD_HEIGHT = 240;
@@ -24,13 +34,35 @@ const COLORS = {
   ring: "rgba(247,238,216,0.16)",
 };
 
+const DEFAULT_IMAGE_HOSTS = new Set([
+  "cdn.discordapp.com",
+  "cdn.jsdelivr.net",
+  "fluxerusercontent.com",
+]);
+
+export function imagesFor(mediaBase?: string): FetchOptions & { throwOnError: boolean } {
+  const extraHost = hostnameOf(mediaBase);
+  if (!extraHost || DEFAULT_IMAGE_HOSTS.has(extraHost)) return IMAGES;
+
+  return {
+    ...IMAGES,
+    allowUrl: (url) => {
+      if (IMAGES.allowUrl?.(url)) return true;
+      try {
+        return new URL(url).hostname === extraHost;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 const IMAGES: FetchOptions & { throwOnError: boolean } = {
   timeout: 3000,
   maxBytes: 2 * 1024 * 1024,
   allowUrl: (url) => {
     try {
-      const host = new URL(url).hostname;
-      return host === "cdn.discordapp.com" || host === "cdn.jsdelivr.net";
+      return DEFAULT_IMAGE_HOSTS.has(new URL(url).hostname);
     } catch {
       return false;
     }
@@ -84,6 +116,24 @@ export type AvatarMember = {
   user?: AvatarUser | null;
 };
 
+export type AvatarUrlOptions = {
+  platform?: Platform;
+  mediaBase?: string;
+};
+
+export type GraphicRenderOptions = {
+  platform?: Platform;
+  mediaBase?: string;
+};
+
+export type CardEnv = {
+  DISCORD_BOT_TOKEN?: string;
+  FLUXER_BOT_TOKEN?: string;
+  FLUXER_API_URL?: string;
+  FLUXER_GATEWAY_URL?: string;
+  FLUXER_MEDIA_URL?: string;
+};
+
 export type GraphicFile = {
   data: Uint8Array;
   filename: string;
@@ -119,9 +169,14 @@ function webFonts(): Promise<FontSubset[]> {
   return fontsPromise;
 }
 
-function renderOptions(width: number, height: number): RenderOptions {
+function renderOptions(
+  width: number,
+  height: number,
+  options: GraphicRenderOptions = {},
+): RenderOptions {
   return {
     ...OPTIONS,
+    images: imagesFor(options.mediaBase),
     width,
     height,
     fonts: webFonts(),
@@ -131,8 +186,15 @@ function renderOptions(width: number, height: number): RenderOptions {
 const LIMITS = { eyebrow: 32, title: 64, subtitle: 120 };
 const AVATAR_SIZE = 128;
 
-export function avatarUrl(user: AvatarUser | null | undefined): string | null {
+export function avatarUrl(
+  user: AvatarUser | null | undefined,
+  options: AvatarUrlOptions = {},
+): string | null {
   if (!user?.id) return null;
+
+  if ((options.platform ?? "discord") === "fluxer") {
+    return avatarUrlFor("fluxer", user as AvatarUserLike, options.mediaBase, AVATAR_SIZE);
+  }
 
   if (user.avatar) {
     return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=${AVATAR_SIZE}`;
@@ -144,10 +206,17 @@ export function avatarUrl(user: AvatarUser | null | undefined): string | null {
   return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
 }
 
-export function memberAvatarUrl(member: AvatarMember | null | undefined): string | null {
+export function memberAvatarUrl(
+  member: AvatarMember | null | undefined,
+  options: AvatarUrlOptions = {},
+): string | null {
   if (!member) return null;
   const user = member.user;
   if (!user?.id) return null;
+
+  if ((options.platform ?? "discord") === "fluxer") {
+    return memberAvatarUrlFor("fluxer", member as AvatarMemberLike, options.mediaBase, AVATAR_SIZE);
+  }
 
   if (member.avatar && member.guild_id) {
     return `https://cdn.discordapp.com/guilds/${member.guild_id}/users/${user.id}/avatars/${member.avatar}.png?size=${AVATAR_SIZE}`;
@@ -156,12 +225,17 @@ export function memberAvatarUrl(member: AvatarMember | null | undefined): string
   return avatarUrl(user);
 }
 
-export function renderCard(props: CardProps) {
-  return renderGraphic(cardTree(props), CARD_WIDTH, CARD_HEIGHT);
+export function renderCard(props: CardProps, options: GraphicRenderOptions = {}) {
+  return renderGraphic(cardTree(props), CARD_WIDTH, CARD_HEIGHT, options);
 }
 
-export function renderGraphic(tree: Node, width: number, height: number) {
-  return render(tree, renderOptions(width, height));
+export function renderGraphic(
+  tree: Node,
+  width: number,
+  height: number,
+  options: GraphicRenderOptions = {},
+) {
+  return render(tree, renderOptions(width, height, options));
 }
 
 export async function graphicAttachment(
@@ -169,9 +243,10 @@ export async function graphicAttachment(
   width: number,
   height: number,
   filename: string,
+  options: GraphicRenderOptions = {},
 ): Promise<GraphicFile | null> {
   try {
-    const data = await renderGraphic(tree, width, height);
+    const data = await renderGraphic(tree, width, height, options);
     return { data, filename, type: "image/webp" };
   } catch (error) {
     console.error("card render failed", (error as { message?: unknown } | null)?.message ?? error);
@@ -179,25 +254,28 @@ export async function graphicAttachment(
   }
 }
 
-export function cardAttachment(props: CardProps): Promise<GraphicFile | null> {
-  return graphicAttachment(cardTree(props), CARD_WIDTH, CARD_HEIGHT, "card.webp");
+export function cardAttachment(
+  props: CardProps,
+  options: GraphicRenderOptions = {},
+): Promise<GraphicFile | null> {
+  return graphicAttachment(cardTree(props), CARD_WIDTH, CARD_HEIGHT, "card.webp", options);
 }
 
 export function postCard(
-  env: { DISCORD_BOT_TOKEN: string },
-  channelId: string,
+  env: CardEnv,
+  destination: Destination,
   body: CardBody,
   card: GraphicFile | null,
 ): Promise<Response> {
-  if (!card) return post(env, channelId, body);
+  if (!card) return post(env as MessagingEnv, destination, body);
 
   const url = `attachment://${card.filename}`;
   const [first, ...rest] = body.embeds ?? [];
   const embeds = first ? [{ ...first, image: { url } }, ...rest] : [{ image: { url } }];
 
   return postFiles(
-    env,
-    channelId,
+    env as MessagingEnv,
+    destination,
     { ...body, embeds, attachments: [{ id: 0, filename: card.filename }] },
     [card],
   );

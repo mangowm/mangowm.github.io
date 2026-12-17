@@ -1,6 +1,7 @@
 import { memberAvatarUrl, type AvatarUser } from "./card.ts";
 import { editOriginal, editOriginalFiles, getUser, guildMember } from "./discord.ts";
 import { LEVEL_COLOR } from "./level.ts";
+import type { Platform } from "./platform.ts";
 import { leaderboardCard, memberCard, type CardMember, type RankedRow } from "./rankcard.ts";
 import { deferred, ephemeral } from "./responses.ts";
 import { levelFromXp, xpForLevel } from "./xp.ts";
@@ -37,7 +38,9 @@ type RankEnv = { DISCORD_BOT_TOKEN: string };
 
 type RankDeps = {
   ctx?: { waitUntil(work: Promise<unknown>): void };
-  getGateway(env: RankEnv): { exportLevels(): XpRow[] | Promise<XpRow[]> };
+  getGateway(env: RankEnv): {
+    exportLevels(platform: Platform): XpRow[] | Promise<XpRow[]>;
+  };
 };
 
 type FallbackEmbed = {
@@ -85,7 +88,7 @@ async function respond(
   const resolved = interaction.data?.resolved;
 
   try {
-    const rows = await deps.getGateway(env).exportLevels();
+    const rows = await deps.getGateway(env).exportLevels("discord");
     const ranked = rankRows(rows);
 
     if (resolved?.users?.[target as string]?.bot) {

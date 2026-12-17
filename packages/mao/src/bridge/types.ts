@@ -1,4 +1,7 @@
+import type { Platform } from "../platform.ts";
 import type { FluxerMessage } from "../fluxer.ts";
+
+export type { Platform };
 
 declare global {
   interface Env {
@@ -8,8 +11,6 @@ declare global {
     FLUXER_MEDIA_URL?: string;
   }
 }
-
-export type Platform = "discord" | "fluxer";
 
 export type BridgeChannel = {
   discord: string;

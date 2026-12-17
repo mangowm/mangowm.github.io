@@ -70,6 +70,41 @@ describe("builder assets", () => {
     expect(script).toContain("replies[kind] = text");
   });
 
+  it("adds a platform selector preselecting Discord with a Fluxer option", () => {
+    const html = asset("builder.html");
+    const script = asset("builder.js");
+
+    expect(html).toContain('id="platform"');
+    expect(html).toContain('<option value="discord" selected>Discord</option>');
+    expect(html).toContain('<option value="fluxer">Fluxer</option>');
+    expect(html).toContain("Discord IDs have 17 to 20 digits. Fluxer IDs have 5 to 22 digits.");
+    expect(html).toContain("Role panels are not supported on Fluxer.");
+    expect(html.toLowerCase()).toContain("discord or fluxer embed");
+    expect(script).toContain('platform: field("platform").value');
+  });
+
+  it("includes platform in every payload, including role panels", () => {
+    const script = asset("builder.js");
+
+    expect(script).toContain("data.platform = platformValue();");
+    expect(script).not.toContain("if (!isPanel()) data.platform");
+  });
+
+  it("validates IDs per platform and disables role panels on Fluxer", () => {
+    const script = asset("builder.js");
+
+    expect(script).toContain("const DISCORD_ID = /^\\d{17,20}$/;");
+    expect(script).toContain("const FLUXER_ID = /^\\d{5,22}$/;");
+    expect(script).toContain('const platformValue = () => (field("platform").value === "fluxer"');
+    expect(script).toContain("const platformId = () => (isFluxer() ? FLUXER_ID : DISCORD_ID);");
+    expect(script).toContain(
+      `const panelOption = field("type").querySelector('option[value="panel"]');`,
+    );
+    expect(script).toContain('if (fluxer && isPanel()) field("type").value = "embed";');
+    expect(script).toContain("if (panel && isFluxer())");
+    expect(script).toContain("Role panels are Discord-only.");
+  });
+
   it("ships a strict content security policy", () => {
     const headers = asset("_headers");
 

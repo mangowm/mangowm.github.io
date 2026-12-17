@@ -1,11 +1,10 @@
-import { post, postFiles } from "./discord.ts";
+import { post, postFiles } from "./messaging.ts";
+import { parseDestination, platformUnavailable, type MessagingEnv } from "./platform.ts";
 import { readMultipartRequest } from "./uploads.ts";
 import { buildEmbeds } from "./embed.ts";
 import { json } from "./responses.ts";
 
-const CHANNEL = /^\d{17,20}$/;
-
-export type SendEnv = { DISCORD_BOT_TOKEN: string };
+export type SendEnv = MessagingEnv;
 
 export async function sendMessage(request: Request, env: SendEnv): Promise<Response> {
   const parsed = await readMultipartRequest(request, { maxFiles: 10 });
@@ -17,18 +16,25 @@ export async function sendMessage(request: Request, env: SendEnv): Promise<Respo
     return bad("expected an object");
   }
 
-  const { channelId, embeds } = body;
-  if (typeof channelId !== "string" || !CHANNEL.test(channelId)) {
-    return bad("invalid channelId");
-  }
+  const { channelId, platform, embeds } = body;
+  const destination = parseDestination(platform, channelId);
+  if (destination.error !== undefined) return bad(destination.error);
+  const dest = destination.destination;
 
-  const unsupported = Object.keys(body).filter((key) => key !== "channelId" && key !== "embeds");
+  const unsupported = Object.keys(body).filter(
+    (key) => key !== "channelId" && key !== "platform" && key !== "embeds",
+  );
   if (unsupported.length > 0) {
     return bad(`unsupported fields: ${unsupported.join(", ")}`);
   }
 
   const built = buildEmbeds(embeds, { attachmentNames: files.map((file) => file.filename) });
   if (built.error !== undefined) return bad(built.error);
+
+  if (dest.platform === "fluxer" && !env.FLUXER_BOT_TOKEN) {
+    console.error("send failed", "missing FLUXER_BOT_TOKEN");
+    return json({ error: platformUnavailable(dest.platform) }, 502);
+  }
 
   let response: Response;
   try {
@@ -40,11 +46,11 @@ export async function sendMessage(request: Request, env: SendEnv): Promise<Respo
     };
     response =
       files.length > 0
-        ? await postFiles(env, channelId, payload, files)
-        : await post(env, channelId, payload);
+        ? await postFiles(env, dest, payload, files)
+        : await post(env, dest, payload);
   } catch (error) {
     console.error("send failed", error);
-    return json({ error: "discord unavailable" }, 502);
+    return json({ error: platformUnavailable(dest.platform) }, 502);
   }
 
   return new Response(await response.text(), {

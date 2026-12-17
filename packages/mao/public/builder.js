@@ -22,6 +22,8 @@ const attachmentsSection = document.querySelector("#attachments-section");
 const attachmentsList = document.querySelector("#attachments-list");
 const placeholderField = document.querySelector("#placeholder-field");
 const messageField = document.querySelector("#message-field");
+const platformNote = document.querySelector("#platform-note");
+const previewContextEl = document.querySelector("#preview-context");
 const editLastButton = document.querySelector("#edit-last");
 const roleListEl = document.querySelector("#role-list");
 const addRoleButton = document.querySelector("#add-role");
@@ -38,7 +40,9 @@ const MAX_PNG = MAX_FILE_SIZE;
 const MAX_FILES = 10;
 const MAX_REQUEST_SIZE = 25 * 1024 * 1024;
 const MAX_TOTAL_FILE_SIZE = MAX_REQUEST_SIZE - MAX_FILE_SIZE;
-const ROLE_ID = /^\d{17,20}$/;
+const DISCORD_ID = /^\d{17,20}$/;
+const FLUXER_ID = /^\d{5,22}$/;
+const ROLE_ID = DISCORD_ID;
 const TEXT_KEYS = [
   "channel",
   "message",
@@ -338,6 +342,11 @@ const readTags = () =>
 const isPanel = () => field("type").value === "panel";
 const isForum = () => field("type").value === "forum";
 const isEdit = () => field("action").value === "edit";
+const platformValue = () => (field("platform").value === "fluxer" ? "fluxer" : "discord");
+const isFluxer = () => platformValue() === "fluxer";
+const platformLabel = () => (isFluxer() ? "Fluxer" : "Discord");
+const platformId = () => (isFluxer() ? FLUXER_ID : DISCORD_ID);
+const idRange = () => (isFluxer() ? "5 to 22" : "17 to 20");
 
 const panelPayload = () => {
   const entries = readRoleEntries();
@@ -407,6 +416,7 @@ const payload = () => {
       ? forumPayload()
       : { channelId: field("channel").value.trim(), embeds: [buildEmbed()] };
 
+  data.platform = platformValue();
   if (isEdit() && !isForum()) data.messageId = field("message").value.trim();
   return data;
 };
@@ -536,6 +546,12 @@ const embedNode = (embed, color) => {
 };
 
 const syncMode = () => {
+  const fluxer = isFluxer();
+  const panelOption = field("type").querySelector('option[value="panel"]');
+  if (panelOption) panelOption.disabled = fluxer;
+  if (fluxer && isPanel()) field("type").value = "embed";
+  platformNote.hidden = !fluxer;
+
   const panel = isPanel();
   const forum = isForum();
   field("action").querySelector('option[value="edit"]').disabled = forum;
@@ -547,10 +563,19 @@ const syncMode = () => {
   attachmentsSection.hidden = panel || forum || editing;
   placeholderField.hidden = !panel || field("layout").value !== "select";
   messageField.hidden = !editing;
+  editLastButton.hidden = !lastMessage || lastMessage.platform !== platformValue();
+
+  const idPattern = fluxer ? "[0-9]{5,22}" : "[0-9]{17,20}";
+  field("channel").pattern = idPattern;
+  field("message").pattern = idPattern;
+  previewContextEl.textContent = platformLabel() + " · dark";
 
   if (forum) {
     editorTitle.textContent = "Forum post builder";
-    editorDesc.textContent = "Compose the embed, add a post title, then create a forum post.";
+    editorDesc.textContent =
+      "Compose the embed, add a post title, then create a " +
+      (fluxer ? "Fluxer " : "") +
+      "forum post.";
   } else if (editing) {
     editorTitle.textContent = panel ? "Edit role panel" : "Edit embed";
     editorDesc.textContent = panel
@@ -560,7 +585,7 @@ const syncMode = () => {
     editorTitle.textContent = panel ? "Role panel builder" : "Embed builder";
     editorDesc.textContent = panel
       ? "Compose the panel embed, list the roles, then post it to a channel."
-      : "Compose a Discord embed, check the preview, then send it to a channel.";
+      : "Compose a " + platformLabel() + " embed, check the preview, then send it to a channel.";
   }
 
   const method = editing ? "PATCH" : "POST";
@@ -662,6 +687,7 @@ const draft = () => {
   const data = {
     type: field("type").value,
     action: field("action").value,
+    platform: field("platform").value,
     colorHex: field("colorHex").value,
     timestamp: field("timestamp").checked,
     mode: field("mode").value,
@@ -749,6 +775,9 @@ const restore = () => {
       field("color").value = color;
       field("colorHex").value = color;
       field("timestamp").checked = Boolean(data.timestamp);
+      if (data.platform === "discord" || data.platform === "fluxer") {
+        field("platform").value = data.platform;
+      }
       if (data.type === "embed" || data.type === "panel" || data.type === "forum") {
         field("type").value = data.type;
       }
@@ -789,21 +818,26 @@ const send = async () => {
   const forum = isForum();
   const editing = !forum && isEdit();
   const data = payload();
-  if (!/^\d{17,20}$/.test(data.channelId)) {
+  if (!platformId().test(data.channelId)) {
     invalidate("channel", true);
-    note("Enter a 17–20 digit channel ID.", "bad");
+    note("Enter a " + platformLabel() + " channel ID with " + idRange() + " digits.", "bad");
     field("channel").focus();
     return;
   }
   invalidate("channel", false);
 
-  if (editing && !/^\d{17,20}$/.test(data.messageId)) {
+  if (editing && !platformId().test(data.messageId)) {
     invalidate("message", true);
-    note("Enter a 17–20 digit message ID.", "bad");
+    note("Enter a " + platformLabel() + " message ID with " + idRange() + " digits.", "bad");
     field("message").focus();
     return;
   }
   invalidate("message", false);
+
+  if (panel && isFluxer()) {
+    note("Role panels are Discord-only.", "bad");
+    return;
+  }
 
   if (panel) {
     if (data.roles.length === 0) {
@@ -820,7 +854,7 @@ const send = async () => {
       return;
     }
     if (!data.roles.every((role) => ROLE_ID.test(role))) {
-      note("Role IDs must be 17–20 digits.", "bad");
+      note("Role IDs must have 17 to 20 digits.", "bad");
       firstRoleField()?.focus();
       return;
     }
@@ -835,7 +869,7 @@ const send = async () => {
         return;
       }
       if (!extra.every((id) => ROLE_ID.test(id))) {
-        note("Grant role IDs must be 17–20 digits.", "bad");
+        note("Grant role IDs must have 17 to 20 digits.", "bad");
         return;
       }
     }
@@ -868,8 +902,8 @@ const send = async () => {
       field("forumTags").focus();
       return;
     }
-    if (!tags.every((tag) => ROLE_ID.test(tag))) {
-      note("Tag IDs must be 17–20 digits.", "bad");
+    if (!tags.every((tag) => platformId().test(tag))) {
+      note("Tag IDs must have " + idRange() + " digits.", "bad");
       field("forumTags").focus();
       return;
     }
@@ -953,10 +987,15 @@ const send = async () => {
     });
     const result = await response.json().catch(() => null);
     if (response.ok) {
+      const platformPrefix = data.platform === "fluxer" ? "Fluxer " : "";
       if (forum) {
         const threadId = typeof result?.threadId === "string" ? result.threadId : null;
         note(
-          "Created forum post in " + data.channelId + (threadId ? ` (${threadId})` : "") + ".",
+          "Created forum post in " +
+            platformPrefix +
+            data.channelId +
+            (threadId ? ` (${threadId})` : "") +
+            ".",
           "ok",
         );
       } else {
@@ -965,7 +1004,11 @@ const send = async () => {
         else if (typeof result?.id === "string") messageId = result.id;
 
         if (messageId) {
-          lastMessage = { id: messageId, type: panel ? "panel" : "embed" };
+          lastMessage = {
+            id: messageId,
+            type: panel ? "panel" : "embed",
+            platform: data.platform === "fluxer" ? "fluxer" : "discord",
+          };
           field("message").value = messageId;
           editLastButton.hidden = false;
           saveDraft();
@@ -973,12 +1016,13 @@ const send = async () => {
 
         if (editing) {
           note(
-            `Updated ${panel ? "role panel" : "message"} ${messageId ?? data.messageId} in ${data.channelId}.`,
+            `Updated ${panel ? "role panel" : "message"} ${messageId ?? data.messageId} in ${platformPrefix}${data.channelId}.`,
             "ok",
           );
         } else {
           note(
             (panel ? "Posted role panel to " : "Sent to ") +
+              platformPrefix +
               data.channelId +
               (messageId ? ` (${messageId})` : "") +
               ".",
@@ -1053,7 +1097,11 @@ form.addEventListener("input", (event) => {
   if (id === "channel" || id === "secret" || id === "message" || id === "forumName") {
     invalidate(id, false);
   }
-  if (id === "type" || id === "layout" || id === "action") syncMode();
+  if (id === "platform") {
+    invalidate("channel", false);
+    invalidate("message", false);
+  }
+  if (id === "type" || id === "layout" || id === "action" || id === "platform") syncMode();
   if (id === "layout") syncRoleLabelLimits();
   if (id === "color") field("colorHex").value = event.target.value;
   else if (id === "colorHex") {

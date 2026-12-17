@@ -1,4 +1,5 @@
-import { post } from "./discord.ts";
+import { post } from "./messaging.ts";
+import type { MessagingEnv, Platform } from "./platform.ts";
 
 const DOCS_ORIGIN = "https://mangowm.github.io";
 const PREVIEWS_BASE = `${DOCS_ORIGIN}/docs/_previews/`;
@@ -22,13 +23,19 @@ export type PreviewManifest = {
 
 export type PreviewMessage = {
   id: string;
-  channel_id: string;
+  channel_id?: string | null;
   content?: string | null;
   webhook_id?: string | null;
   author?: { bot?: boolean } | null;
 };
 
-export type PreviewEnv = { DISCORD_BOT_TOKEN: string };
+export type PreviewEnv = {
+  DISCORD_BOT_TOKEN?: string;
+  FLUXER_BOT_TOKEN?: string;
+  FLUXER_API_URL?: string;
+  FLUXER_GATEWAY_URL?: string;
+  FLUXER_MEDIA_URL?: string;
+};
 
 export type SectionLookup =
   | { base: string; section: PreviewSection; part: string; error?: undefined }
@@ -94,12 +101,18 @@ function correction(error: "page" | "anchor" | "section", url: URL, message: Pre
   };
 }
 
-export async function previewMessage(message: PreviewMessage, env: PreviewEnv): Promise<string> {
+export async function previewMessage(
+  message: PreviewMessage,
+  env: PreviewEnv,
+  platform: Platform = "discord",
+): Promise<string> {
   if (message.author?.bot || message.webhook_id) return "bot";
   if (!message.content) return "empty";
 
   const url = firstDocsLink(message.content);
   if (!url) return "no-link";
+  const channelId = message.channel_id;
+  if (!channelId) return "no-channel";
 
   let found: SectionLookup;
   try {
@@ -108,14 +121,19 @@ export async function previewMessage(message: PreviewMessage, env: PreviewEnv): 
     console.warn("index failed", (error as { message?: unknown } | null)?.message ?? error);
     return "index";
   }
+  const destination = { platform, channelId };
   if (found.error === "anchor") return "anchor";
   if (found.error === "page" && /\/v\d+\./.test(url.pathname)) return "page";
   if (found.error) {
-    const response = await post(env, message.channel_id, correction(found.error, url, message));
+    const response = await post(
+      env as MessagingEnv,
+      destination,
+      correction(found.error, url, message),
+    );
     return response.ok ? found.error : `post ${response.status}`;
   }
 
-  const response = await post(env, message.channel_id, {
+  const response = await post(env as MessagingEnv, destination, {
     embeds: [embed(found.base, found.section, found.part, url)],
   });
   return response.ok ? "posted" : `post ${response.status}`;

@@ -1,5 +1,7 @@
 import { call } from "./discord.ts";
+import { call as fluxerCall } from "./fluxer.ts";
 import { tiersFromEnv, type TierEnv } from "./levelroles.ts";
+import { isPlatform, type Platform } from "./platform.ts";
 import { ROLE_REPLY_KEYS, roleReply } from "./replies.ts";
 import {
   buttonRows,
@@ -44,6 +46,10 @@ export type RoleInteraction = {
 
 export type RoleEnv = TierEnv & {
   DISCORD_BOT_TOKEN: string;
+  FLUXER_BOT_TOKEN?: string;
+  FLUXER_API_URL?: string;
+  FLUXER_GATEWAY_URL?: string;
+  FLUXER_MEDIA_URL?: string;
   GATEWAY?: {
     getByName(name: string):
       | {
@@ -136,6 +142,15 @@ async function saveRolePanel(request: Request, env: RoleEnv, editing: boolean): 
   } catch {
     return bad("invalid json");
   }
+
+  if (!isRecord(body)) return bad("invalid platform");
+
+  const { platform, ...rest } = body;
+  if (!isPlatform(platform)) return bad("invalid platform");
+  if (platform === "fluxer") {
+    return json({ error: "Role panels are not supported on Fluxer." }, 400);
+  }
+  body = rest;
 
   const checked = validateRolePanel(body, editing);
   if (checked.error !== undefined) return bad(checked.error);
@@ -394,26 +409,38 @@ export async function applyRole(
     roleId,
     action,
     reason = "Self-assigned via role panel",
+    platform = "discord",
   }: {
     guildId: string;
     userId: string;
     roleId: string;
     action: "add" | "remove";
     reason?: string;
+    platform?: Platform;
   },
 ): Promise<RoleResult> {
+  if (platform === "fluxer" && !env.FLUXER_BOT_TOKEN) {
+    return { error: "Fluxer role updates are not configured." };
+  }
+
   const path = `/guilds/${guildId}/members/${userId}/roles/${roleId}`;
   const method = action === "add" ? "PUT" : "DELETE";
+  const update = platform === "fluxer" ? fluxerCall : call;
 
   let response: Response;
   try {
-    response = await call(env, path, {
+    response = await update(env, path, {
       method,
       headers: { "x-audit-log-reason": encodeURIComponent(reason) },
     });
   } catch (error) {
     console.error("role update failed", error);
-    return { error: "Discord is unavailable. Try again." };
+    return {
+      error:
+        platform === "fluxer"
+          ? "Fluxer is unavailable. Try again."
+          : "Discord is unavailable. Try again.",
+    };
   }
 
   if (response.ok) return { ok: true };
@@ -422,7 +449,7 @@ export async function applyRole(
   const detail = await response.json().catch(() => ({}));
   console.error("role update rejected", method, path, response.status, detail);
 
-  return roleFailure(response.status);
+  return roleFailure(response.status, platform);
 }
 
 async function addRoles(
@@ -471,8 +498,7 @@ export async function applyUniqueRole(
     ? panelRoles.filter((role): role is string => typeof role === "string")
     : [];
 
-  // Without the panel's components we cannot know the other roles, so fall back to a
-  // plain toggle rather than guessing.
+  // Without the panel components, fall back to a plain toggle.
   if (!Array.isArray(memberRoles) || panel.length === 0) {
     return applyRole(env, { guildId, userId, roleId, action: has ? "remove" : "add" });
   }
@@ -514,7 +540,7 @@ async function patchMemberRoles(
   return roleFailure(response.status);
 }
 
-function roleFailure(status: number): RoleResult {
+function roleFailure(status: number, platform: Platform = "discord"): RoleResult {
   if (status === 403) {
     return {
       error: "I can't manage that role. My role must be above it, and I need Manage Roles.",
@@ -522,9 +548,19 @@ function roleFailure(status: number): RoleResult {
   }
   if (status === 404) return { error: "That role or member no longer exists." };
   if (status === 429) {
-    return { error: "Discord is rate limiting me. Try again in a moment." };
+    return {
+      error:
+        platform === "fluxer"
+          ? "Fluxer is rate limiting me. Try again in a moment."
+          : "Discord is rate limiting me. Try again in a moment.",
+    };
   }
-  return { error: "Discord rejected the role change. Try again." };
+  return {
+    error:
+      platform === "fluxer"
+        ? "Fluxer rejected the role change. Try again."
+        : "Discord rejected the role change. Try again.",
+  };
 }
 
 function roleIdsFromMessage(message: unknown): string[] {

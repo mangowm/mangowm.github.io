@@ -1,4 +1,4 @@
-const SNOWFLAKE = /^\d{17,20}$/;
+import { validPlatformId, type Platform } from "./platform.ts";
 
 export const TIER_KEYS = [
   "LEVEL_ROLE_SEED",
@@ -11,6 +11,8 @@ export const TIER_KEYS = [
 
 export type TierKey = (typeof TIER_KEYS)[number];
 
+type FluxerTierKey = `FLUXER_${TierKey}`;
+
 type TierDefinition = {
   level: number;
   name: string;
@@ -19,7 +21,7 @@ type TierDefinition = {
 
 export type Tier = TierDefinition & { roleId: string };
 
-export type TierEnv = Partial<Record<TierKey, string | undefined>>;
+export type TierEnv = Partial<Record<TierKey | FluxerTierKey, string | undefined>>;
 
 const TIERS: readonly TierDefinition[] = [
   { level: 0, name: "Seed", key: "LEVEL_ROLE_SEED" },
@@ -30,10 +32,21 @@ const TIERS: readonly TierDefinition[] = [
   { level: 80, name: "Canopy", key: "LEVEL_ROLE_CANOPY" },
 ];
 
-export function tiersFromEnv(env: TierEnv | null | undefined): Tier[] {
-  return TIERS.map((tier) => ({ ...tier, roleId: env?.[tier.key] })).filter(
-    (tier): tier is Tier => typeof tier.roleId === "string" && SNOWFLAKE.test(tier.roleId),
-  );
+export function tiersFromEnv(
+  env: TierEnv | null | undefined,
+  platform: Platform = "discord",
+): Tier[] {
+  const source = env as Record<string, string | undefined> | null | undefined;
+
+  return TIERS.map((tier) => ({
+    ...tier,
+    roleId: source?.[platform === "fluxer" ? `FLUXER_${tier.key}` : tier.key],
+  }))
+    .filter(
+      (tier): tier is Tier & { roleId: string } =>
+        typeof tier.roleId === "string" && validPlatformId(platform, tier.roleId),
+    )
+    .map(({ roleId, ...tier }) => ({ ...tier, roleId }));
 }
 
 export function tierFor(level: number, tiers: readonly Tier[]): Tier | null {

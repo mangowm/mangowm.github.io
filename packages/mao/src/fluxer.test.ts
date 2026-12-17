@@ -17,6 +17,7 @@ describe("fluxer discovery", () => {
       api: "https://fluxer.com/api",
       gateway: "wss://gateway.fluxer.com",
       media: "https://fluxerusercontent.com",
+      webapp: "https://fluxer.com",
     });
   });
 
@@ -32,6 +33,7 @@ describe("fluxer discovery", () => {
       api: "https://web.fluxer.app/api",
       gateway: "wss://gateway.fluxer.com/",
       media: "https://fluxerusercontent.com",
+      webapp: "https://fluxer.com",
     });
   });
 

@@ -1,10 +1,9 @@
-import { edit } from "./discord.ts";
+import { edit } from "./messaging.ts";
+import { isPlatform, platformUnavailable, validPlatformId, type MessagingEnv } from "./platform.ts";
 import { buildEmbeds } from "./embed.ts";
 import { json } from "./responses.ts";
 
-const SNOWFLAKE = /^\d{17,20}$/;
-
-export type EditEnv = { DISCORD_BOT_TOKEN: string };
+export type EditEnv = MessagingEnv;
 
 export async function editMessage(request: Request, env: EditEnv): Promise<Response> {
   let body: unknown;
@@ -18,16 +17,21 @@ export async function editMessage(request: Request, env: EditEnv): Promise<Respo
     return bad("expected an object");
   }
 
+  if (!isPlatform(body.platform)) {
+    return bad("invalid platform");
+  }
+  const platform = body.platform;
+
   const { channelId, messageId, embeds } = body;
-  if (typeof channelId !== "string" || !SNOWFLAKE.test(channelId)) {
+  if (!validPlatformId(platform, channelId)) {
     return bad("invalid channelId");
   }
-  if (typeof messageId !== "string" || !SNOWFLAKE.test(messageId)) {
+  if (!validPlatformId(platform, messageId)) {
     return bad("invalid messageId");
   }
 
   const unsupported = Object.keys(body).filter(
-    (key) => key !== "channelId" && key !== "messageId" && key !== "embeds",
+    (key) => key !== "channelId" && key !== "messageId" && key !== "platform" && key !== "embeds",
   );
   if (unsupported.length > 0) {
     return bad(`unsupported fields: ${unsupported.join(", ")}`);
@@ -36,12 +40,17 @@ export async function editMessage(request: Request, env: EditEnv): Promise<Respo
   const built = buildEmbeds(embeds);
   if (built.error !== undefined) return bad(built.error);
 
+  if (platform === "fluxer" && !env.FLUXER_BOT_TOKEN) {
+    console.error("edit failed", "missing FLUXER_BOT_TOKEN");
+    return json({ error: platformUnavailable(platform) }, 502);
+  }
+
   let response: Response;
   try {
-    response = await edit(env, channelId, messageId, { embeds: built.embeds });
+    response = await edit(env, { platform, channelId }, messageId, { embeds: built.embeds });
   } catch (error) {
     console.error("edit failed", error);
-    return json({ error: "discord unavailable" }, 502);
+    return json({ error: platformUnavailable(platform) }, 502);
   }
 
   return new Response(await response.text(), {

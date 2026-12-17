@@ -2,26 +2,35 @@ import { editMessage } from "./edit.ts";
 import { createForumPost } from "./forum.ts";
 import { handleGithub } from "./github.ts";
 import { exportLevels, importLevels, type LevelRow } from "./levels-csv.ts";
+import type { TierEnv } from "./levelroles.ts";
 import { handlePanelComponent, type PanelHandler } from "./panel.ts";
+import type { Platform } from "./platform.ts";
 import { docsUrl, embed, sectionFor, type SectionLookup } from "./preview.ts";
 import { leaderboard } from "./rank.ts";
 import { ephemeral, json } from "./responses.ts";
 import { ROLE_NAMESPACE, createRolePanel, editRolePanel, handleRoleComponent } from "./roles.ts";
 import { sendMessage } from "./send.ts";
 
-export type AppEnv = {
+export type AppEnv = TierEnv & {
   DISCORD_BOT_TOKEN: string;
   GATEWAY_SECRET?: string;
   DISCORD_PUBLIC_KEY?: string;
   GITHUB_WEBHOOK_SECRET?: string;
   GITHUB_ORG?: string;
-  GITHUB_CHANNEL_ID?: string;
-  UPDATES_CHANNEL_ID?: string;
   GITHUB_REPOS?: string;
   GITHUB_BRANCHES?: string;
   GITHUB_FEEDS?: string;
   GITHUB_INCLUDE_PRIVATE?: string;
   GITHUB_SILENT_PUSH?: string;
+  FLUXER_BOT_TOKEN?: string;
+  FLUXER_API_URL?: string;
+  FLUXER_GATEWAY_URL?: string;
+  FLUXER_MEDIA_URL?: string;
+  WELCOME_CHANNEL_ID?: string;
+  FLUXER_WELCOME_CHANNEL_ID?: string;
+  BOOST_CHANNEL_ID?: string;
+  LEVEL_CHANNEL_ID?: string;
+  FLUXER_LEVEL_CHANNEL_ID?: string;
   GATEWAY?: {
     getByName(name: string): {
       getPanelConfig(messageId: string): unknown;
@@ -34,8 +43,8 @@ export type AppEnv = {
 export type GatewayLike = {
   start(): unknown;
   state(): unknown;
-  importLevels(rows: [string, number][]): number | Promise<number>;
-  exportLevels(): LevelRow[] | Promise<LevelRow[]>;
+  importLevels(rows: [string, number][], platform: Platform): number | Promise<number>;
+  exportLevels(platform: Platform): LevelRow[] | Promise<LevelRow[]>;
 };
 
 export type FluxerGatewayLike = {
@@ -163,7 +172,7 @@ export async function handle(request: Request, env: AppEnv, deps: AppDeps): Prom
       return new Response("unauthorized", { status: 401 });
     }
 
-    return exportLevels(deps.getGateway(env));
+    return exportLevels(request, deps.getGateway(env));
   }
 
   if (request.method === "POST" && url.pathname === "/roles/panel") {

@@ -20,7 +20,8 @@ import {
   type DiscordBridgeMessage,
   type Platform,
 } from "./bridge.ts";
-import { fluxerEndpoints, type FluxerMessage } from "./fluxer.ts";
+import { getUser as discordGetUser } from "./discord.ts";
+import { currentUser, fluxerEndpoints, type FluxerMessage } from "./fluxer.ts";
 import {
   ensureLevels,
   messageXp,
@@ -53,6 +54,7 @@ type GatewayPayload = {
 type ReadyData = {
   session_id: string;
   resume_gateway_url?: string | null;
+  user?: { id?: string | null } | null;
 };
 
 type MessageCreateData = LevelMessage &
@@ -68,6 +70,7 @@ type MemberAddData = WelcomeMember &
 
 type FluxerReadyData = {
   session_id: string;
+  user?: { id?: string | null } | null;
 };
 
 type MessageDelete = {
@@ -101,6 +104,7 @@ export class Gateway extends DurableObject<Env> {
   discordError: string | null = null;
   discordRetryAt: number | null = null;
   discordSeen = new Set<string>();
+  discordBotUserId: string | null = null;
 
   fluxerSocket: WebSocket | null = null;
   fluxerSessionId: string | null = null;
@@ -114,6 +118,7 @@ export class Gateway extends DurableObject<Env> {
   fluxerDialing: Promise<void> | null = null;
   fluxerGeneration = 0;
   fluxerSeen = new Set<string>();
+  fluxerBotUserId: string | null = null;
 
   lastPreview: LastOutcome | null = null;
   lastWelcome: LastOutcome | null = null;
@@ -122,6 +127,10 @@ export class Gateway extends DurableObject<Env> {
   lastReaction: LastOutcome | null = null;
   lastBridge: LastOutcome | null = null;
   lastFluxerBridge: LastOutcome | null = null;
+  lastFluxerPreview: LastOutcome | null = null;
+  lastFluxerWelcome: LastOutcome | null = null;
+  lastFluxerLevel: LastOutcome | null = null;
+  lastFluxerReaction: LastOutcome | null = null;
 
   alarmWrites: Promise<void> = Promise.resolve();
 
@@ -132,6 +141,8 @@ export class Gateway extends DurableObject<Env> {
       ensureLevels(this.ctx.storage.sql);
       ensurePanelConfig(this.ctx.storage.sql);
       ensureBridge(this.ctx.storage.sql);
+      this.discordBotUserId = readBridgeMeta(this.ctx.storage.sql, "bot_user_id:discord");
+      this.fluxerBotUserId = readBridgeMeta(this.ctx.storage.sql, "bot_user_id:fluxer");
 
       if (env.DISCORD_BOT_TOKEN || env.FLUXER_BOT_TOKEN) await this.keepalive();
     });
@@ -169,14 +180,15 @@ export class Gateway extends DurableObject<Env> {
     return this.snapshotFluxer();
   }
 
-  importLevels(rows: [string, number][]): number {
+  importLevels(rows: [string, number][], platform: Platform): number {
     const sql = this.ctx.storage.sql;
     ensureLevels(sql);
 
     for (const [userId, xp] of rows) {
       sql.exec(
-        `INSERT INTO levels (user_id, xp, last_xp_at) VALUES (?, ?, 0)
-         ON CONFLICT(user_id) DO UPDATE SET xp = MAX(levels.xp, excluded.xp)`,
+        `INSERT INTO levels (platform, user_id, xp, last_xp_at) VALUES (?, ?, ?, 0)
+         ON CONFLICT(platform, user_id) DO UPDATE SET xp = MAX(levels.xp, excluded.xp)`,
+        platform,
         userId,
         xp,
       );
@@ -185,10 +197,46 @@ export class Gateway extends DurableObject<Env> {
     return rows.length;
   }
 
-  exportLevels(): LevelRow[] {
+  exportLevels(platform: Platform): LevelRow[] {
     const sql = this.ctx.storage.sql;
     ensureLevels(sql);
-    return sql.exec<LevelRow>("SELECT user_id, xp FROM levels ORDER BY xp DESC").toArray();
+    return sql
+      .exec<LevelRow>(
+        "SELECT user_id, xp FROM levels WHERE platform = ? ORDER BY xp DESC",
+        platform,
+      )
+      .toArray();
+  }
+
+  rememberBotUserId(platform: Platform, value: unknown): void {
+    if (typeof value !== "string" || !value) return;
+    const sql = this.ctx.storage.sql;
+    ensureBridge(sql);
+    sql.exec(
+      `INSERT INTO bridge_meta (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      `bot_user_id:${platform}`,
+      value,
+    );
+    if (platform === "discord") this.discordBotUserId = value;
+    else this.fluxerBotUserId = value;
+  }
+
+  async identifyBot(platform: Platform): Promise<void> {
+    try {
+      const id =
+        platform === "fluxer"
+          ? (await currentUser(this.env)).id
+          : (await discordGetUser(this.env, "@me")).id;
+      this.rememberBotUserId(platform, id);
+    } catch (error) {
+      console.error(
+        platform === "fluxer"
+          ? "fluxer bot identity lookup failed"
+          : "discord bot identity lookup failed",
+        error,
+      );
+    }
   }
 
   getPanelConfig(messageId: string): unknown {
@@ -289,6 +337,10 @@ export class Gateway extends DurableObject<Env> {
       session: Boolean(this.fluxerSessionId),
       tries: this.fluxerTries,
       error: this.fluxerError,
+      lastPreview: this.lastFluxerPreview,
+      lastWelcome: this.lastFluxerWelcome,
+      lastLevel: this.lastFluxerLevel,
+      lastReaction: this.lastFluxerReaction,
       lastBridge: this.lastFluxerBridge,
     };
   }
@@ -471,6 +523,8 @@ export class Gateway extends DurableObject<Env> {
       this.discordTries = 0;
       this.discordError = null;
       this.discordRetryAt = null;
+      if (ready.user?.id) this.rememberBotUserId("discord", ready.user.id);
+      else this.ctx.waitUntil(this.identifyBot("discord"));
       this.catchUp("discord");
     }
 
@@ -514,6 +568,8 @@ export class Gateway extends DurableObject<Env> {
       this.fluxerTries = 0;
       this.fluxerError = null;
       this.fluxerRetryAt = null;
+      if (ready.user?.id) this.rememberBotUserId("fluxer", ready.user.id);
+      else this.ctx.waitUntil(this.identifyBot("fluxer"));
       this.catchUp("fluxer");
     }
 
@@ -525,12 +581,18 @@ export class Gateway extends DurableObject<Env> {
 
     if (type === "MESSAGE_CREATE") {
       const message = data as FluxerMessage;
-      if (this.isNewFluxer(message.id)) this.fluxerCreate(message);
+      if (this.isNewFluxer(message.id)) {
+        this.preview(message, "fluxer");
+        this.message(message as unknown as LevelMessage, "fluxer");
+        this.fluxerCreate(message);
+      }
     }
 
     if (type === "MESSAGE_UPDATE") this.fluxerUpdate(data as FluxerMessage);
     if (type === "MESSAGE_DELETE") this.fluxerDelete(data as MessageDelete);
     if (type === "MESSAGE_DELETE_BULK") this.fluxerDeleteBulk(data as MessageDeleteBulk);
+    if (type === "MESSAGE_REACTION_ADD") this.reaction(data as Reaction, "fluxer");
+    if (type === "GUILD_MEMBER_ADD") this.welcome(data as MemberAddData, "fluxer");
     if (type === "THREAD_CREATE") this.bridgeThreadCreate("fluxer", data as BridgeThreadCreate);
     if (type === "THREAD_UPDATE") this.bridgeThreadUpdate("fluxer", data as BridgeThreadUpdate);
     if (type === "THREAD_DELETE") this.bridgeThreadDelete("fluxer", data as BridgeThreadDelete);
@@ -628,42 +690,74 @@ export class Gateway extends DurableObject<Env> {
     this.fluxerSocket?.send(JSON.stringify({ op, d }));
   }
 
-  preview(data: PreviewMessage): void {
+  setPreview(platform: Platform, outcome: string): void {
+    const value = { at: Date.now(), outcome };
+    if (platform === "discord") this.lastPreview = value;
+    else this.lastFluxerPreview = value;
+  }
+
+  setWelcome(platform: Platform, outcome: string): void {
+    const value = { at: Date.now(), outcome };
+    if (platform === "discord") this.lastWelcome = value;
+    else this.lastFluxerWelcome = value;
+  }
+
+  setLevel(platform: Platform, outcome: string): void {
+    const value = { at: Date.now(), outcome };
+    if (platform === "discord") this.lastLevel = value;
+    else this.lastFluxerLevel = value;
+  }
+
+  setReaction(platform: Platform, outcome: string): void {
+    const value = { at: Date.now(), outcome };
+    if (platform === "discord") this.lastReaction = value;
+    else this.lastFluxerReaction = value;
+  }
+
+  preview(data: PreviewMessage, platform: Platform = "discord"): void {
     this.ctx.waitUntil(
-      previewMessage(data, this.env)
+      previewMessage(data, this.env, platform)
         .then((outcome) => {
-          this.lastPreview = { at: Date.now(), outcome };
+          this.setPreview(platform, outcome);
         })
         .catch((error) => {
-          this.lastPreview = { at: Date.now(), outcome: "failed" };
-          console.error("preview failed", error);
+          this.setPreview(platform, "failed");
+          console.error(platform === "fluxer" ? "fluxer preview failed" : "preview failed", error);
         }),
     );
   }
 
-  welcome(data: MemberAddData): void {
+  welcome(data: MemberAddData, platform: Platform = "discord"): void {
     const key = `join:${data.guild_id}:${data.user?.id}:${data.joined_at}`;
-    if (!this.isNewDiscord(key)) return;
+    const fresh = platform === "fluxer" ? this.isNewFluxer(key) : this.isNewDiscord(key);
+    if (!fresh) return;
 
     this.ctx.waitUntil(
-      welcomeMember(data, this.env)
+      welcomeMember(data, this.env, platform)
         .then((outcome) => {
-          this.lastWelcome = { at: Date.now(), outcome };
+          this.setWelcome(platform, outcome);
         })
         .catch((error) => {
-          this.lastWelcome = { at: Date.now(), outcome: "failed" };
-          console.error("welcome failed", error);
+          this.setWelcome(platform, "failed");
+          console.error(platform === "fluxer" ? "fluxer welcome failed" : "welcome failed", error);
         }),
     );
 
     this.ctx.waitUntil(
-      restoreLevelRole(data, this.env, this.ctx.storage.sql)
+      restoreLevelRole(data, this.env, this.ctx.storage.sql, platform)
         .then((result) => {
           if (result?.tier) {
-            this.lastLevel = { at: Date.now(), outcome: `restored ${result.tier.name}` };
+            this.setLevel(platform, `restored ${result.tier.name}`);
           }
         })
-        .catch((error) => console.error("level role restore failed", error)),
+        .catch((error) =>
+          console.error(
+            platform === "fluxer"
+              ? "fluxer level role restore failed"
+              : "level role restore failed",
+            error,
+          ),
+        ),
     );
   }
 
@@ -680,28 +774,31 @@ export class Gateway extends DurableObject<Env> {
     );
   }
 
-  message(data: LevelMessage): void {
+  message(data: LevelMessage, platform: Platform = "discord"): void {
     this.ctx.waitUntil(
-      messageXp(data, this.env, this.ctx.storage.sql)
+      messageXp(data, this.env, this.ctx.storage.sql, platform)
         .then((outcome) => {
-          this.lastLevel = { at: Date.now(), outcome };
+          this.setLevel(platform, outcome);
         })
         .catch((error) => {
-          this.lastLevel = { at: Date.now(), outcome: "failed" };
-          console.error("level failed", error);
+          this.setLevel(platform, "failed");
+          console.error(platform === "fluxer" ? "fluxer level failed" : "level failed", error);
         }),
     );
   }
 
-  reaction(data: Reaction): void {
+  reaction(data: Reaction, platform: Platform = "discord"): void {
     this.ctx.waitUntil(
-      reactionXp(data, this.env, this.ctx.storage.sql)
+      reactionXp(data, this.env, this.ctx.storage.sql, platform)
         .then((outcome) => {
-          this.lastReaction = { at: Date.now(), outcome };
+          this.setReaction(platform, outcome);
         })
         .catch((error) => {
-          this.lastReaction = { at: Date.now(), outcome: "failed" };
-          console.error("reaction failed", error);
+          this.setReaction(platform, "failed");
+          console.error(
+            platform === "fluxer" ? "fluxer reaction failed" : "reaction failed",
+            error,
+          );
         }),
     );
   }
@@ -912,4 +1009,12 @@ export class Gateway extends DurableObject<Env> {
 
     this.retryFluxer();
   }
+}
+
+function readBridgeMeta(sql: SqlStorage, key: string): string | null {
+  ensureBridge(sql);
+  const row = sql
+    .exec<{ value: string }>("SELECT value FROM bridge_meta WHERE key = ?", key)
+    .toArray()[0];
+  return row?.value || null;
 }

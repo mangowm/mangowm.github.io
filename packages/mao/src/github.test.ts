@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { handle } from "./app.ts";
+import { resetFluxerDiscovery } from "./fluxer.ts";
 import { configureRetry } from "./retry.ts";
 
 configureRetry({ baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} });
@@ -8,13 +9,33 @@ configureRetry({ baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} });
 const SECRET = "github-secret";
 const CHANNEL = "123456789012345678";
 const ROUTED = "223456789012345678";
+const FLUXER_CHANNEL = "987654321098765432";
+const FLUXER_API = "https://fluxer.test/api";
+const FLUXER_DISCOVERY = {
+  endpoints: {
+    api: FLUXER_API,
+    gateway: "wss://fluxer.test/gateway",
+    media: "https://fluxer.test/media",
+  },
+};
+
+const discord = (channelId: string) => ({ platform: "discord", channelId });
+const fluxer = (channelId: string) => ({ platform: "fluxer", channelId });
+const feeds = (value: unknown) => JSON.stringify(value);
 
 const env = {
   DISCORD_BOT_TOKEN: "bot-token",
   GITHUB_WEBHOOK_SECRET: SECRET,
   GITHUB_ORG: "mangowm",
-  GITHUB_CHANNEL_ID: CHANNEL,
+  GITHUB_FEEDS: feeds({ "*": [discord(CHANNEL)] }),
 };
+
+const fluxerEnv = {
+  FLUXER_BOT_TOKEN: "fluxer-token",
+  FLUXER_API_URL: FLUXER_API,
+};
+
+const extra = (overrides: Record<string, string>) => ({ ...env, ...overrides });
 
 const deps = {
   getGateway: () => ({
@@ -94,10 +115,55 @@ function stubDiscord(status = 200): FetchCall[] {
   return calls;
 }
 
+function stubPlatforms(
+  reply: (call: FetchCall) => Response | Promise<Response> = () =>
+    new Response("{}", { status: 200 }),
+): FetchCall[] {
+  const calls: FetchCall[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url === "https://fluxer.com/.well-known/fluxer") {
+        return new Response(JSON.stringify(FLUXER_DISCOVERY), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      const call = { url, init: init as FetchInit };
+      calls.push(call);
+      return reply(call);
+    }),
+  );
+  return calls;
+}
+
 const postBody = (call: FetchCall): TestBody => JSON.parse(call.init.body);
 const embedOf = (call: FetchCall): TestEmbed => postBody(call).embeds[0];
 
+const pushPayload = () => ({
+  ...base(),
+  ref: "refs/heads/main",
+  commits: [{ id: "a".repeat(40), message: "feat", url: "https://github.com/x" }],
+});
+
+const releasePayload = (tag = "0.18.6") => ({
+  ...base(),
+  action: "published",
+  release: {
+    tag_name: tag,
+    name: `V${tag}`,
+    html_url: `https://github.com/mangowm/mango/releases/tag/${tag}`,
+  },
+});
+
+const discordUrl = (channelId: string) =>
+  `https://discord.com/api/v10/channels/${channelId}/messages`;
+const fluxerUrl = (channelId: string) => `${FLUXER_API}/channels/${channelId}/messages`;
+
 afterEach(() => {
+  resetFluxerDiscovery();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -333,29 +399,6 @@ describe("github webhook", () => {
     expect(embed.footer).toBeUndefined();
   });
 
-  it("routes releases to the updates channel", async () => {
-    const calls = stubDiscord();
-    const payload = {
-      ...base(),
-      action: "published",
-      release: {
-        tag_name: "0.19.15",
-        name: "V0.19.15",
-        published_at: "2026-12-13T04:25:59Z",
-        html_url: "https://github.com/mangowm/mango/releases/tag/0.19.15",
-      },
-    };
-
-    const response = await handle(
-      webhook("release", payload),
-      { ...env, UPDATES_CHANNEL_ID: ROUTED },
-      deps,
-    );
-
-    expect(response.status).toBe(202);
-    expect(calls[0].url).toBe(`https://discord.com/api/v10/channels/${ROUTED}/messages`);
-  });
-
   it("ignores release edits", async () => {
     const calls = stubDiscord();
     const response = await handle(
@@ -491,56 +534,9 @@ describe("github webhook", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("routes specific repositories to specific channels", async () => {
-    const calls = stubDiscord();
-    const feeds = JSON.stringify({ "MangoWM/Mango": { release: ROUTED } });
-    const payload = {
-      ...base(),
-      action: "published",
-      release: {
-        tag_name: "0.18.6",
-        name: "V0.18.6",
-        html_url: "https://github.com/mangowm/mango/releases/tag/0.18.6",
-      },
-    };
-
-    const response = await handle(
-      webhook("release", payload),
-      { ...env, GITHUB_FEEDS: feeds },
-      deps,
-    );
-
-    expect(response.status).toBe(202);
-    expect(calls[0].url).toBe(`https://discord.com/api/v10/channels/${ROUTED}/messages`);
-  });
-
-  it("reports a missing channel", async () => {
-    const calls = stubDiscord();
-    const response = await handle(
-      webhook("release", {
-        ...base(),
-        action: "published",
-        release: { tag_name: "0.18.6" },
-      }),
-      { ...env, GITHUB_CHANNEL_ID: "" },
-      deps,
-    );
-
-    expect(response.status).toBe(503);
-    expect(calls).toHaveLength(0);
-  });
-
   it("reports a Discord failure", async () => {
     stubDiscord(500);
-    const response = await handle(
-      webhook("release", {
-        ...base(),
-        action: "published",
-        release: { tag_name: "0.18.6" },
-      }),
-      env,
-      deps,
-    );
+    const response = await handle(webhook("release", releasePayload()), env, deps);
 
     expect(response.status).toBe(502);
   });
@@ -554,16 +550,266 @@ describe("github webhook", () => {
       }),
     );
 
+    const response = await handle(webhook("release", releasePayload()), env, deps);
+    expect(response.status).toBe(502);
+  });
+});
+
+describe("github feed routing", () => {
+  it("posts to a repository default route", async () => {
+    const calls = stubDiscord();
     const response = await handle(
-      webhook("release", {
-        ...base(),
-        action: "published",
-        release: { tag_name: "0.18.6" },
+      webhook("push", pushPayload()),
+      extra({
+        GITHUB_FEEDS: feeds({ "mangowm/mango": { default: [discord(ROUTED)] } }),
       }),
-      env,
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url)).toEqual([discordUrl(ROUTED)]);
+  });
+
+  it("uses the event route over the default", async () => {
+    const calls = stubDiscord();
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({
+        GITHUB_FEEDS: feeds({
+          "mangowm/mango": {
+            default: [discord(CHANNEL)],
+            release: [discord(ROUTED)],
+          },
+        }),
+      }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url)).toEqual([discordUrl(ROUTED)]);
+  });
+
+  it("applies a destination array to every event", async () => {
+    const calls = stubDiscord();
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({ GITHUB_FEEDS: feeds({ "mangowm/mango": [discord(ROUTED)] }) }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url)).toEqual([discordUrl(ROUTED)]);
+  });
+
+  it("falls back to the wildcard route", async () => {
+    const calls = stubDiscord();
+    const payload = {
+      ...pushPayload(),
+      repository: { ...repo, full_name: "mangowm/other" },
+    };
+    const response = await handle(
+      webhook("push", payload),
+      extra({ GITHUB_FEEDS: feeds({ "*": [discord(ROUTED)] }) }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url)).toEqual([discordUrl(ROUTED)]);
+  });
+
+  it("matches repository names case-insensitively", async () => {
+    const calls = stubDiscord();
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({ GITHUB_FEEDS: feeds({ "MangoWM/Mango": [discord(ROUTED)] }) }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url)).toEqual([discordUrl(ROUTED)]);
+  });
+
+  it("reports a missing route", async () => {
+    const calls = stubDiscord();
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({ GITHUB_FEEDS: feeds({ "mangowm/other": [discord(ROUTED)] }) }),
+      deps,
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.text()).resolves.toBe("no channel configured");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reports invalid feed JSON", async () => {
+    const calls = stubDiscord();
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({ GITHUB_FEEDS: "{" }),
+      deps,
+    );
+
+    expect(response.status).toBe(503);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("skips invalid destinations and deduplicates", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const calls = stubPlatforms();
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({
+        ...fluxerEnv,
+        GITHUB_FEEDS: feeds({
+          "*": [
+            discord(ROUTED),
+            discord(ROUTED),
+            { platform: "telegram", channelId: ROUTED },
+            { platform: "fluxer", channelId: "not-a-snowflake" },
+            CHANNEL,
+          ],
+        }),
+      }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url)).toEqual([discordUrl(ROUTED)]);
+    expect(error).toHaveBeenCalled();
+  });
+
+  it("posts a Fluxer destination", async () => {
+    const calls = stubPlatforms();
+    const response = await handle(
+      webhook("push", pushPayload()),
+      extra({
+        ...fluxerEnv,
+        GITHUB_FEEDS: feeds({ "*": [fluxer(FLUXER_CHANNEL)] }),
+      }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url)).toEqual([fluxerUrl(FLUXER_CHANNEL)]);
+    expect(calls[0].init.headers.authorization).toBe("Bot fluxer-token");
+    expect(calls[0].init.headers["content-type"]).toBe("application/json");
+    expect(postBody(calls[0]).allowed_mentions).toEqual({});
+    expect(embedOf(calls[0]).title).toContain("1 commit to main");
+  });
+
+  it("does not add the default route to an event route", async () => {
+    const calls = stubPlatforms();
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({
+        ...fluxerEnv,
+        GITHUB_FEEDS: feeds({
+          "*": {
+            default: [discord(CHANNEL)],
+            release: [fluxer(FLUXER_CHANNEL)],
+          },
+        }),
+      }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url)).toEqual([fluxerUrl(FLUXER_CHANNEL)]);
+  });
+
+  it("fans out to Discord and Fluxer", async () => {
+    const calls = stubPlatforms();
+    const response = await handle(
+      webhook("push", pushPayload()),
+      extra({
+        ...fluxerEnv,
+        GITHUB_FEEDS: feeds({ "*": [discord(CHANNEL), fluxer(FLUXER_CHANNEL)] }),
+      }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.map((call) => call.url).sort()).toEqual(
+      [discordUrl(CHANNEL), fluxerUrl(FLUXER_CHANNEL)].sort(),
+    );
+
+    const discordCall = calls.find((call) => call.url.startsWith("https://discord.com"))!;
+    const fluxerCall = calls.find((call) => call.url.startsWith(FLUXER_API))!;
+    expect(postBody(discordCall).allowed_mentions).toEqual({ parse: [] });
+    expect(postBody(fluxerCall).allowed_mentions).toEqual({});
+    expect(postBody(fluxerCall).embeds).toEqual(postBody(discordCall).embeds);
+  });
+
+  it("silences push notifications on both platforms", async () => {
+    const calls = stubPlatforms();
+    const response = await handle(
+      webhook("push", pushPayload()),
+      extra({
+        ...fluxerEnv,
+        GITHUB_SILENT_PUSH: "true",
+        GITHUB_FEEDS: feeds({ "*": [discord(CHANNEL), fluxer(FLUXER_CHANNEL)] }),
+      }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls).toHaveLength(2);
+    for (const call of calls) expect(postBody(call).flags).toBe(4096);
+  });
+
+  it("returns 202 when only one destination succeeds", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const calls = stubPlatforms((call) =>
+      call.url.startsWith(FLUXER_API)
+        ? new Response("nope", { status: 500 })
+        : new Response("{}", { status: 200 }),
+    );
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({
+        ...fluxerEnv,
+        GITHUB_FEEDS: feeds({ "*": [discord(CHANNEL), fluxer(FLUXER_CHANNEL)] }),
+      }),
+      deps,
+    );
+
+    expect(response.status).toBe(202);
+    expect(calls.some((call) => call.url === discordUrl(CHANNEL))).toBe(true);
+    expect(calls.some((call) => call.url === fluxerUrl(FLUXER_CHANNEL))).toBe(true);
+  });
+
+  it("returns 502 when every destination fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubPlatforms(() => new Response("nope", { status: 500 }));
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({
+        ...fluxerEnv,
+        GITHUB_FEEDS: feeds({ "*": [discord(CHANNEL), fluxer(FLUXER_CHANNEL)] }),
+      }),
       deps,
     );
 
     expect(response.status).toBe(502);
+    await expect(response.text()).resolves.toBe("delivery failed");
+  });
+
+  it("never falls back to another destination", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const calls = stubPlatforms(() => new Response("nope", { status: 500 }));
+    const response = await handle(
+      webhook("release", releasePayload()),
+      extra({
+        ...fluxerEnv,
+        GITHUB_FEEDS: feeds({ "*": [fluxer(FLUXER_CHANNEL)] }),
+      }),
+      deps,
+    );
+
+    expect(response.status).toBe(502);
+    await expect(response.text()).resolves.toBe("fluxer failed");
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((call) => call.url === fluxerUrl(FLUXER_CHANNEL))).toBe(true);
   });
 });

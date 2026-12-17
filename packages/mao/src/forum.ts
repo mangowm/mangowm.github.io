@@ -1,17 +1,22 @@
-import { createForumThread, createForumThreadFiles, getChannel } from "./discord.ts";
+import { fluxerWebappUrl } from "./fluxer.ts";
+import { createForumThread, createForumThreadFiles, getChannel } from "./messaging.ts";
+import {
+  parseDestination,
+  platformUnavailable,
+  validPlatformId,
+  type MessagingEnv,
+  type Platform,
+} from "./platform.ts";
 import { buildEmbeds, type BuiltEmbed } from "./embed.ts";
 import { readMultipartRequest, type UploadFile } from "./uploads.ts";
 import { json } from "./responses.ts";
 
-const SNOWFLAKE = /^\d{17,20}$/;
 const FORUM_TYPES = new Set([15, 16]);
-const FIELDS = new Set(["channelId", "name", "content", "embeds", "tags"]);
+const FIELDS = new Set(["channelId", "platform", "name", "content", "embeds", "tags"]);
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const MAX_PNG = 20 * 1024 * 1024;
 
-type ForumEnv = {
-  DISCORD_BOT_TOKEN: string;
-};
+type ForumEnv = MessagingEnv;
 
 type PngResult =
   | { image: UploadFile | null; error?: undefined }
@@ -50,10 +55,11 @@ export async function createForumPost(request: Request, env: ForumEnv): Promise<
     return bad(`unsupported fields: ${unknown.join(", ")}`);
   }
 
-  const { channelId, name } = input;
-  if (typeof channelId !== "string" || !SNOWFLAKE.test(channelId)) {
-    return bad("invalid channelId");
-  }
+  const { channelId, platform, name } = input;
+  const destination = parseDestination(platform, channelId);
+  if (destination.error !== undefined) return bad(destination.error);
+  const dest = destination.destination;
+
   if (typeof name !== "string") {
     return bad("invalid name");
   }
@@ -98,21 +104,26 @@ export async function createForumPost(request: Request, env: ForumEnv): Promise<
     if (raw.length > 5) {
       return bad("at most 5 tags");
     }
-    if (!raw.every((tag) => typeof tag === "string" && SNOWFLAKE.test(tag))) {
+    if (!raw.every((tag) => validPlatformId(dest.platform, tag))) {
       return bad("invalid tag id");
     }
 
     tags = raw as string[];
   }
 
+  if (dest.platform === "fluxer" && !env.FLUXER_BOT_TOKEN) {
+    console.error("forum channel lookup failed", "missing FLUXER_BOT_TOKEN");
+    return json({ error: platformUnavailable(dest.platform) }, 502);
+  }
+
   let channel: { type?: number; guild_id?: string };
   try {
-    const response = await getChannel(env, channelId);
+    const response = await getChannel(env, dest);
     if (!response.ok) return bad("channel not found");
     channel = (await response.json()) as { type?: number; guild_id?: string };
   } catch (error) {
     console.error("forum channel lookup failed", error);
-    return json({ error: "discord unavailable" }, 502);
+    return json({ error: platformUnavailable(dest.platform) }, 502);
   }
 
   if (typeof channel.type !== "number" || !FORUM_TYPES.has(channel.type)) {
@@ -136,13 +147,13 @@ export async function createForumPost(request: Request, env: ForumEnv): Promise<
   let response: Response;
   try {
     response = image
-      ? await createForumThreadFiles(env, channelId, threadBody, [
+      ? await createForumThreadFiles(env, dest, threadBody, [
           { data: image.data, type: "image/png", filename: image.filename },
         ])
-      : await createForumThread(env, channelId, threadBody);
+      : await createForumThread(env, dest, threadBody);
   } catch (error) {
     console.error("forum post failed", error);
-    return json({ error: "discord unavailable" }, 502);
+    return json({ error: platformUnavailable(dest.platform) }, 502);
   }
 
   if (!response.ok) {
@@ -155,13 +166,27 @@ export async function createForumPost(request: Request, env: ForumEnv): Promise<
   const thread = (await response.json()) as { id: string; message: { id: string } };
   return json(
     {
-      channelId,
+      channelId: dest.channelId,
       threadId: thread.id,
       messageId: thread.message.id,
-      url: `https://discord.com/channels/${channel.guild_id}/${thread.id}`,
+      url: await threadUrl(env, dest.platform, channel.guild_id, thread.id),
     },
     201,
   );
+}
+
+async function threadUrl(
+  env: ForumEnv,
+  platform: Platform,
+  guildId: string,
+  threadId: string,
+): Promise<string> {
+  if (platform === "fluxer") {
+    const base = await fluxerWebappUrl(env);
+    return `${base}/channels/${guildId}/${threadId}`;
+  }
+
+  return `https://discord.com/channels/${guildId}/${threadId}`;
 }
 
 function validatePng(file: UploadFile): PngResult {

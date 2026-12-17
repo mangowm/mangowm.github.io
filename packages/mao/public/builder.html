@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="dark" />
     <meta
       name="description"
-      content="Compose and preview a Discord embed, role panel or forum post, then send it to a channel."
+      content="Compose and preview a Discord or Fluxer embed, role panel or forum post, then send it to a channel."
     />
     <title>mao embed builder</title>
     <link rel="icon" href="/avatar.png" type="image/png" />
@@ -75,6 +75,13 @@
               </select>
             </label>
             <label>
+              <span>Platform</span>
+              <select id="platform" name="platform">
+                <option value="discord" selected>Discord</option>
+                <option value="fluxer">Fluxer</option>
+              </select>
+            </label>
+            <label>
               <span>Channel ID</span>
               <input
                 id="channel"
@@ -108,6 +115,12 @@
               />
             </label>
           </div>
+          <p id="platform-note" class="hint" hidden>
+            Role panels are not supported on Fluxer. Switching platforms keeps the embed mode.
+          </p>
+          <p id="id-hint" class="hint">
+            Discord IDs have 17 to 20 digits. Fluxer IDs have 5 to 22 digits.
+          </p>
           <p id="secret-hint" class="hint">
             The secret stays in this tab and is sent as the
             <code>x-gateway-secret</code>
@@ -208,8 +221,8 @@
             Unique keeps only one of these roles and does not support grants, and Add only never
             removes. The bot needs
             <strong>Manage Roles</strong>
-            and its highest role must be above every listed role. Leave the embed empty to use the
-            default “Roles” embed.
+            and its highest role must be above every listed role. Role panels are Discord-only.
+            Leave the embed empty to use the default "Roles" embed.
           </p>
         </fieldset>
 
@@ -351,7 +364,7 @@
 
         <fieldset id="attachments-section" class="section">
           <legend class="section-head">
-            <span class="section-index">07</span>
+            <span class="section-index">06</span>
             <span class="section-title">Attachments</span>
           </legend>
           <div class="file-row">
@@ -369,7 +382,7 @@
 
         <fieldset class="section">
           <legend class="section-head">
-            <span class="section-index">06</span>
+            <span class="section-index">07</span>
             <span class="section-title">Fields</span>
           </legend>
           <div id="fields" class="fields-editor"></div>
@@ -386,7 +399,7 @@
         <div class="preview-head">
           <div class="preview-title">
             <h2>Preview</h2>
-            <span class="preview-context">Discord · dark</span>
+            <span id="preview-context" class="preview-context">Discord · dark</span>
           </div>
           <span id="chars" class="chars">0 / 6,000</span>
         </div>

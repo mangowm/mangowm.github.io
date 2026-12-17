@@ -83,7 +83,10 @@ function panel(body: unknown, secret = SECRET) {
   return new Request("https://worker.test/roles/panel", {
     method: "POST",
     headers: { "content-type": "application/json", "x-gateway-secret": secret },
-    body: typeof body === "string" ? body : JSON.stringify(body),
+    body:
+      typeof body === "string"
+        ? body
+        : JSON.stringify({ platform: "discord", ...(body as Record<string, unknown>) }),
   });
 }
 
@@ -91,7 +94,10 @@ function editPanel(body: unknown, secret = SECRET) {
   return new Request("https://worker.test/roles/panel", {
     method: "PATCH",
     headers: { "content-type": "application/json", "x-gateway-secret": secret },
-    body: typeof body === "string" ? body : JSON.stringify(body),
+    body:
+      typeof body === "string"
+        ? body
+        : JSON.stringify({ platform: "discord", ...(body as Record<string, unknown>) }),
   });
 }
 
@@ -905,6 +911,36 @@ describe("role panel endpoint", () => {
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: "invalid json" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects a missing platform", async () => {
+    const calls = stubNoFetch();
+
+    for (const platform of [undefined, null, ""]) {
+      const response = await handle(
+        panel({ platform, channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE] }),
+        env,
+        deps,
+      );
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({ error: "invalid platform" });
+    }
+
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects an unknown platform", async () => {
+    const calls = stubNoFetch();
+    const response = await handle(
+      panel({ platform: "matrix", channelId: CHANNEL, embeds: EMBEDS, roles: [ROLE] }),
+      env,
+      deps,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "invalid platform" });
     expect(calls).toHaveLength(0);
   });
 });

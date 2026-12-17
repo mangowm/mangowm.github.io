@@ -1,14 +1,29 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { handle } from "./app.ts";
+import { resetFluxerDiscovery } from "./fluxer.ts";
 import { configureRetry } from "./retry.ts";
 
 configureRetry({ baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} });
 
 const CHANNEL = "123456789012345678";
+const FLUXER_CHANNEL = "1234567890";
 const SECRET = "gateway-secret";
 const EMBEDS = [{ title: "Hello", description: "From mao", color: 0xd97706 }];
 
 const env = { DISCORD_BOT_TOKEN: "bot-token", GATEWAY_SECRET: SECRET };
+const fluxerEnv = {
+  DISCORD_BOT_TOKEN: "bot-token",
+  GATEWAY_SECRET: SECRET,
+  FLUXER_BOT_TOKEN: "fluxer-token",
+};
+const fluxerDiscovery = {
+  endpoints: {
+    api: "https://fluxer.test/api",
+    gateway: "wss://fluxer.test/gateway",
+    media: "https://fluxer.test/media",
+    webapp: "https://fluxer.test",
+  },
+};
 const deps = {
   getGateway: () => ({
     start: async () => ({}),
@@ -26,6 +41,7 @@ const send = (body: unknown, secret = SECRET) =>
   });
 
 const run = (request: Request) => handle(request, env, deps);
+const runFluxer = (request: Request) => handle(request, fluxerEnv, deps);
 
 function sendFile(
   body: unknown,
@@ -63,12 +79,45 @@ function stubDiscord(status = 200, body = "{}") {
   return calls;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+const discoveryUrl = "https://fluxer.com/.well-known/fluxer";
+
+function stubFluxer(
+  options: {
+    status?: number;
+    body?: string;
+    discovery?: unknown;
+  } = {},
+) {
+  const { status = 200, body = "{}", discovery = fluxerDiscovery } = options;
+  const calls: FetchCall[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url === discoveryUrl) {
+        return new Response(JSON.stringify(discovery), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      calls.push({ url, init: init as FetchInit });
+      return new Response(body, { status });
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => {
+  resetFluxerDiscovery();
+  vi.unstubAllGlobals();
+});
 
 describe("send endpoint", () => {
   it("rejects a request without the gateway secret", async () => {
     const calls = stubDiscord();
-    const response = await run(send({ channelId: CHANNEL, embeds: EMBEDS }, "wrong"));
+    const response = await run(
+      send({ channelId: CHANNEL, platform: "discord", embeds: EMBEDS }, "wrong"),
+    );
 
     expect(response.status).toBe(401);
     expect(calls).toHaveLength(0);
@@ -76,7 +125,7 @@ describe("send endpoint", () => {
 
   it("posts embeds and relays the Discord response", async () => {
     const calls = stubDiscord(200, '{"id":"1"}');
-    const response = await run(send({ channelId: CHANNEL, embeds: EMBEDS }));
+    const response = await run(send({ channelId: CHANNEL, platform: "discord", embeds: EMBEDS }));
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json");
@@ -98,6 +147,7 @@ describe("send endpoint", () => {
       sendFile(
         {
           channelId: CHANNEL,
+          platform: "discord",
           embeds: [{ title: "Screenshot", image: { url: "attachment://screen.png" } }],
         },
         { data: "image bytes", type: "image/png", filename: "screen.png" },
@@ -115,6 +165,7 @@ describe("send endpoint", () => {
     const response = await run(
       send({
         channelId: CHANNEL,
+        platform: "discord",
         embeds: [{ title: "Missing", image: { url: "attachment://missing.png" } }],
       }),
     );
@@ -130,7 +181,7 @@ describe("send endpoint", () => {
     const calls = stubDiscord(200, '{"id":"1"}');
     const response = await run(
       sendFile(
-        { channelId: CHANNEL, embeds: [{ title: "  Hello  " }] },
+        { channelId: CHANNEL, platform: "discord", embeds: [{ title: "  Hello  " }] },
         { data: "file bytes", type: "text/plain", filename: "notes.txt" },
       ),
     );
@@ -154,7 +205,10 @@ describe("send endpoint", () => {
   it("uploads multiple files with indexed attachment metadata", async () => {
     const calls = stubDiscord();
     const form = new FormData();
-    form.set("payload_json", JSON.stringify({ channelId: CHANNEL, embeds: EMBEDS }));
+    form.set(
+      "payload_json",
+      JSON.stringify({ channelId: CHANNEL, platform: "discord", embeds: EMBEDS }),
+    );
     form.set("files[0]", new Blob(["first"]), "first.txt");
     form.set("files[1]", new Blob(["second"]), "second.txt");
     const response = await run(
@@ -182,7 +236,10 @@ describe("send endpoint", () => {
   it("accepts Discord-compatible sparse file indexes", async () => {
     const calls = stubDiscord();
     const form = new FormData();
-    form.set("payload_json", JSON.stringify({ channelId: CHANNEL, embeds: EMBEDS }));
+    form.set(
+      "payload_json",
+      JSON.stringify({ channelId: CHANNEL, platform: "discord", embeds: EMBEDS }),
+    );
     form.set("files[42]", new Blob(["sparse"]), "sparse.txt");
     const response = await run(
       new Request("https://worker.test/send", {
@@ -203,7 +260,10 @@ describe("send endpoint", () => {
   it("rejects more than ten files", async () => {
     const calls = stubDiscord();
     const form = new FormData();
-    form.set("payload_json", JSON.stringify({ channelId: CHANNEL, embeds: EMBEDS }));
+    form.set(
+      "payload_json",
+      JSON.stringify({ channelId: CHANNEL, platform: "discord", embeds: EMBEDS }),
+    );
     for (let index = 0; index < 11; index += 1) {
       form.set(`files[${index}]`, new Blob(["x"]), `${index}.txt`);
     }
@@ -224,7 +284,7 @@ describe("send endpoint", () => {
     const calls = stubDiscord();
     const response = await run(
       sendFile(
-        { channelId: CHANNEL, embeds: EMBEDS },
+        { channelId: CHANNEL, platform: "discord", embeds: EMBEDS },
         {
           data: "",
           type: "text/plain",
@@ -241,7 +301,11 @@ describe("send endpoint", () => {
   it("normalizes embeds before posting", async () => {
     const calls = stubDiscord();
     const response = await run(
-      send({ channelId: CHANNEL, embeds: [{ title: "  Hello  ", color: "#d97706" }] }),
+      send({
+        channelId: CHANNEL,
+        platform: "discord",
+        embeds: [{ title: "  Hello  ", color: "#d97706" }],
+      }),
     );
 
     expect(response.status).toBe(200);
@@ -252,7 +316,9 @@ describe("send endpoint", () => {
 
   it("rejects an invalid embed", async () => {
     const calls = stubDiscord();
-    const response = await run(send({ channelId: CHANNEL, embeds: [{ title: "a".repeat(257) }] }));
+    const response = await run(
+      send({ channelId: CHANNEL, platform: "discord", embeds: [{ title: "a".repeat(257) }] }),
+    );
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
@@ -280,7 +346,7 @@ describe("send endpoint", () => {
 
   it("rejects an invalid channel", async () => {
     const calls = stubDiscord();
-    const response = await run(send({ channelId: "nope", embeds: EMBEDS }));
+    const response = await run(send({ channelId: "nope", platform: "discord", embeds: EMBEDS }));
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: "invalid channelId" });
@@ -289,7 +355,9 @@ describe("send endpoint", () => {
 
   it("rejects fields other than channelId and embeds", async () => {
     const calls = stubDiscord();
-    const response = await run(send({ channelId: CHANNEL, embeds: EMBEDS, content: "hi" }));
+    const response = await run(
+      send({ channelId: CHANNEL, platform: "discord", embeds: EMBEDS, content: "hi" }),
+    );
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: "unsupported fields: content" });
@@ -299,8 +367,10 @@ describe("send endpoint", () => {
   it("rejects a missing or empty embed list", async () => {
     const calls = stubDiscord();
 
-    expect((await run(send({ channelId: CHANNEL }))).status).toBe(400);
-    expect((await run(send({ channelId: CHANNEL, embeds: [] }))).status).toBe(400);
+    expect((await run(send({ channelId: CHANNEL, platform: "discord" }))).status).toBe(400);
+    expect((await run(send({ channelId: CHANNEL, platform: "discord", embeds: [] }))).status).toBe(
+      400,
+    );
     expect(calls).toHaveLength(0);
   });
 
@@ -315,7 +385,7 @@ describe("send endpoint", () => {
 
   it("rejects embeds that are not objects", async () => {
     const calls = stubDiscord();
-    const response = await run(send({ channelId: CHANNEL, embeds: ["hi"] }));
+    const response = await run(send({ channelId: CHANNEL, platform: "discord", embeds: ["hi"] }));
 
     expect(response.status).toBe(400);
     expect(calls).toHaveLength(0);
@@ -324,7 +394,7 @@ describe("send endpoint", () => {
   it("relays a Discord error", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     stubDiscord(400, '{"message":"Invalid Form Body","code":50035}');
-    const response = await run(send({ channelId: CHANNEL, embeds: EMBEDS }));
+    const response = await run(send({ channelId: CHANNEL, platform: "discord", embeds: EMBEDS }));
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({ code: 50035 });
@@ -339,7 +409,7 @@ describe("send endpoint", () => {
       }),
     );
 
-    const response = await run(send({ channelId: CHANNEL, embeds: EMBEDS }));
+    const response = await run(send({ channelId: CHANNEL, platform: "discord", embeds: EMBEDS }));
     expect(response.status).toBe(502);
   });
 
@@ -351,5 +421,170 @@ describe("send endpoint", () => {
     );
 
     expect(response.status).toBe(405);
+  });
+});
+
+describe("send endpoint (fluxer)", () => {
+  it("posts embeds to the discovered Fluxer API with the Fluxer token", async () => {
+    const calls = stubFluxer({ status: 200, body: '{"id":"1"}' });
+    const response = await runFluxer(
+      send({ channelId: FLUXER_CHANNEL, platform: "fluxer", embeds: EMBEDS }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/json");
+    await expect(response.json()).resolves.toEqual({ id: "1" });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`https://fluxer.test/api/channels/${FLUXER_CHANNEL}/messages`);
+    expect(calls[0].init.method).toBe("POST");
+    expect(calls[0].init.headers.authorization).toBe("Bot fluxer-token");
+    expect(calls[0].init.headers["content-type"]).toBe("application/json");
+    expect(calls[0].init.headers["user-agent"]).toContain("mao");
+    expect(JSON.parse(calls[0].init.body)).toEqual({ embeds: EMBEDS });
+  });
+
+  it("prefers FLUXER_API_URL over the discovered API base", async () => {
+    const calls = stubFluxer({ status: 200, body: "{}" });
+    const directEnv = { ...fluxerEnv, FLUXER_API_URL: "https://fluxer.direct/api/" };
+
+    const response = await handle(
+      send({ channelId: FLUXER_CHANNEL, platform: "fluxer", embeds: EMBEDS }),
+      directEnv,
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`https://fluxer.direct/api/channels/${FLUXER_CHANNEL}/messages`);
+  });
+
+  it("uploads multipart files to Fluxer", async () => {
+    const calls = stubFluxer({ status: 200, body: '{"id":"1"}' });
+    const response = await runFluxer(
+      sendFile(
+        {
+          channelId: FLUXER_CHANNEL,
+          platform: "fluxer",
+          embeds: [{ title: "  Hello  " }],
+        },
+        { data: "file bytes", type: "text/plain", filename: "notes.txt" },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`https://fluxer.test/api/channels/${FLUXER_CHANNEL}/messages`);
+    expect(calls[0].init.headers.authorization).toBe("Bot fluxer-token");
+    expect(calls[0].init.headers["content-type"]).toBeUndefined();
+    expect(calls[0].init.body).toBeInstanceOf(FormData);
+    expect(calls[0].init.body.get("payload_json")).toBe(
+      JSON.stringify({
+        embeds: [{ title: "Hello" }],
+        attachments: [{ id: 0, filename: "notes.txt" }],
+      }),
+    );
+    const uploaded = calls[0].init.body.get("files[0]");
+    expect(uploaded.name).toBe("notes.txt");
+    expect(await uploaded.text()).toBe("file bytes");
+  });
+
+  it("relays a Fluxer error response", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubFluxer({ status: 400, body: '{"message":"Invalid Form Body","code":50035}' });
+    const response = await runFluxer(
+      send({ channelId: FLUXER_CHANNEL, platform: "fluxer", embeds: EMBEDS }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ code: 50035 });
+  });
+
+  it("accepts an explicit discord platform with unchanged payloads", async () => {
+    const calls = stubDiscord(200, '{"id":"1"}');
+    const response = await run(send({ channelId: CHANNEL, platform: "discord", embeds: EMBEDS }));
+
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`https://discord.com/api/v10/channels/${CHANNEL}/messages`);
+    expect(calls[0].init.headers.authorization).toBe("Bot bot-token");
+    expect(JSON.parse(calls[0].init.body)).toEqual({ embeds: EMBEDS });
+  });
+
+  it("rejects invalid platforms", async () => {
+    const calls = stubDiscord();
+    const response = await run(send({ channelId: CHANNEL, platform: "matrix", embeds: EMBEDS }));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "invalid platform" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects a missing platform without making a fetch", async () => {
+    const calls = stubDiscord();
+    const response = await run(send({ channelId: CHANNEL, embeds: EMBEDS }));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "invalid platform" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("validates IDs per platform", async () => {
+    const calls = stubDiscord();
+    const discordShort = await run(
+      send({ channelId: FLUXER_CHANNEL, platform: "discord", embeds: EMBEDS }),
+    );
+    expect(discordShort.status).toBe(400);
+    await expect(discordShort.json()).resolves.toEqual({ error: "invalid channelId" });
+
+    const fluxerLong = await runFluxer(
+      send({ channelId: "1".repeat(23), platform: "fluxer", embeds: EMBEDS }),
+    );
+    expect(fluxerLong.status).toBe(400);
+    await expect(fluxerLong.json()).resolves.toEqual({ error: "invalid channelId" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not fall back to Discord when the Fluxer token is missing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const calls = stubDiscord();
+    const response = await handle(
+      send({ channelId: FLUXER_CHANNEL, platform: "fluxer", embeds: EMBEDS }),
+      { DISCORD_BOT_TOKEN: "bot-token", GATEWAY_SECRET: SECRET },
+      deps,
+    );
+
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({ error: "fluxer unavailable" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reports a Fluxer network failure without falling back to Discord", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input);
+        if (url === discoveryUrl) {
+          return new Response(JSON.stringify(fluxerDiscovery), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        urls.push(url);
+        throw new Error("offline");
+      }),
+    );
+
+    const response = await runFluxer(
+      send({ channelId: FLUXER_CHANNEL, platform: "fluxer", embeds: EMBEDS }),
+    );
+
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({ error: "fluxer unavailable" });
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.every((url) => url.startsWith("https://fluxer.test/api/"))).toBe(true);
+    expect(urls.some((url) => url.includes("discord.com"))).toBe(false);
   });
 });

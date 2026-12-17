@@ -34,6 +34,25 @@ describe("levelroles", () => {
     expect(tiersFromEnv({})).toEqual([]);
   });
 
+  it("reads Fluxer tier role ids from the FLUXER_ prefix only", () => {
+    const mixed = {
+      LEVEL_ROLE_SEED: ROLES.SEED,
+      LEVEL_ROLE_BUD: ROLES.BUD,
+      FLUXER_LEVEL_ROLE_SEED: "12345",
+      FLUXER_LEVEL_ROLE_BUD: "67890",
+      FLUXER_LEVEL_ROLE_SPROUT: "bad",
+    };
+
+    expect(tiersFromEnv(mixed, "fluxer")).toEqual([
+      { level: 0, name: "Seed", key: "LEVEL_ROLE_SEED", roleId: "12345" },
+      { level: 5, name: "Bud", key: "LEVEL_ROLE_BUD", roleId: "67890" },
+    ]);
+    expect(tiersFromEnv(mixed)).toEqual([
+      { level: 0, name: "Seed", key: "LEVEL_ROLE_SEED", roleId: ROLES.SEED },
+      { level: 5, name: "Bud", key: "LEVEL_ROLE_BUD", roleId: ROLES.BUD },
+    ]);
+  });
+
   it("picks the highest tier reached", () => {
     expect(tierFor(0, tiers)?.name).toBe("Seed");
     expect(tierFor(4, tiers)?.name).toBe("Seed");

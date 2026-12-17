@@ -1,4 +1,5 @@
-import { post } from "./discord.ts";
+import { post } from "./messaging.ts";
+import { isPlatform, validPlatformId, type Destination, type MessagingEnv } from "./platform.ts";
 import { releaseEmbed, type ReleaseInfo } from "./release.ts";
 
 const EVENTS = new Set(["push", "release", "pull_request", "issues", "discussion"]);
@@ -16,17 +17,13 @@ const COLORS = {
 
 const LIMITS = { title: 256, description: 4096, field: 1024 };
 const MAX_COMMITS = 5;
-const CHANNEL_ID = /^\d{17,20}$/;
 const SILENT = 1 << 12;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-type GithubEnv = {
-  DISCORD_BOT_TOKEN: string;
+type GithubEnv = MessagingEnv & {
   GITHUB_WEBHOOK_SECRET?: string;
   GITHUB_ORG?: string;
-  GITHUB_CHANNEL_ID?: string;
-  UPDATES_CHANNEL_ID?: string;
   GITHUB_REPOS?: string;
   GITHUB_BRANCHES?: string;
   GITHUB_FEEDS?: string;
@@ -167,21 +164,35 @@ export async function handleGithub(request: Request, env: GithubEnv): Promise<Re
   const embed = formatEvent(event, payload);
   if (!embed) return ignored();
 
-  const channelId = channelFor(repo, event, env);
-  if (!channelId) return new Response("no channel configured", { status: 503 });
+  const destinations = channelFor(repo, event, env);
+  if (destinations.length === 0) return new Response("no channel configured", { status: 503 });
 
   const message: DiscordMessage = { embeds: [embed], allowed_mentions: { parse: [] } };
   if (event === "push" && env.GITHUB_SILENT_PUSH === "true") message.flags = SILENT;
 
-  let response: Response;
-  try {
-    response = await post(env, channelId, message);
-  } catch (error) {
-    console.error("discord post failed", error);
-    return new Response("discord failed", { status: 502 });
+  let delivered = 0;
+  for (const destination of destinations) {
+    try {
+      const response = await post(env, destination, message);
+      if (response.ok) {
+        delivered += 1;
+        continue;
+      }
+      console.error(
+        "github post failed",
+        destination.platform,
+        destination.channelId,
+        response.status,
+      );
+    } catch (error) {
+      console.error("github post failed", destination.platform, destination.channelId, error);
+    }
   }
 
-  if (!response.ok) return new Response("discord failed", { status: 502 });
+  if (delivered === 0) {
+    const only = destinations.length === 1 ? destinations[0] : null;
+    return new Response(only ? `${only.platform} failed` : "delivery failed", { status: 502 });
+  }
 
   return new Response("accepted", { status: 202 });
 }
@@ -251,13 +262,27 @@ function branchAllowed(payload: GithubPayload, env: GithubEnv): boolean {
   return branches.includes(branchName(payload.ref));
 }
 
-function channelFor(repo: GithubRepo, event: string, env: GithubEnv): string | null {
-  let feeds: object = {};
+function channelFor(repo: GithubRepo, event: string, env: GithubEnv): Destination[] {
+  const route = feedRoute(repo, env);
+  if (route === undefined || route === null) return [];
+
+  const entries = Array.isArray(route)
+    ? route
+    : isRecord(route)
+      ? (route[event] ?? route.default)
+      : undefined;
+
+  return parseDestinations(entries);
+}
+
+function feedRoute(repo: GithubRepo, env: GithubEnv): unknown {
+  let feeds: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(env.GITHUB_FEEDS || "{}");
-    if (parsed && typeof parsed === "object") feeds = parsed;
+    if (!isRecord(parsed)) return undefined;
+    feeds = parsed;
   } catch {
-    feeds = {};
+    return undefined;
   }
 
   const normalized: Record<string, unknown> = {};
@@ -266,25 +291,43 @@ function channelFor(repo: GithubRepo, event: string, env: GithubEnv): string | n
   }
 
   const key = (repo.full_name ?? "").toLowerCase();
-  const route = normalized[key] ?? normalized["*"];
-  const fallback = validChannel(env.GITHUB_CHANNEL_ID) ? env.GITHUB_CHANNEL_ID : null;
-  const releaseChannel =
-    event === "release" && validChannel(env.UPDATES_CHANNEL_ID) ? env.UPDATES_CHANNEL_ID : null;
-
-  if (typeof route === "string") return validChannel(route) ? route : (releaseChannel ?? fallback);
-  if (route && typeof route === "object") {
-    const table = route as Record<string, unknown>;
-    const selected = table[event];
-    if (validChannel(selected)) return selected;
-    if (releaseChannel) return releaseChannel;
-    if (validChannel(table.default)) return table.default;
-  }
-
-  return releaseChannel ?? fallback;
+  return normalized[key] ?? normalized["*"];
 }
 
-function validChannel(value: unknown): value is string {
-  return typeof value === "string" && CHANNEL_ID.test(value);
+function parseDestinations(value: unknown): Destination[] {
+  if (!Array.isArray(value)) return [];
+
+  const destinations: Destination[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of value) {
+    if (!isRecord(entry)) {
+      console.error("github feed route skipped an invalid destination", entry);
+      continue;
+    }
+
+    const platform = entry.platform;
+    const channelId = entry.channelId;
+    if (
+      !isPlatform(platform) ||
+      typeof channelId !== "string" ||
+      !validPlatformId(platform, channelId)
+    ) {
+      console.error("github feed route skipped an invalid destination", entry);
+      continue;
+    }
+
+    const key = `${platform}:${channelId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    destinations.push({ platform, channelId });
+  }
+
+  return destinations;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function list(value: string | undefined): string[] {

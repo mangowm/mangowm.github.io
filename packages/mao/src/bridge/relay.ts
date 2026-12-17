@@ -35,6 +35,7 @@ import {
 import { channelLockKey, linkGroupLockKey, withBridgeLock } from "./locks.ts";
 import { formatBridgeMentions } from "./mentions.ts";
 import { fluxerReplyHeader, resolveFluxerReplyTarget, UNBRIDGED_REPLY_LINE } from "./replies.ts";
+import { ensureBridge } from "./schema.ts";
 import { mappingForChannel, resolveBridgeContext, threadFor } from "./threads.ts";
 import type {
   BridgeEnv,
@@ -66,7 +67,7 @@ export async function relayDiscordCreate(
   const context = await resolveBridgeContext(env, sql, "discord", channelId);
   if (!context) return "unmapped";
 
-  if (!isBridgeableDiscord(message)) {
+  if (!isBridgeableDiscord(message) || isOwnBotMessage(sql, "discord", message.author?.id)) {
     recordCursor(sql, "discord", channelId, message.id);
     return "ignored";
   }
@@ -200,7 +201,7 @@ export async function relayFluxerCreate(
   const context = await resolveBridgeContext(env, sql, "fluxer", channelId);
   if (!context) return "unmapped";
 
-  if (!isBridgeableFluxer(message)) {
+  if (!isBridgeableFluxer(message) || isOwnBotMessage(sql, "fluxer", message.author?.id)) {
     recordCursor(sql, "fluxer", channelId, message.id);
     return "ignored";
   }
@@ -437,6 +438,22 @@ export async function relayFluxerUpdate(
     if (!response.ok) throw new Error(`discord edit ${response.status}`);
     return "edited";
   });
+}
+
+function isOwnBotMessage(
+  sql: SqlStorage,
+  platform: Platform,
+  authorId: string | null | undefined,
+): boolean {
+  if (!authorId) return false;
+  ensureBridge(sql);
+  const row = sql
+    .exec<{ value: string }>(
+      "SELECT value FROM bridge_meta WHERE key = ?",
+      `bot_user_id:${platform}`,
+    )
+    .toArray()[0];
+  return Boolean(row?.value && row.value === authorId);
 }
 
 export async function relayDiscordDelete(

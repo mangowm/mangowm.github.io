@@ -1,4 +1,5 @@
 import { cardAttachment, memberAvatarUrl, postCard } from "./card.ts";
+import type { Platform } from "./platform.ts";
 
 const EMBED_COLOR = 0xffba1d;
 const BOOST = 8;
@@ -46,11 +47,19 @@ export function boostBody(message: BoostMessage, hasCard: boolean) {
 export async function boostMessage(
   message: BoostMessage,
   env: { BOOST_CHANNEL_ID?: string; DISCORD_BOT_TOKEN: string },
+  platform: Platform = "discord",
 ): Promise<string> {
+  if (platform !== "discord") return "unsupported";
+
   const channelId = env.BOOST_CHANNEL_ID;
   if (!channelId) return "no-channel";
 
   const card = await cardAttachment(boostProps(message));
-  const response = await postCard(env, channelId, boostBody(message, Boolean(card)), card);
+  const response = await postCard(
+    env,
+    { platform: "discord", channelId },
+    boostBody(message, Boolean(card)),
+    card,
+  );
   return response.ok ? "posted" : `post ${response.status}`;
 }
