@@ -70,6 +70,25 @@ export type BridgeThreadCreate = {
   flags?: number | null;
 };
 
+export type BridgeThreadUpdate = {
+  id: string;
+  parent_id?: string | null;
+  type?: number | null;
+  name?: string | null;
+  applied_tags?: readonly string[] | null;
+  flags?: number | null;
+  thread_metadata?: {
+    archived?: boolean | null;
+    locked?: boolean | null;
+    auto_archive_duration?: number | null;
+  } | null;
+};
+
+export type BridgeThreadDelete = {
+  id: string;
+  parent_id?: string | null;
+};
+
 export type BridgeThreadPairInput = {
   platform: Platform;
   threadId: string;

@@ -1,18 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+  catchUpBridgeDetailed,
   channelMeta,
+  cursorFor,
   ensureBridge,
   linkFor,
   mapAppliedTags,
   mappingForChannel,
   markThreadDeleting,
   mirrorThreadCreate,
+  mirrorThreadDelete,
+  mirrorThreadUpdate,
   relayDiscordCreate,
   relayDiscordDelete,
   relayDiscordUpdate,
   relayFluxerCreate,
   relayFluxerDelete,
   relayFluxerUpdate,
+  recordCursor,
   resolveBridgeContext,
   saveLink,
   saveThreadPair,
@@ -1390,5 +1395,738 @@ describe("bridge in-thread message relays", () => {
     expect((reverseDelete?.init?.headers as Record<string, string>)?.authorization).toBe(
       "Bot discord-token",
     );
+  });
+});
+
+describe("bridge thread starter message links", () => {
+  function saveStarterFixture(sql: SqlStorage) {
+    saveThreadPair(sql, {
+      platform: "discord",
+      threadId: "9801",
+      parentChannelId: DISCORD_PARENT,
+      peerPlatform: "fluxer",
+      peerThreadId: "9851",
+      peerParentChannelId: FLUXER_PARENT,
+      starterMessageId: "9801",
+      peerStarterMessageId: "9850",
+    });
+    saveLink(
+      sql,
+      "discord",
+      "9801",
+      "fluxer",
+      "9851",
+      "9850",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      "9801",
+    );
+  }
+
+  it("edits and deletes forum starter messages through the parent webhook with thread_id", async () => {
+    const { sql } = memorySql();
+    saveStarterFixture(sql);
+    const calls = stubBridgeFetch();
+
+    await expect(
+      relayDiscordUpdate(
+        {
+          id: "9801",
+          channel_id: "9801",
+          content: "starter edited",
+          author: { username: "alice" },
+        },
+        threadEnv,
+        sql,
+      ),
+    ).resolves.toBe("edited");
+
+    const edit = calls.find(
+      (call) =>
+        call.init?.method === "PATCH" && call.url.startsWith("https://fluxer.test/api/webhooks/"),
+    );
+    expect(edit?.url).toBe(
+      "https://fluxer.test/api/webhooks/fluxer-hook/fluxer-secret/messages/9850?thread_id=9851",
+    );
+    expect(jsonBody(edit?.init)).toMatchObject({
+      content: "starter edited",
+      allowed_mentions: {},
+    });
+
+    await expect(relayDiscordDelete({ id: "9801" }, threadEnv, sql)).resolves.toBe("deleted");
+    const deletion = calls.find(
+      (call) =>
+        call.init?.method === "DELETE" && call.url.startsWith("https://fluxer.test/api/webhooks/"),
+    );
+    expect(deletion?.url).toBe(
+      "https://fluxer.test/api/webhooks/fluxer-hook/fluxer-secret/messages/9850?thread_id=9851",
+    );
+    expect(linkFor(sql, "discord", "9801")).toBeNull();
+    expect(threadFor(sql, "discord", "9801")).not.toBeNull();
+    expect(threadFor(sql, "fluxer", "9851")).not.toBeNull();
+  });
+
+  it("edits and deletes forum starter messages on the Discord side using thread_id and the thread channel", async () => {
+    const { sql } = memorySql();
+    saveStarterFixture(sql);
+    saveLink(
+      sql,
+      "fluxer",
+      "9861",
+      "discord",
+      "9811",
+      "9810",
+      { id: "discord-hook", token: "discord-secret" },
+      "9861",
+    );
+    saveThreadPair(sql, {
+      platform: "fluxer",
+      threadId: "9861",
+      parentChannelId: FLUXER_PARENT,
+      peerPlatform: "discord",
+      peerThreadId: "9811",
+      peerParentChannelId: DISCORD_PARENT,
+      starterMessageId: "9861",
+      peerStarterMessageId: "9810",
+    });
+    const calls = stubBridgeFetch();
+
+    await expect(
+      relayFluxerUpdate(
+        {
+          id: "9861",
+          channel_id: "9861",
+          content: "fluxer starter edited",
+          author: { id: "3", username: "bob" },
+        },
+        threadEnv,
+        sql,
+      ),
+    ).resolves.toBe("edited");
+    const edit = calls.find(
+      (call) =>
+        call.init?.method === "PATCH" &&
+        call.url.startsWith("https://discord.com/api/v10/webhooks/"),
+    );
+    expect(edit?.url).toBe(
+      "https://discord.com/api/v10/webhooks/discord-hook/discord-secret/messages/9810?thread_id=9811",
+    );
+    expect(jsonBody(edit?.init)).toMatchObject({
+      content: "fluxer starter edited",
+      allowed_mentions: { parse: [] },
+    });
+
+    await expect(relayFluxerDelete({ id: "9861" }, threadEnv, sql)).resolves.toBe("deleted");
+    const deletion = calls.find(
+      (call) =>
+        call.init?.method === "DELETE" &&
+        call.url.startsWith("https://discord.com/api/v10/webhooks/"),
+    );
+    expect(deletion?.url).toBe(
+      "https://discord.com/api/v10/webhooks/discord-hook/discord-secret/messages/9810?thread_id=9811",
+    );
+    expect(linkFor(sql, "fluxer", "9861")).toBeNull();
+  });
+
+  it("deletes the original forum starter through its source thread channel", async () => {
+    const { sql } = memorySql();
+    saveStarterFixture(sql);
+    const calls = stubBridgeFetch();
+
+    await expect(relayFluxerDelete({ id: "9850" }, threadEnv, sql)).resolves.toBe("deleted");
+    const deletion = calls.find((call) => call.init?.method === "DELETE");
+    expect(deletion?.url).toBe("https://discord.com/api/v10/channels/9801/messages/9801");
+    expect(linkFor(sql, "discord", "9801")).toBeNull();
+  });
+});
+
+describe("bridge thread lifecycle updates", () => {
+  function saveUpdateFixture(sql: SqlStorage) {
+    saveThreadPair(sql, {
+      platform: "discord",
+      threadId: "9001",
+      parentChannelId: DISCORD_PARENT,
+      peerPlatform: "fluxer",
+      peerThreadId: "9501",
+      peerParentChannelId: FLUXER_PARENT,
+      starterMessageId: "9001",
+      peerStarterMessageId: "9500",
+    });
+  }
+
+  it("syncs name, mapped tags, archive, and lock onto the peer and ignores self-write echoes", async () => {
+    const { sql } = memorySql();
+    saveUpdateFixture(sql);
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if (!init?.method || init.method === "GET") {
+          if (url === discordChannel(DISCORD_PARENT)) {
+            return json({
+              id: DISCORD_PARENT,
+              type: 15,
+              available_tags: [
+                { id: "d-tag-1", name: "Bug", moderated: false },
+                { id: "d-tag-2", name: "Mod", moderated: true },
+                { id: "d-tag-3", name: "Unmapped", moderated: false },
+              ],
+            });
+          }
+          if (url === fluxerChannel(FLUXER_PARENT)) {
+            return json({
+              id: FLUXER_PARENT,
+              type: 15,
+              available_tags: [
+                { id: "f-tag-1", name: " bug ", moderated: false },
+                { id: "f-tag-2", name: "mod", moderated: true },
+              ],
+            });
+          }
+          if (url === fluxerChannel("9501")) {
+            return json({
+              id: "9501",
+              name: "Old Name",
+              applied_tags: ["f-old"],
+              thread_metadata: { archived: false, locked: false },
+            });
+          }
+        }
+        if (url === fluxerChannel("9501") && init?.method === "PATCH") {
+          return json({ id: "9501" });
+        }
+        return undefined;
+      },
+    });
+
+    await expect(
+      mirrorThreadUpdate(
+        "discord",
+        {
+          id: "9001",
+          parent_id: DISCORD_PARENT,
+          name: " New Name ",
+          applied_tags: ["d-tag-1", "d-tag-2", "d-tag-3"],
+          thread_metadata: { archived: true, locked: true },
+        },
+        threadEnv,
+        sql,
+      ),
+    ).resolves.toBe("updated");
+
+    const patch = calls.find((call) => call.init?.method === "PATCH");
+    expect(patch?.url).toBe(fluxerChannel("9501"));
+    expect(jsonBody(patch?.init)).toEqual({
+      name: "New Name",
+      applied_tags: ["f-tag-1", "f-tag-2"],
+      archived: true,
+      locked: true,
+    });
+
+    const patchCount = calls.filter((call) => call.init?.method === "PATCH").length;
+    await expect(
+      mirrorThreadUpdate(
+        "fluxer",
+        {
+          id: "9501",
+          parent_id: FLUXER_PARENT,
+          name: "New Name",
+          applied_tags: ["f-tag-1", "f-tag-2"],
+          thread_metadata: { archived: true, locked: true },
+        },
+        threadEnv,
+        sql,
+      ),
+    ).resolves.toBe("ignored");
+    expect(calls.filter((call) => call.init?.method === "PATCH")).toHaveLength(patchCount);
+  });
+
+  it("syncs Fluxer thread updates back to Discord and patches only changed fields", async () => {
+    const { sql } = memorySql();
+    saveUpdateFixture(sql);
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if (!init?.method || init.method === "GET") {
+          if (url === discordChannel(DISCORD_PARENT)) {
+            return json({
+              id: DISCORD_PARENT,
+              type: 0,
+              available_tags: [{ id: "d-tag-1", name: " bug ", moderated: false }],
+            });
+          }
+          if (url === fluxerChannel(FLUXER_PARENT)) {
+            return json({
+              id: FLUXER_PARENT,
+              type: 0,
+              available_tags: [{ id: "f-tag-1", name: "Bug", moderated: false }],
+            });
+          }
+          if (url === discordChannel("9001")) {
+            return json({
+              id: "9001",
+              name: "Old",
+              applied_tags: [],
+              thread_metadata: { archived: true, locked: true },
+            });
+          }
+        }
+        if (url === discordChannel("9001") && init?.method === "PATCH") {
+          return json({ id: "9001" });
+        }
+        return undefined;
+      },
+    });
+
+    await expect(
+      mirrorThreadUpdate(
+        "fluxer",
+        {
+          id: "9501",
+          parent_id: FLUXER_PARENT,
+          name: "Fluxer Renamed",
+          applied_tags: ["f-tag-1"],
+          thread_metadata: { archived: false, locked: true },
+        },
+        threadEnv,
+        sql,
+      ),
+    ).resolves.toBe("updated");
+
+    const patch = calls.find((call) => call.init?.method === "PATCH");
+    expect(patch?.url).toBe(discordChannel("9001"));
+    expect(jsonBody(patch?.init)).toEqual({
+      name: "Fluxer Renamed",
+      applied_tags: ["d-tag-1"],
+      archived: false,
+    });
+  });
+
+  it("leaves fields untouched when the peer thread already matches", async () => {
+    const { sql } = memorySql();
+    saveUpdateFixture(sql);
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if ((!init?.method || init.method === "GET") && url === fluxerChannel("9501")) {
+          return json({
+            id: "9501",
+            name: "Same Name",
+            applied_tags: ["f-old"],
+            thread_metadata: { archived: true, locked: false },
+          });
+        }
+        if (url === fluxerChannel("9501") && init?.method === "PATCH") {
+          return json({ id: "9501" });
+        }
+        return undefined;
+      },
+    });
+
+    await expect(
+      mirrorThreadUpdate(
+        "discord",
+        {
+          id: "9001",
+          name: "Same Name",
+          thread_metadata: { archived: true, locked: false },
+        },
+        threadEnv,
+        sql,
+      ),
+    ).resolves.toBe("unchanged");
+    expect(calls.some((call) => call.init?.method === "PATCH")).toBe(false);
+  });
+
+  it("clears target tags when the source tag list becomes empty", async () => {
+    const { sql } = memorySql();
+    saveUpdateFixture(sql);
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if ((!init?.method || init.method === "GET") && url === fluxerChannel("9501")) {
+          return json({
+            id: "9501",
+            name: "Same Name",
+            applied_tags: ["f-old"],
+            thread_metadata: { archived: false, locked: false },
+          });
+        }
+        if (url === fluxerChannel("9501") && init?.method === "PATCH") {
+          return json({ id: "9501" });
+        }
+        return undefined;
+      },
+    });
+
+    await expect(
+      mirrorThreadUpdate("discord", { id: "9001", applied_tags: [] }, threadEnv, sql),
+    ).resolves.toBe("updated");
+    const patch = calls.find((call) => call.init?.method === "PATCH");
+    expect(patch?.url).toBe(fluxerChannel("9501"));
+    expect(jsonBody(patch?.init)).toEqual({ applied_tags: [] });
+  });
+
+  it("does not clear target tags when non-empty source tags map to nothing", async () => {
+    const { sql } = memorySql();
+    saveUpdateFixture(sql);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if (!init?.method || init.method === "GET") {
+          if (url === fluxerChannel("9501")) {
+            return json({
+              id: "9501",
+              name: "Same Name",
+              applied_tags: ["f-keep"],
+              thread_metadata: { archived: false, locked: false },
+            });
+          }
+          if (url === discordChannel(DISCORD_PARENT)) {
+            return json({
+              id: DISCORD_PARENT,
+              type: 15,
+              available_tags: [{ id: "d-tag-9", name: "NoMatch", moderated: false }],
+            });
+          }
+          if (url === fluxerChannel(FLUXER_PARENT)) {
+            return json({
+              id: FLUXER_PARENT,
+              type: 15,
+              available_tags: [{ id: "f-tag-1", name: "Bug", moderated: false }],
+            });
+          }
+        }
+        if (url === fluxerChannel("9501") && init?.method === "PATCH") {
+          return json({ id: "9501" });
+        }
+        return undefined;
+      },
+    });
+
+    await expect(
+      mirrorThreadUpdate("discord", { id: "9001", applied_tags: ["d-tag-9"] }, threadEnv, sql),
+    ).resolves.toBe("unchanged");
+    expect(calls.some((call) => call.init?.method === "PATCH")).toBe(false);
+    expect(errors).toHaveBeenCalled();
+  });
+
+  it("skips unmapped, deleting, disabled, and missing target updates", async () => {
+    const { sql: unmappedSql } = memorySql();
+    await expect(
+      mirrorThreadUpdate("discord", { id: "nope", name: "x" }, threadEnv, unmappedSql),
+    ).resolves.toBe("unmapped");
+
+    const { sql: deletingSql } = memorySql();
+    saveUpdateFixture(deletingSql);
+    markThreadDeleting(deletingSql, "discord", "9001");
+    await expect(
+      mirrorThreadUpdate("discord", { id: "9001", name: "x" }, threadEnv, deletingSql),
+    ).resolves.toBe("ignored");
+
+    const { sql: disabledSql } = memorySql();
+    saveUpdateFixture(disabledSql);
+    await expect(
+      mirrorThreadUpdate("discord", { id: "9001", name: "x" }, env, disabledSql),
+    ).resolves.toBe("disabled");
+
+    const { sql: missingSql } = memorySql();
+    saveUpdateFixture(missingSql);
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if ((!init?.method || init.method === "GET") && url === fluxerChannel("9501")) {
+          return new Response("gone", { status: 404 });
+        }
+        return undefined;
+      },
+    });
+    await expect(
+      mirrorThreadUpdate("discord", { id: "9001", name: "x" }, threadEnv, missingSql),
+    ).resolves.toBe("missing");
+    expect(calls.some((call) => call.init?.method === "PATCH")).toBe(false);
+  });
+
+  it("treats a 404 PATCH as missing and throws on other update failures", async () => {
+    const { sql } = memorySql();
+    saveUpdateFixture(sql);
+    stubBridgeFetch({
+      customFetch: (url, init) => {
+        if ((!init?.method || init.method === "GET") && url === fluxerChannel("9501")) {
+          return json({
+            id: "9501",
+            name: "Old",
+            applied_tags: [],
+            thread_metadata: { archived: false, locked: false },
+          });
+        }
+        if (url === fluxerChannel("9501") && init?.method === "PATCH") {
+          return new Response("gone", { status: 404 });
+        }
+        return undefined;
+      },
+    });
+    await expect(
+      mirrorThreadUpdate("discord", { id: "9001", name: "New" }, threadEnv, sql),
+    ).resolves.toBe("missing");
+
+    const { sql: failedSql } = memorySql();
+    saveUpdateFixture(failedSql);
+    stubBridgeFetch({
+      customFetch: (url, init) => {
+        if ((!init?.method || init.method === "GET") && url === fluxerChannel("9501")) {
+          return json({
+            id: "9501",
+            name: "Old",
+            applied_tags: [],
+            thread_metadata: { archived: false, locked: false },
+          });
+        }
+        if (url === fluxerChannel("9501") && init?.method === "PATCH") {
+          return new Response("forbidden", { status: 403 });
+        }
+        return undefined;
+      },
+    });
+    await expect(
+      mirrorThreadUpdate("discord", { id: "9001", name: "New" }, threadEnv, failedSql),
+    ).rejects.toThrow("fluxer thread update 403");
+  });
+});
+
+describe("bridge thread lifecycle deletes", () => {
+  function saveDeleteFixture(sql: SqlStorage) {
+    saveThreadPair(sql, {
+      platform: "discord",
+      threadId: "9001",
+      parentChannelId: DISCORD_PARENT,
+      peerPlatform: "fluxer",
+      peerThreadId: "9501",
+      peerParentChannelId: FLUXER_PARENT,
+      starterMessageId: "9001",
+      peerStarterMessageId: "9500",
+    });
+  }
+
+  it("mirrors a Discord thread delete to Fluxer and cleans thread links and cursors", async () => {
+    const { sql } = memorySql();
+    saveDeleteFixture(sql);
+    saveLink(
+      sql,
+      "discord",
+      "9901",
+      "fluxer",
+      "9501",
+      "f-thread-msg",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      "9001",
+    );
+    saveLink(
+      sql,
+      "fluxer",
+      "9902",
+      "discord",
+      "9001",
+      "d-thread-msg",
+      { id: "discord-hook", token: "discord-secret" },
+      "9501",
+    );
+    saveLink(
+      sql,
+      "discord",
+      "7001",
+      "fluxer",
+      FLUXER_PARENT,
+      "7100",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      DISCORD_PARENT,
+    );
+    recordCursor(sql, "discord", "9001", "9999");
+    recordCursor(sql, "fluxer", "9501", "8888");
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if (url === fluxerChannel("9501") && init?.method === "DELETE") {
+          return new Response(null, { status: 204 });
+        }
+        return undefined;
+      },
+    });
+
+    await expect(mirrorThreadDelete("discord", { id: "9001" }, threadEnv, sql)).resolves.toBe(
+      "deleted",
+    );
+
+    const deletion = calls.find(
+      (call) => call.init?.method === "DELETE" && call.url === fluxerChannel("9501"),
+    );
+    expect(deletion).toBeTruthy();
+    expect(threadFor(sql, "discord", "9001")).toBeNull();
+    expect(threadFor(sql, "fluxer", "9501")).toBeNull();
+    expect(linkFor(sql, "discord", "9901")).toBeNull();
+    expect(linkFor(sql, "fluxer", "9902")).toBeNull();
+    expect(linkFor(sql, "discord", "7001")).toMatchObject({
+      sourceChannelId: DISCORD_PARENT,
+      targetChannelId: FLUXER_PARENT,
+      targetMessageId: "7100",
+    });
+    expect(cursorFor(sql, "discord", "9001")).toBeNull();
+    expect(cursorFor(sql, "fluxer", "9501")).toBeNull();
+
+    await expect(mirrorThreadDelete("fluxer", { id: "9501" }, threadEnv, sql)).resolves.toBe(
+      "unmapped",
+    );
+    expect(calls.filter((call) => call.init?.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("mirrors a Fluxer thread delete to Discord and treats 404 as already deleted", async () => {
+    const { sql } = memorySql();
+    saveDeleteFixture(sql);
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if (url === discordChannel("9001") && init?.method === "DELETE") {
+          return new Response("not found", { status: 404 });
+        }
+        return undefined;
+      },
+    });
+
+    await expect(mirrorThreadDelete("fluxer", { id: "9501" }, threadEnv, sql)).resolves.toBe(
+      "deleted",
+    );
+    const deletion = calls.find(
+      (call) => call.init?.method === "DELETE" && call.url === discordChannel("9001"),
+    );
+    expect(deletion).toBeTruthy();
+    expect(threadFor(sql, "discord", "9001")).toBeNull();
+    expect(threadFor(sql, "fluxer", "9501")).toBeNull();
+  });
+
+  it("cleans local rows and links without calling the peer when already deleting", async () => {
+    const { sql } = memorySql();
+    saveDeleteFixture(sql);
+    saveLink(
+      sql,
+      "discord",
+      "9911",
+      "fluxer",
+      "9501",
+      "f-deleting",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      "9001",
+    );
+    markThreadDeleting(sql, "discord", "9001");
+    const calls = stubBridgeFetch();
+
+    await expect(mirrorThreadDelete("discord", { id: "9001" }, threadEnv, sql)).resolves.toBe(
+      "cleaned",
+    );
+    expect(calls).toHaveLength(0);
+    expect(threadFor(sql, "discord", "9001")).toBeNull();
+    expect(threadFor(sql, "fluxer", "9501")).toBeNull();
+    expect(linkFor(sql, "discord", "9911")).toBeNull();
+  });
+
+  it("deletes the peer once for concurrent deletes and preserves text starter links", async () => {
+    const { sql } = memorySql();
+    saveDeleteFixture(sql);
+    saveLink(
+      sql,
+      "discord",
+      "9001",
+      "fluxer",
+      FLUXER_PARENT,
+      "f-starter",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      DISCORD_PARENT,
+    );
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if (url === fluxerChannel("9501") && init?.method === "DELETE") {
+          return new Response(null, { status: 204 });
+        }
+        return undefined;
+      },
+    });
+
+    const outcomes = await Promise.all([
+      mirrorThreadDelete("discord", { id: "9001" }, threadEnv, sql),
+      mirrorThreadDelete("discord", { id: "9001" }, threadEnv, sql),
+    ]);
+    expect(outcomes.sort()).toEqual(["deleted", "unmapped"]);
+    expect(calls.filter((call) => call.init?.method === "DELETE")).toHaveLength(1);
+    expect(linkFor(sql, "discord", "9001")).toMatchObject({
+      sourceChannelId: DISCORD_PARENT,
+      targetChannelId: FLUXER_PARENT,
+    });
+  });
+
+  it("throws on peer delete failures and cleans locally if a retry sees deleting state", async () => {
+    const { sql } = memorySql();
+    saveDeleteFixture(sql);
+    stubBridgeFetch({
+      customFetch: (url, init) => {
+        if (url === fluxerChannel("9501") && init?.method === "DELETE") {
+          return new Response("server error", { status: 500 });
+        }
+        return undefined;
+      },
+    });
+
+    await expect(mirrorThreadDelete("discord", { id: "9001" }, threadEnv, sql)).rejects.toThrow(
+      "fluxer thread delete 500",
+    );
+    expect(threadFor(sql, "discord", "9001")?.state).toBe("deleting");
+    expect(threadFor(sql, "fluxer", "9501")?.state).toBe("deleting");
+
+    const retryCalls = stubBridgeFetch();
+    await expect(mirrorThreadDelete("discord", { id: "9001" }, threadEnv, sql)).resolves.toBe(
+      "cleaned",
+    );
+    expect(retryCalls).toHaveLength(0);
+    expect(threadFor(sql, "discord", "9001")).toBeNull();
+    expect(threadFor(sql, "fluxer", "9501")).toBeNull();
+  });
+
+  it("skips deletes for disabled bridges, unknown threads, and missing ids", async () => {
+    const { sql: disabledSql } = memorySql();
+    saveDeleteFixture(disabledSql);
+    await expect(
+      mirrorThreadDelete("discord", { id: "9001" }, { ...env, FLUXER_BOT_TOKEN: "" }, disabledSql),
+    ).resolves.toBe("disabled");
+
+    const { sql: unmappedSql } = memorySql();
+    await expect(
+      mirrorThreadDelete("discord", { id: "nope" }, threadEnv, unmappedSql),
+    ).resolves.toBe("unmapped");
+    await expect(mirrorThreadDelete("discord", { id: "" }, threadEnv, unmappedSql)).resolves.toBe(
+      "ignored",
+    );
+  });
+});
+
+describe("bridge thread catch-up guard", () => {
+  it("skips forum parent channels when threads are enabled", async () => {
+    const { sql } = memorySql();
+    let listed = false;
+    const calls = stubBridgeFetch({
+      customFetch: (url, init) => {
+        if (!init?.method || init.method === "GET") {
+          if (url === discordChannel(DISCORD_PARENT)) {
+            return json({
+              id: DISCORD_PARENT,
+              type: 15,
+              flags: 0,
+              available_tags: [],
+            });
+          }
+        }
+        if (url.includes("/messages")) listed = true;
+        return undefined;
+      },
+    });
+
+    await expect(catchUpBridgeDetailed("discord", threadEnv, sql, { now: 1_000 })).resolves.toEqual(
+      {
+        relayed: 0,
+        pending: false,
+        nextAttemptAt: null,
+        retryAfterMs: null,
+      },
+    );
+    expect(listed).toBe(false);
+    expect(calls.some((call) => call.url.includes("/messages"))).toBe(false);
   });
 });

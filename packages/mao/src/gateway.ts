@@ -4,6 +4,8 @@ import {
   catchUpBridgeDetailed,
   ensureBridge,
   mirrorThreadCreate,
+  mirrorThreadDelete,
+  mirrorThreadUpdate,
   pendingBridgeCatchUp,
   relayDiscordCreate,
   relayDiscordDelete,
@@ -13,6 +15,8 @@ import {
   relayFluxerUpdate,
   type BridgeEnv,
   type BridgeThreadCreate,
+  type BridgeThreadDelete,
+  type BridgeThreadUpdate,
   type DiscordBridgeMessage,
   type Platform,
 } from "./bridge.ts";
@@ -499,6 +503,8 @@ export class Gateway extends DurableObject<Env> {
     if (type === "MESSAGE_REACTION_ADD") this.reaction(data as Reaction);
     if (type === "GUILD_MEMBER_ADD") this.welcome(data as MemberAddData);
     if (type === "THREAD_CREATE") this.bridgeThreadCreate("discord", data as BridgeThreadCreate);
+    if (type === "THREAD_UPDATE") this.bridgeThreadUpdate("discord", data as BridgeThreadUpdate);
+    if (type === "THREAD_DELETE") this.bridgeThreadDelete("discord", data as BridgeThreadDelete);
   }
 
   dispatchFluxer({ t: type, d: data }: GatewayPayload): void {
@@ -526,6 +532,8 @@ export class Gateway extends DurableObject<Env> {
     if (type === "MESSAGE_DELETE") this.fluxerDelete(data as MessageDelete);
     if (type === "MESSAGE_DELETE_BULK") this.fluxerDeleteBulk(data as MessageDeleteBulk);
     if (type === "THREAD_CREATE") this.bridgeThreadCreate("fluxer", data as BridgeThreadCreate);
+    if (type === "THREAD_UPDATE") this.bridgeThreadUpdate("fluxer", data as BridgeThreadUpdate);
+    if (type === "THREAD_DELETE") this.bridgeThreadDelete("fluxer", data as BridgeThreadDelete);
   }
 
   isNewDiscord(id: string): boolean {
@@ -758,6 +766,22 @@ export class Gateway extends DurableObject<Env> {
     this.trackBridge(
       platform,
       mirrorThreadCreate(platform, thread, this.bridgeEnv(), this.ctx.storage.sql),
+    );
+  }
+
+  bridgeThreadUpdate(platform: Platform, thread: BridgeThreadUpdate): void {
+    if (typeof thread?.id !== "string") return;
+    this.trackBridge(
+      platform,
+      mirrorThreadUpdate(platform, thread, this.bridgeEnv(), this.ctx.storage.sql),
+    );
+  }
+
+  bridgeThreadDelete(platform: Platform, thread: BridgeThreadDelete): void {
+    if (typeof thread?.id !== "string") return;
+    this.trackBridge(
+      platform,
+      mirrorThreadDelete(platform, thread, this.bridgeEnv(), this.ctx.storage.sql),
     );
   }
 

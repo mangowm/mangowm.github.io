@@ -1,5 +1,6 @@
 import {
   createThread as discordCreateThread,
+  deleteThread as discordDeleteThread,
   getChannel as discordGetChannel,
   getMessage as discordGetMessage,
   modifyThread as discordModifyThread,
@@ -7,6 +8,7 @@ import {
 } from "../discord.ts";
 import {
   createThread as fluxerCreateThread,
+  deleteThread as fluxerDeleteThread,
   fluxerMediaBase,
   getChannel as fluxerGetChannel,
   getMessage as fluxerGetMessage,
@@ -27,6 +29,7 @@ import {
   SPOILER_ATTACHMENT_FLAG,
 } from "./content.ts";
 import { deleteLinkGroup, finalizeLink, linkFor, reserveLink } from "./links.ts";
+import { withBridgeLock } from "./locks.ts";
 import { formatBridgeMentions } from "./mentions.ts";
 import { ensureBridge } from "./schema.ts";
 import type {
@@ -37,7 +40,9 @@ import type {
   BridgeEnv,
   BridgeThread,
   BridgeThreadCreate,
+  BridgeThreadDelete,
   BridgeThreadPairInput,
+  BridgeThreadUpdate,
   DiscordBridgeMessage,
   Platform,
   StoredWebhook,
@@ -56,6 +61,7 @@ const STARTER_FETCH_ATTEMPTS = 6;
 const STARTER_FETCH_DELAY_MS = 150;
 const SELF_CREATE_GRACE_MS = 3_000;
 const SELF_CREATE_WAIT_MS = 10_000;
+const SELF_WRITE_GRACE_MS = 3_000;
 const MAX_APPLIED_TAGS = 5;
 const DELETED_PLACEHOLDER = "-# Deleted message";
 const EMPTY_PLACEHOLDER = "-# Empty message";
@@ -699,12 +705,36 @@ export async function isSelfCreatedThread(
   return graceActive(platform, threadId);
 }
 
+// --- self-write suppression ------------------------------------------------
+
+const selfWrites = new Map<string, number>();
+
+function markSelfWrite(platform: Platform, threadId: string): void {
+  const now = Date.now();
+  for (const [key, expiry] of selfWrites) {
+    if (expiry <= now) selfWrites.delete(key);
+  }
+  selfWrites.set(`${platform}:${threadId}`, now + SELF_WRITE_GRACE_MS);
+}
+
+function isSelfWrite(platform: Platform, threadId: string): boolean {
+  const key = `${platform}:${threadId}`;
+  const expiry = selfWrites.get(key);
+  if (expiry === undefined) return false;
+  if (expiry <= Date.now()) {
+    selfWrites.delete(key);
+    return false;
+  }
+  return true;
+}
+
 export function resetThreadMirrorState(): void {
   for (const claim of pendingMirrors.values()) claim.resolve();
   pendingMirrors.clear();
   for (const entry of inFlightSelfCreates) entry.settle(null);
   inFlightSelfCreates.length = 0;
   selfCreateGrace.clear();
+  selfWrites.clear();
 }
 
 // --- thread creation mirroring --------------------------------------------
@@ -1102,4 +1132,193 @@ export async function mirrorThreadCreate(
   } finally {
     releasePendingMirror(claim);
   }
+}
+
+// --- thread update / delete mirroring -------------------------------------
+
+type TargetThreadState = {
+  name: string | null;
+  appliedTags: string[];
+  archived: boolean | null;
+  locked: boolean | null;
+};
+
+function parseTargetThread(body: Record<string, unknown>): TargetThreadState {
+  const metadata = isRecord(body.thread_metadata) ? body.thread_metadata : null;
+  const appliedTags = Array.isArray(body.applied_tags)
+    ? body.applied_tags.filter((tag): tag is string => typeof tag === "string")
+    : [];
+
+  return {
+    name: typeof body.name === "string" ? body.name : null,
+    appliedTags,
+    archived: metadata && typeof metadata.archived === "boolean" ? metadata.archived : null,
+    locked: metadata && typeof metadata.locked === "boolean" ? metadata.locked : null,
+  };
+}
+
+function sameTagSet(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const a = [...left].sort();
+  const b = [...right].sort();
+  return a.every((value, index) => value === b[index]);
+}
+
+function threadPairLockKey(
+  platform: Platform,
+  threadId: string,
+  peerPlatform: Platform,
+  peerThreadId: string,
+): string {
+  const sides = [`${platform}:${threadId}`, `${peerPlatform}:${peerThreadId}`].sort();
+  return `thread:${sides.join("|")}`;
+}
+
+export async function mirrorThreadUpdate(
+  platform: Platform,
+  thread: BridgeThreadUpdate,
+  env: BridgeEnv,
+  sql: SqlStorage,
+): Promise<string> {
+  if (!bridgeEnabled(env)) return "disabled";
+  if (typeof thread.id !== "string" || !thread.id) return "ignored";
+
+  const threadId = thread.id;
+  const row = threadFor(sql, platform, threadId);
+  if (!row) return "unmapped";
+  if (row.state === "deleting") return "ignored";
+
+  const mapping = mappingForChannel(env, sql, platform, threadId);
+  if (!mapping) return "unmapped";
+  if (mapping.threads !== true) return "disabled";
+
+  if (isSelfWrite(platform, threadId)) return "ignored";
+
+  const peerPlatform = row.peerPlatform;
+  const peerThreadId = row.peerThreadId;
+
+  let response: Response;
+  try {
+    response =
+      peerPlatform === "discord"
+        ? await discordGetChannel(env, peerThreadId)
+        : await fluxerGetChannel(env, peerThreadId);
+  } catch (error) {
+    console.error(`bridge: ${peerPlatform} thread fetch failed`, peerThreadId, error);
+    return "missing";
+  }
+  if (!response.ok) return "missing";
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return "missing";
+  }
+  if (!isRecord(body)) return "missing";
+
+  const target = parseTargetThread(body);
+  const patch: Record<string, unknown> = {};
+
+  if (typeof thread.name === "string") {
+    const name = threadName(thread.name);
+    if (name !== target.name) patch.name = name;
+  }
+
+  if (Array.isArray(thread.applied_tags)) {
+    const sourceTags = thread.applied_tags.filter((tag): tag is string => typeof tag === "string");
+    if (sourceTags.length === 0) {
+      if (!sameTagSet([], target.appliedTags)) patch.applied_tags = [];
+    } else {
+      const [sourceMeta, targetMeta] = await Promise.all([
+        channelMeta(env, sql, platform, row.parentChannelId),
+        channelMeta(env, sql, peerPlatform, row.peerParentChannelId),
+      ]);
+
+      if (!sourceMeta || !targetMeta) {
+        console.error(
+          "bridge: thread tag metadata unavailable",
+          platform,
+          row.parentChannelId,
+          peerPlatform,
+          row.peerParentChannelId,
+        );
+      } else {
+        const mapped = mapAppliedTags(sourceMeta, targetMeta, sourceTags);
+        const desired = [...mapped.creationTags, ...mapped.moderatedTags];
+        if (desired.length === 0) {
+          console.error(
+            `bridge: ${platform} thread ${threadId} tags have no ${peerPlatform} match; skipping`,
+          );
+        } else if (!sameTagSet(desired, target.appliedTags)) {
+          patch.applied_tags = desired;
+        }
+      }
+    }
+  }
+
+  const metadata = isRecord(thread.thread_metadata) ? thread.thread_metadata : null;
+  if (metadata && typeof metadata.archived === "boolean" && metadata.archived !== target.archived) {
+    patch.archived = metadata.archived;
+  }
+  if (metadata && typeof metadata.locked === "boolean" && metadata.locked !== target.locked) {
+    patch.locked = metadata.locked;
+  }
+
+  if (Object.keys(patch).length === 0) return "unchanged";
+
+  markSelfWrite(peerPlatform, peerThreadId);
+  const updated =
+    peerPlatform === "discord"
+      ? await discordModifyThread(env, peerThreadId, patch)
+      : await fluxerModifyThread(env, peerThreadId, patch);
+  if (updated.status === 404) return "missing";
+  if (!updated.ok) throw new Error(`${peerPlatform} thread update ${updated.status}`);
+  return "updated";
+}
+
+export async function mirrorThreadDelete(
+  platform: Platform,
+  thread: BridgeThreadDelete,
+  env: BridgeEnv,
+  sql: SqlStorage,
+): Promise<string> {
+  if (!bridgeEnabled(env)) return "disabled";
+  if (typeof thread.id !== "string" || !thread.id) return "ignored";
+
+  const threadId = thread.id;
+  const existing = threadFor(sql, platform, threadId);
+  if (!existing) return "unmapped";
+
+  const lockKey = threadPairLockKey(
+    platform,
+    threadId,
+    existing.peerPlatform,
+    existing.peerThreadId,
+  );
+
+  return withBridgeLock(lockKey, async () => {
+    const row = threadFor(sql, platform, threadId);
+    if (!row) return "unmapped";
+
+    if (row.state === "deleting") {
+      deleteThreadLinks(sql, platform, threadId, row.peerPlatform, row.peerThreadId);
+      deleteThreadPair(sql, platform, threadId);
+      return "cleaned";
+    }
+
+    markThreadDeleting(sql, platform, threadId);
+
+    const response =
+      row.peerPlatform === "discord"
+        ? await discordDeleteThread(env, row.peerThreadId)
+        : await fluxerDeleteThread(env, row.peerThreadId);
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`${row.peerPlatform} thread delete ${response.status}`);
+    }
+
+    deleteThreadLinks(sql, platform, threadId, row.peerPlatform, row.peerThreadId);
+    deleteThreadPair(sql, platform, threadId);
+    return "deleted";
+  });
 }
