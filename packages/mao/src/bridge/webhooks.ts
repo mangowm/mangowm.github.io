@@ -117,8 +117,9 @@ export async function executeRelay(
   webhook: StoredWebhook,
   body: unknown,
   files: BridgeFile[],
+  threadId?: string,
 ): Promise<{ response: Response; webhook: StoredWebhook }> {
-  const first = await sendWebhook(platform, env, webhook, body, files);
+  const first = await sendWebhook(platform, env, webhook, body, files, threadId);
 
   if (first.status !== 404) return { response: first, webhook };
   if (await isMissingReferenceResponse(first)) return { response: first, webhook };
@@ -128,7 +129,7 @@ export async function executeRelay(
   if (!replacement) return { response: first, webhook };
 
   return {
-    response: await sendWebhook(platform, env, replacement, body, files),
+    response: await sendWebhook(platform, env, replacement, body, files, threadId),
     webhook: replacement,
   };
 }
@@ -139,10 +140,11 @@ function sendWebhook(
   webhook: StoredWebhook,
   body: unknown,
   files: BridgeFile[],
+  threadId?: string,
 ): Promise<Response> {
   return platform === "discord"
-    ? executeDiscordWebhook(env, webhook, body, files, true)
-    : executeFluxerWebhook(env, webhook, body, files, true);
+    ? executeDiscordWebhook(env, webhook, body, files, true, threadId)
+    : executeFluxerWebhook(env, webhook, body, files, true, threadId);
 }
 
 export function webhookFor(
@@ -206,10 +208,11 @@ export function deleteWebhookMessage(
   env: BridgeEnv,
   webhook: StoredWebhook,
   messageId: string,
+  threadId?: string,
 ): Promise<Response> {
   return platform === "discord"
-    ? deleteDiscordWebhookMessage(env, webhook, messageId)
-    : deleteFluxerWebhookMessage(env, webhook, messageId);
+    ? deleteDiscordWebhookMessage(env, webhook, messageId, threadId)
+    : deleteFluxerWebhookMessage(env, webhook, messageId, threadId);
 }
 
 export async function isMissingReferenceResponse(response: Response): Promise<boolean> {

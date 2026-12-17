@@ -215,6 +215,43 @@ export function getMessage(
   return call(env, `/channels/${channelId}/messages/${messageId}`, { quiet: true });
 }
 
+export function getChannel(env: FluxerEnv, channelId: string): Promise<Response> {
+  return call(env, `/channels/${channelId}`, { quiet: true });
+}
+
+export function startThreadFromMessage(
+  env: FluxerEnv,
+  channelId: string,
+  messageId: string,
+  body: unknown,
+): Promise<Response> {
+  return call(env, `/channels/${channelId}/messages/${messageId}/threads`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function createThread(env: FluxerEnv, channelId: string, body: unknown): Promise<Response> {
+  return call(env, `/channels/${channelId}/threads`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function modifyThread(env: FluxerEnv, threadId: string, body: unknown): Promise<Response> {
+  return call(env, `/channels/${threadId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteThread(env: FluxerEnv, threadId: string): Promise<Response> {
+  return call(env, `/channels/${threadId}`, {
+    method: "DELETE",
+    quiet: true,
+  });
+}
+
 export function createWebhook(env: FluxerEnv, channelId: string, body: unknown): Promise<Response> {
   return call(env, `/channels/${channelId}/webhooks`, {
     method: "POST",
@@ -228,8 +265,10 @@ export function executeWebhook(
   body: unknown,
   files: readonly FluxerFile[] = [],
   wait = true,
+  threadId?: string,
 ): Promise<Response> {
-  const path = `/webhooks/${webhook.id}/${webhook.token}${wait ? "?wait=true" : ""}`;
+  const query = webhookQuery(wait, threadId);
+  const path = `/webhooks/${webhook.id}/${webhook.token}${query}`;
   return call(env, path, {
     method: "POST",
     auth: false,
@@ -244,8 +283,10 @@ export function editWebhookMessage(
   webhook: FluxerWebhook,
   messageId: string,
   body: unknown,
+  threadId?: string,
 ): Promise<Response> {
-  return call(env, `/webhooks/${webhook.id}/${webhook.token}/messages/${messageId}`, {
+  const query = threadQuery(threadId);
+  return call(env, `/webhooks/${webhook.id}/${webhook.token}/messages/${messageId}${query}`, {
     method: "PATCH",
     auth: false,
     body: JSON.stringify(body),
@@ -256,12 +297,29 @@ export function deleteWebhookMessage(
   env: FluxerEnv,
   webhook: FluxerWebhook,
   messageId: string,
+  threadId?: string,
 ): Promise<Response> {
-  return call(env, `/webhooks/${webhook.id}/${webhook.token}/messages/${messageId}`, {
+  const query = threadQuery(threadId);
+  return call(env, `/webhooks/${webhook.id}/${webhook.token}/messages/${messageId}${query}`, {
     method: "DELETE",
     auth: false,
     quiet: true,
   });
+}
+
+function webhookQuery(wait: boolean, threadId?: string): string {
+  const params = new URLSearchParams();
+  if (wait) params.set("wait", "true");
+  if (threadId) params.set("thread_id", threadId);
+  const search = params.toString();
+  return search ? `?${search}` : "";
+}
+
+function threadQuery(threadId?: string): string {
+  if (!threadId) return "";
+  const params = new URLSearchParams();
+  params.set("thread_id", threadId);
+  return `?${params.toString()}`;
 }
 
 export function form(body: unknown, files: readonly FluxerFile[]): FormData {

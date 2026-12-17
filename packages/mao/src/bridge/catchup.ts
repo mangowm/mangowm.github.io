@@ -5,6 +5,7 @@ import { bridgeChannels, bridgeEnabled } from "./config.ts";
 import { cursorFor, recordCursor } from "./links.ts";
 import { relayDiscordCreate, relayFluxerCreate } from "./relay.ts";
 import { ensureBridge } from "./schema.ts";
+import { channelMeta, isForumChannel } from "./threads.ts";
 import type {
   BridgeCatchUpOptions,
   BridgeCatchUpResult,
@@ -178,6 +179,10 @@ export async function catchUpBridgeDetailed(
 
   for (const mapping of bridgeChannels(env)) {
     const channelId = platform === "discord" ? mapping.discord : mapping.fluxer;
+    if (mapping.threads === true) {
+      const meta = await channelMeta(env, sql, platform, channelId);
+      if (isForumChannel(meta)) continue;
+    }
     const existing = catchUpStateFor(sql, platform, channelId);
     if (existing && !force && existing.next_attempt_at > now) {
       notePending(existing.next_attempt_at);

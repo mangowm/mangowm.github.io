@@ -9,11 +9,19 @@ export const UNBRIDGED_REPLY_LINE = "-# Unbridged message";
 
 type ResolvedReplyTarget = { channelId: string; messageId: string };
 
+export type ReplyChannelContext = {
+  sourceChannelId?: string;
+  targetChannelId?: string;
+};
+
 export function resolveFluxerReplyTarget(
   sql: SqlStorage,
   refId: string,
   mapping: BridgeChannel,
+  channels?: ReplyChannelContext,
 ): ResolvedReplyTarget | null {
+  const effectiveSource = channels?.sourceChannelId ?? mapping.discord;
+  const effectiveTarget = channels?.targetChannelId ?? mapping.fluxer;
   const linkGroup = linkGroupFor(sql, "discord", refId);
   if (!linkGroup) return null;
 
@@ -24,20 +32,20 @@ export function resolveFluxerReplyTarget(
       link.source === "discord" &&
       link.sourceId === refId &&
       link.target === "fluxer" &&
-      link.targetChannelId === mapping.fluxer &&
+      link.targetChannelId === effectiveTarget &&
       link.targetMessageId
     ) {
-      return { channelId: link.targetChannelId, messageId: link.targetMessageId };
+      return { channelId: effectiveTarget, messageId: link.targetMessageId };
     }
 
     if (
       link.source === "fluxer" &&
       link.target === "discord" &&
       link.targetMessageId === refId &&
-      link.targetChannelId === mapping.discord &&
+      link.targetChannelId === effectiveSource &&
       link.sourceId
     ) {
-      return { channelId: mapping.fluxer, messageId: link.sourceId };
+      return { channelId: effectiveTarget, messageId: link.sourceId };
     }
   }
 
@@ -48,7 +56,10 @@ export function resolveDiscordReplyTarget(
   sql: SqlStorage,
   refId: string,
   mapping: BridgeChannel,
+  channels?: ReplyChannelContext,
 ): ResolvedReplyTarget | null {
+  const effectiveSource = channels?.sourceChannelId ?? mapping.fluxer;
+  const effectiveTarget = channels?.targetChannelId ?? mapping.discord;
   const linkGroup = linkGroupFor(sql, "fluxer", refId);
   if (!linkGroup) return null;
 
@@ -59,20 +70,20 @@ export function resolveDiscordReplyTarget(
       link.source === "discord" &&
       link.target === "fluxer" &&
       link.targetMessageId === refId &&
-      link.targetChannelId === mapping.fluxer &&
+      link.targetChannelId === effectiveSource &&
       link.sourceId
     ) {
-      return { channelId: mapping.discord, messageId: link.sourceId };
+      return { channelId: effectiveTarget, messageId: link.sourceId };
     }
 
     if (
       link.source === "fluxer" &&
       link.sourceId === refId &&
       link.target === "discord" &&
-      link.targetChannelId === mapping.discord &&
+      link.targetChannelId === effectiveTarget &&
       link.targetMessageId
     ) {
-      return { channelId: link.targetChannelId, messageId: link.targetMessageId };
+      return { channelId: effectiveTarget, messageId: link.targetMessageId };
     }
   }
 
@@ -85,8 +96,9 @@ export async function fluxerReplyHeader(
   env: BridgeEnv,
   sql: SqlStorage,
   mapping: BridgeChannel,
+  channels?: ReplyChannelContext,
 ): Promise<string> {
-  const discordTarget = resolveDiscordReplyTarget(sql, refId, mapping);
+  const discordTarget = resolveDiscordReplyTarget(sql, refId, mapping, channels);
   const referenced = await fetchFluxerMessage(env, message.channel_id, refId);
 
   if (referenced) {

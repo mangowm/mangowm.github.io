@@ -16,6 +16,70 @@ export type BridgeChannel = {
   fluxer: string;
   discordWebhook?: string;
   fluxerWebhook?: string;
+  threads?: boolean;
+};
+
+export type BridgeThread = {
+  platform: Platform;
+  threadId: string;
+  parentChannelId: string;
+  peerPlatform: Platform;
+  peerThreadId: string;
+  peerParentChannelId: string;
+  starterMessageId: string | null;
+  peerStarterMessageId: string | null;
+  linkGroup: string | null;
+  state: "active" | "deleting";
+  createdAt: number;
+};
+
+export type BridgeChannelTag = {
+  id?: string;
+  name?: string;
+  moderated?: boolean;
+  emojiId?: string | null;
+  emojiName?: string | null;
+};
+
+export type BridgeChannelMeta = {
+  platform: Platform;
+  channelId: string;
+  type: number | null;
+  availableTags: BridgeChannelTag[];
+  flags: number | null;
+  fetchedAt: number;
+};
+
+export type BridgeContext = {
+  mapping: BridgeChannel;
+  sourcePlatform: Platform;
+  sourceChannelId: string;
+  targetPlatform: Platform;
+  targetChannelId: string;
+  webhookChannelId: string;
+  threadId?: string;
+};
+
+export type BridgeThreadCreate = {
+  id: string;
+  parent_id?: string | null;
+  type?: number | null;
+  name?: string | null;
+  newly_created?: boolean;
+  applied_tags?: readonly string[] | null;
+  flags?: number | null;
+};
+
+export type BridgeThreadPairInput = {
+  platform: Platform;
+  threadId: string;
+  parentChannelId: string;
+  peerPlatform: Platform;
+  peerThreadId: string;
+  peerParentChannelId: string;
+  starterMessageId?: string | null;
+  peerStarterMessageId?: string | null;
+  linkGroup?: string | null;
 };
 
 export type BridgeEnv = {

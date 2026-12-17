@@ -102,6 +102,23 @@ describe("bridge channels", () => {
     );
   });
 
+  it("parses opt-in thread mirroring per mapping", () => {
+    const channels = bridgeChannels({
+      ...env,
+      BRIDGE_CHANNELS: JSON.stringify([
+        { discord: "123456789012345678", fluxer: "223456789012345678", threads: true },
+        { discord: "323456789012345678", fluxer: "423456789012345678", threads: "true" },
+        { discord: "523456789012345678", fluxer: "623456789012345678", threads: false },
+      ]),
+    });
+
+    expect(channels).toEqual([
+      { discord: "123456789012345678", fluxer: "223456789012345678", threads: true },
+      { discord: "323456789012345678", fluxer: "423456789012345678" },
+      { discord: "523456789012345678", fluxer: "623456789012345678" },
+    ]);
+  });
+
   it("returns an empty list for bad JSON", () => {
     expect(bridgeChannels({ ...env, BRIDGE_CHANNELS: "{" })).toEqual([]);
   });

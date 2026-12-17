@@ -269,7 +269,7 @@ describe("bridge link migration", () => {
     const version = db
       .prepare("SELECT value FROM bridge_meta WHERE key = 'schema_version'")
       .get() as { value: string };
-    expect(version.value).toBe("2");
+    expect(version.value).toBe("3");
     expect(
       db
         .prepare("PRAGMA table_info(bridge_links)")

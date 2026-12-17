@@ -3,6 +3,7 @@ import { boostMessage, isBoost, type BoostMessage } from "./boost.ts";
 import {
   catchUpBridgeDetailed,
   ensureBridge,
+  mirrorThreadCreate,
   pendingBridgeCatchUp,
   relayDiscordCreate,
   relayDiscordDelete,
@@ -11,6 +12,7 @@ import {
   relayFluxerDelete,
   relayFluxerUpdate,
   type BridgeEnv,
+  type BridgeThreadCreate,
   type DiscordBridgeMessage,
   type Platform,
 } from "./bridge.ts";
@@ -496,6 +498,7 @@ export class Gateway extends DurableObject<Env> {
     }
     if (type === "MESSAGE_REACTION_ADD") this.reaction(data as Reaction);
     if (type === "GUILD_MEMBER_ADD") this.welcome(data as MemberAddData);
+    if (type === "THREAD_CREATE") this.bridgeThreadCreate("discord", data as BridgeThreadCreate);
   }
 
   dispatchFluxer({ t: type, d: data }: GatewayPayload): void {
@@ -522,6 +525,7 @@ export class Gateway extends DurableObject<Env> {
     if (type === "MESSAGE_UPDATE") this.fluxerUpdate(data as FluxerMessage);
     if (type === "MESSAGE_DELETE") this.fluxerDelete(data as MessageDelete);
     if (type === "MESSAGE_DELETE_BULK") this.fluxerDeleteBulk(data as MessageDeleteBulk);
+    if (type === "THREAD_CREATE") this.bridgeThreadCreate("fluxer", data as BridgeThreadCreate);
   }
 
   isNewDiscord(id: string): boolean {
@@ -746,6 +750,14 @@ export class Gateway extends DurableObject<Env> {
     this.trackBridge(
       "discord",
       relayDiscordDelete(message, this.bridgeEnv(), this.ctx.storage.sql),
+    );
+  }
+
+  bridgeThreadCreate(platform: Platform, thread: BridgeThreadCreate): void {
+    if (typeof thread?.id !== "string" || typeof thread.parent_id !== "string") return;
+    this.trackBridge(
+      platform,
+      mirrorThreadCreate(platform, thread, this.bridgeEnv(), this.ctx.storage.sql),
     );
   }
 

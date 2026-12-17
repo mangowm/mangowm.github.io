@@ -8,7 +8,7 @@ import {
   fluxerMediaBase,
   type FluxerMessage,
 } from "../fluxer.ts";
-import { bridgeChannel, bridgeChannels, bridgeEnabled } from "./config.ts";
+import { bridgeChannel, bridgeEnabled } from "./config.ts";
 import {
   composeMessageContent,
   DISCORD_MESSAGE_LIMIT,
@@ -35,8 +35,8 @@ import {
 import { channelLockKey, linkGroupLockKey, withBridgeLock } from "./locks.ts";
 import { formatBridgeMentions } from "./mentions.ts";
 import { fluxerReplyHeader, resolveFluxerReplyTarget, UNBRIDGED_REPLY_LINE } from "./replies.ts";
+import { mappingForChannel, resolveBridgeContext, threadFor } from "./threads.ts";
 import type {
-  BridgeChannel,
   BridgeEnv,
   BridgeFile,
   DiscordBridgeMessage,
@@ -63,96 +63,129 @@ export async function relayDiscordCreate(
   if (!message.channel_id) return "no-channel";
   const channelId = message.channel_id;
 
-  const mapping = bridgeChannel(env, "discord", channelId);
-  if (!mapping) return "unmapped";
+  const context = await resolveBridgeContext(env, sql, "discord", channelId);
+  if (!context) return "unmapped";
 
   if (!isBridgeableDiscord(message)) {
     recordCursor(sql, "discord", channelId, message.id);
     return "ignored";
   }
 
-  return withBridgeLock(channelLockKey("fluxer", mapping.fluxer), async () => {
-    const reservation = reserveLink(sql, "discord", message.id, "fluxer", mapping.fluxer, {
-      sourceChannelId: channelId,
-    });
-    if (!reservation.reserved) {
-      recordCursor(sql, "discord", channelId, message.id);
-      return "duplicate";
-    }
+  return withBridgeLock(
+    channelLockKey(context.targetPlatform, context.targetChannelId),
+    async () => {
+      const reservation = reserveLink(
+        sql,
+        "discord",
+        message.id,
+        context.targetPlatform,
+        context.targetChannelId,
+        {
+          sourceChannelId: channelId,
+        },
+      );
+      if (!reservation.reserved) {
+        recordCursor(sql, "discord", channelId, message.id);
+        return "duplicate";
+      }
 
-    const linkGroup = reservation.link.linkGroup;
-    try {
-      const content = formatBridgeMentions(message.content ?? "", message);
-      const { files, skipped } = await downloadFiles(message.attachments, "fluxer");
-      if (!content.trim() && files.length === 0) {
-        if (skipped === 0) {
-          recordCursor(sql, "discord", channelId, message.id);
-          return "empty";
+      const linkGroup = reservation.link.linkGroup;
+      try {
+        const content = formatBridgeMentions(message.content ?? "", message);
+        const { files, skipped } = await downloadFiles(message.attachments, "fluxer");
+        if (!content.trim() && files.length === 0) {
+          if (skipped === 0) {
+            recordCursor(sql, "discord", channelId, message.id);
+            return "empty";
+          }
         }
+
+        const webhook = await fluxerWebhook(env, sql, context.mapping);
+        if (!webhook) return "no-webhook";
+
+        const payload: Record<string, unknown> = {
+          allowed_mentions: {},
+          nonce: message.id,
+          username: discordName(message),
+        };
+
+        const replyId = message.message_reference?.message_id;
+        const replyTarget = replyId
+          ? resolveFluxerReplyTarget(sql, replyId, context.mapping, {
+              sourceChannelId: channelId,
+              targetChannelId: context.targetChannelId,
+            })
+          : null;
+        const contentFor = (fallback: boolean): string =>
+          composeMessageContent({
+            limit: FLUXER_MESSAGE_LIMIT,
+            content,
+            header: fallback ? UNBRIDGED_REPLY_LINE : "",
+            skipped,
+          });
+
+        const clipped = contentFor(Boolean(replyId && !replyTarget));
+        if (clipped) payload.content = clipped;
+        if (files.length > 0) {
+          payload.attachments = files.map((file, id) => ({
+            id,
+            filename: file.filename,
+            content_type: file.type,
+            size: file.data.byteLength,
+            ...(file.description ? { description: file.description } : {}),
+            ...(file.spoiler ? { flags: SPOILER_ATTACHMENT_FLAG } : {}),
+          }));
+        }
+
+        const avatar = discordAvatar(message);
+        if (avatar) payload.avatar_url = avatar;
+
+        if (replyTarget) payload.message_reference = { message_id: replyTarget.messageId };
+
+        let sent = await executeRelay(
+          "fluxer",
+          env,
+          sql,
+          context.webhookChannelId,
+          webhook,
+          payload,
+          files,
+          context.threadId,
+        );
+        if (
+          !sent.response.ok &&
+          payload.message_reference &&
+          (await isMissingReferenceResponse(sent.response))
+        ) {
+          delete payload.message_reference;
+          const retryContent = contentFor(true);
+          if (retryContent) payload.content = retryContent;
+          else delete payload.content;
+          sent = await executeRelay(
+            "fluxer",
+            env,
+            sql,
+            context.webhookChannelId,
+            sent.webhook,
+            payload,
+            files,
+            context.threadId,
+          );
+        }
+        if (!sent.response.ok) throw new Error(`fluxer webhook ${sent.response.status}`);
+
+        const created = (await sent.response.json()) as FluxerMessage;
+        if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
+          throw new Error("bridge link reservation expired");
+        }
+      } finally {
+        releaseLink(sql, linkGroup);
       }
 
-      const webhook = await fluxerWebhook(env, sql, mapping);
-      if (!webhook) return "no-webhook";
-
-      const payload: Record<string, unknown> = {
-        allowed_mentions: {},
-        nonce: message.id,
-        username: discordName(message),
-      };
-
-      const replyId = message.message_reference?.message_id;
-      const replyTarget = replyId ? resolveFluxerReplyTarget(sql, replyId, mapping) : null;
-      const contentFor = (fallback: boolean): string =>
-        composeMessageContent({
-          limit: FLUXER_MESSAGE_LIMIT,
-          content,
-          header: fallback ? UNBRIDGED_REPLY_LINE : "",
-          skipped,
-        });
-
-      const clipped = contentFor(Boolean(replyId && !replyTarget));
-      if (clipped) payload.content = clipped;
-      if (files.length > 0) {
-        payload.attachments = files.map((file, id) => ({
-          id,
-          filename: file.filename,
-          content_type: file.type,
-          size: file.data.byteLength,
-          ...(file.description ? { description: file.description } : {}),
-          ...(file.spoiler ? { flags: SPOILER_ATTACHMENT_FLAG } : {}),
-        }));
-      }
-
-      const avatar = discordAvatar(message);
-      if (avatar) payload.avatar_url = avatar;
-
-      if (replyTarget) payload.message_reference = { message_id: replyTarget.messageId };
-
-      let sent = await executeRelay("fluxer", env, sql, mapping.fluxer, webhook, payload, files);
-      if (
-        !sent.response.ok &&
-        payload.message_reference &&
-        (await isMissingReferenceResponse(sent.response))
-      ) {
-        delete payload.message_reference;
-        const retryContent = contentFor(true);
-        if (retryContent) payload.content = retryContent;
-        else delete payload.content;
-        sent = await executeRelay("fluxer", env, sql, mapping.fluxer, sent.webhook, payload, files);
-      }
-      if (!sent.response.ok) throw new Error(`fluxer webhook ${sent.response.status}`);
-
-      const created = (await sent.response.json()) as FluxerMessage;
-      if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
-        throw new Error("bridge link reservation expired");
-      }
-    } finally {
-      releaseLink(sql, linkGroup);
-    }
-
-    recordCursor(sql, "discord", channelId, message.id);
-    return "relayed";
-  });
+      recordCursor(sql, "discord", channelId, message.id);
+      return "relayed";
+    },
+  );
 }
 
 export async function relayFluxerCreate(
@@ -164,88 +197,102 @@ export async function relayFluxerCreate(
   if (!message.channel_id) return "no-channel";
   const channelId = message.channel_id;
 
-  const mapping = bridgeChannel(env, "fluxer", channelId);
-  if (!mapping) return "unmapped";
+  const context = await resolveBridgeContext(env, sql, "fluxer", channelId);
+  if (!context) return "unmapped";
 
   if (!isBridgeableFluxer(message)) {
     recordCursor(sql, "fluxer", channelId, message.id);
     return "ignored";
   }
 
-  return withBridgeLock(channelLockKey("discord", mapping.discord), async () => {
-    const reservation = reserveLink(sql, "fluxer", message.id, "discord", mapping.discord, {
-      sourceChannelId: channelId,
-    });
-    if (!reservation.reserved) {
-      recordCursor(sql, "fluxer", channelId, message.id);
-      return "duplicate";
-    }
-
-    const linkGroup = reservation.link.linkGroup;
-    try {
-      const content = formatBridgeMentions(message.content ?? "", message);
-      const { files, skipped } = await downloadFiles(message.attachments, "discord");
-      if (!content.trim() && files.length === 0) {
-        if (skipped === 0) {
-          recordCursor(sql, "fluxer", channelId, message.id);
-          return "empty";
-        }
-      }
-
-      const webhook = await discordWebhook(env, sql, mapping);
-      if (!webhook) return "no-webhook";
-
-      const payload: Record<string, unknown> = {
-        allowed_mentions: { parse: [] },
-        username: fluxerName(message),
-      };
-
-      const replyId = message.message_reference?.message_id;
-      const replyHeader = replyId
-        ? await fluxerReplyHeader(message, replyId, env, sql, mapping)
-        : "";
-      const clipped = composeMessageContent({
-        limit: DISCORD_MESSAGE_LIMIT,
-        content,
-        header: replyHeader,
-        skipped,
-      });
-      if (clipped) payload.content = clipped;
-      if (files.length > 0) {
-        payload.attachments = files.map((file, id) => ({
-          id,
-          filename: file.filename,
-          ...(file.description ? { description: file.description } : {}),
-        }));
-      }
-
-      const avatar = message.author?.id
-        ? fluxerAvatar(message, env, await fluxerMediaBase(env))
-        : null;
-      if (avatar) payload.avatar_url = avatar;
-
-      const sent = await executeRelay(
-        "discord",
-        env,
+  return withBridgeLock(
+    channelLockKey(context.targetPlatform, context.targetChannelId),
+    async () => {
+      const reservation = reserveLink(
         sql,
-        mapping.discord,
-        webhook,
-        payload,
-        files,
+        "fluxer",
+        message.id,
+        context.targetPlatform,
+        context.targetChannelId,
+        {
+          sourceChannelId: channelId,
+        },
       );
-      if (!sent.response.ok) throw new Error(`discord webhook ${sent.response.status}`);
-
-      const created = (await sent.response.json()) as { id: string };
-      if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
-        throw new Error("bridge link reservation expired");
+      if (!reservation.reserved) {
+        recordCursor(sql, "fluxer", channelId, message.id);
+        return "duplicate";
       }
-    } finally {
-      releaseLink(sql, linkGroup);
-    }
 
-    recordCursor(sql, "fluxer", channelId, message.id);
-    return "relayed";
-  });
+      const linkGroup = reservation.link.linkGroup;
+      try {
+        const content = formatBridgeMentions(message.content ?? "", message);
+        const { files, skipped } = await downloadFiles(message.attachments, "discord");
+        if (!content.trim() && files.length === 0) {
+          if (skipped === 0) {
+            recordCursor(sql, "fluxer", channelId, message.id);
+            return "empty";
+          }
+        }
+
+        const webhook = await discordWebhook(env, sql, context.mapping);
+        if (!webhook) return "no-webhook";
+
+        const payload: Record<string, unknown> = {
+          allowed_mentions: { parse: [] },
+          username: fluxerName(message),
+        };
+
+        const replyId = message.message_reference?.message_id;
+        const replyHeader = replyId
+          ? await fluxerReplyHeader(message, replyId, env, sql, context.mapping, {
+              sourceChannelId: channelId,
+              targetChannelId: context.targetChannelId,
+            })
+          : "";
+        const clipped = composeMessageContent({
+          limit: DISCORD_MESSAGE_LIMIT,
+          content,
+          header: replyHeader,
+          skipped,
+        });
+        if (clipped) payload.content = clipped;
+        if (files.length > 0) {
+          payload.attachments = files.map((file, id) => ({
+            id,
+            filename: file.filename,
+            ...(file.description ? { description: file.description } : {}),
+          }));
+        }
+
+        const avatar = message.author?.id
+          ? fluxerAvatar(message, env, await fluxerMediaBase(env))
+          : null;
+        if (avatar) payload.avatar_url = avatar;
+
+        const sent = await executeRelay(
+          "discord",
+          env,
+          sql,
+          context.webhookChannelId,
+          webhook,
+          payload,
+          files,
+          context.threadId,
+        );
+        if (!sent.response.ok) throw new Error(`discord webhook ${sent.response.status}`);
+
+        const created = (await sent.response.json()) as { id: string };
+        if (!finalizeLink(sql, linkGroup, created.id, sent.webhook)) {
+          throw new Error("bridge link reservation expired");
+        }
+      } finally {
+        releaseLink(sql, linkGroup);
+      }
+
+      recordCursor(sql, "fluxer", channelId, message.id);
+      return "relayed";
+    },
+  );
 }
 
 export async function relayDiscordUpdate(
@@ -262,7 +309,10 @@ export async function relayDiscordUpdate(
     const link = linkFor(sql, "discord", message.id);
     if (!link || link.status !== "active" || link.target !== "fluxer") return "unmapped";
 
-    const webhook = link.webhook ?? (await fluxerWebhookForChannel(env, sql, link.targetChannelId));
+    const targetThread = threadFor(sql, link.target, link.targetChannelId);
+    const threadId = targetThread ? link.targetChannelId : undefined;
+    const webhookChannelId = targetThread?.parentChannelId ?? link.targetChannelId;
+    const webhook = link.webhook ?? (await fluxerWebhookForChannel(env, sql, webhookChannelId));
     if (!webhook) return "no-webhook";
 
     const content = formatBridgeMentions(message.content ?? "", message);
@@ -272,9 +322,20 @@ export async function relayDiscordUpdate(
       // allowed_mentions, so existing target attachments stay untouched.
       ({ skipped } = await downloadFiles(message.attachments, "fluxer"));
     }
-    const mapping = mappingForFluxerTarget(env, message.channel_id, link);
+    const mapping = mappingForChannel(env, sql, "discord", message.channel_id ?? "") ??
+      mappingForChannel(env, sql, "fluxer", link.targetChannelId) ?? {
+        discord: message.channel_id ?? "",
+        fluxer: link.targetChannelId,
+      };
+    const sourceChannelId = message.channel_id ?? targetThread?.peerThreadId ?? mapping.discord;
     const replyId = message.message_reference?.message_id;
-    const replyFallback = Boolean(replyId && !resolveFluxerReplyTarget(sql, replyId, mapping));
+    const replyFallback = Boolean(
+      replyId &&
+      !resolveFluxerReplyTarget(sql, replyId, mapping, {
+        sourceChannelId,
+        targetChannelId: link.targetChannelId,
+      }),
+    );
     const clipped = composeMessageContent({
       limit: FLUXER_MESSAGE_LIMIT,
       content,
@@ -282,10 +343,16 @@ export async function relayDiscordUpdate(
       skipped,
     });
 
-    const response = await editFluxerWebhookMessage(env, webhook, link.targetMessageId, {
-      content: clipped,
-      allowed_mentions: {},
-    });
+    const response = await editFluxerWebhookMessage(
+      env,
+      webhook,
+      link.targetMessageId,
+      {
+        content: clipped,
+        allowed_mentions: {},
+      },
+      threadId,
+    );
     if (response.status === 404) {
       deleteLink(sql, "discord", message.id);
       return "missing";
@@ -309,11 +376,18 @@ export async function relayFluxerUpdate(
     const link = linkFor(sql, "fluxer", message.id);
     if (!link || link.status !== "active" || link.target !== "discord") return "unmapped";
 
-    const webhook =
-      link.webhook ?? (await discordWebhookForChannel(env, sql, link.targetChannelId));
+    const targetThread = threadFor(sql, link.target, link.targetChannelId);
+    const threadId = targetThread ? link.targetChannelId : undefined;
+    const webhookChannelId = targetThread?.parentChannelId ?? link.targetChannelId;
+    const webhook = link.webhook ?? (await discordWebhookForChannel(env, sql, webhookChannelId));
     if (!webhook) return "no-webhook";
 
-    const mapping = mappingForDiscordTarget(env, message.channel_id, link);
+    const mapping = mappingForChannel(env, sql, "fluxer", message.channel_id ?? "") ??
+      mappingForChannel(env, sql, "discord", link.targetChannelId) ?? {
+        discord: link.targetChannelId,
+        fluxer: message.channel_id ?? "",
+      };
+    const sourceChannelId = message.channel_id ?? targetThread?.peerThreadId ?? mapping.fluxer;
 
     const content = formatBridgeMentions(message.content ?? "", message);
     let files: BridgeFile[] = [];
@@ -323,7 +397,12 @@ export async function relayFluxerUpdate(
     }
 
     const replyId = message.message_reference?.message_id;
-    const replyHeader = replyId ? await fluxerReplyHeader(message, replyId, env, sql, mapping) : "";
+    const replyHeader = replyId
+      ? await fluxerReplyHeader(message, replyId, env, sql, mapping, {
+          sourceChannelId,
+          targetChannelId: link.targetChannelId,
+        })
+      : "";
     const clipped = composeMessageContent({
       limit: DISCORD_MESSAGE_LIMIT,
       content,
@@ -349,6 +428,7 @@ export async function relayFluxerUpdate(
       link.targetMessageId,
       payload,
       files,
+      threadId,
     );
     if (response.status === 404) {
       deleteLink(sql, "fluxer", message.id);
@@ -357,34 +437,6 @@ export async function relayFluxerUpdate(
     if (!response.ok) throw new Error(`discord edit ${response.status}`);
     return "edited";
   });
-}
-
-function mappingForDiscordTarget(
-  env: BridgeEnv,
-  sourceChannelId: string | null | undefined,
-  link: Link,
-): BridgeChannel {
-  return (
-    bridgeChannel(env, "fluxer", sourceChannelId ?? "") ??
-    bridgeChannels(env).find((channel) => channel.discord === link.targetChannelId) ?? {
-      discord: link.targetChannelId,
-      fluxer: sourceChannelId ?? "",
-    }
-  );
-}
-
-function mappingForFluxerTarget(
-  env: BridgeEnv,
-  sourceChannelId: string | null | undefined,
-  link: Link,
-): BridgeChannel {
-  return (
-    bridgeChannel(env, "discord", sourceChannelId ?? "") ??
-    bridgeChannels(env).find((channel) => channel.fluxer === link.targetChannelId) ?? {
-      discord: sourceChannelId ?? "",
-      fluxer: link.targetChannelId,
-    }
-  );
 }
 
 export async function relayDiscordDelete(
@@ -412,6 +464,7 @@ type DeleteTarget =
       channelId: string;
       webhook: StoredWebhook;
       messageId: string;
+      threadId?: string;
     }
   | { kind: "channel"; platform: Platform; channelId: string; messageId: string };
 
@@ -435,12 +488,15 @@ async function relayDelete(
       if (item.source === platform && item.sourceId === messageId) {
         if (!item.targetMessageId) continue;
         if (item.webhook) {
+          const targetThread = threadFor(sql, item.target, item.targetChannelId);
+          const threadId = targetThread ? item.targetChannelId : undefined;
           deletions.push({
             kind: "webhook",
             platform: item.target,
             channelId: item.targetChannelId,
             webhook: item.webhook,
             messageId: item.targetMessageId,
+            ...(threadId ? { threadId } : {}),
           });
         } else {
           deletions.push({
@@ -451,7 +507,7 @@ async function relayDelete(
           });
         }
       } else if (item.target === platform && item.targetMessageId === messageId) {
-        const channelId = sourceChannelIdFor(env, item);
+        const channelId = sourceChannelIdFor(env, sql, item);
         if (!channelId) {
           throw new Error(`bridge source channel missing for ${item.source}:${item.sourceId}`);
         }
@@ -475,6 +531,7 @@ async function relayDelete(
                 env,
                 deletion.webhook,
                 deletion.messageId,
+                deletion.threadId,
               )
             : await deleteChannelMessage(
                 deletion.platform,
@@ -493,8 +550,10 @@ async function relayDelete(
   });
 }
 
-function sourceChannelIdFor(env: BridgeEnv, link: Link): string | null {
+function sourceChannelIdFor(env: BridgeEnv, sql: SqlStorage, link: Link): string | null {
   if (link.sourceChannelId) return link.sourceChannelId;
+  const thread = threadFor(sql, link.target, link.targetChannelId);
+  if (thread && thread.peerPlatform === link.source) return thread.peerThreadId;
   const mapping = bridgeChannel(env, link.target, link.targetChannelId);
   if (!mapping) return null;
   return link.source === "discord" ? mapping.discord : mapping.fluxer;

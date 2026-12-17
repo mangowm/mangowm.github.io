@@ -1,4 +1,4 @@
-const BRIDGE_SCHEMA_VERSION = 2;
+const BRIDGE_SCHEMA_VERSION = 3;
 const initialized = new WeakSet<SqlStorage>();
 
 export function ensureBridge(sql: SqlStorage): void {
@@ -60,6 +60,36 @@ export function ensureBridge(sql: SqlStorage): void {
       value TEXT NOT NULL
     ) WITHOUT ROWID`,
   );
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS bridge_threads (
+      platform TEXT NOT NULL,
+      thread_id TEXT NOT NULL,
+      parent_channel_id TEXT NOT NULL,
+      peer_platform TEXT NOT NULL,
+      peer_thread_id TEXT NOT NULL,
+      peer_parent_channel_id TEXT NOT NULL,
+      starter_message_id TEXT,
+      peer_starter_message_id TEXT,
+      link_group TEXT,
+      state TEXT NOT NULL DEFAULT 'active',
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (platform, thread_id)
+    ) WITHOUT ROWID`,
+  );
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS bridge_channel_meta (
+      platform TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      type INTEGER,
+      available_tags TEXT,
+      flags INTEGER,
+      fetched_at INTEGER NOT NULL,
+      PRIMARY KEY (platform, channel_id)
+    ) WITHOUT ROWID`,
+  );
+  sql.exec(
+    "CREATE INDEX IF NOT EXISTS bridge_threads_peer_idx ON bridge_threads(peer_platform, peer_thread_id)",
+  );
 
   const version = sql
     .exec<{ value: string }>("SELECT value FROM bridge_meta WHERE key = 'schema_version'")
@@ -96,6 +126,12 @@ export function ensureBridge(sql: SqlStorage): void {
      WHERE status IS NULL OR status NOT IN ('active', 'pending')`,
   );
   sql.exec("CREATE INDEX IF NOT EXISTS bridge_links_group_idx ON bridge_links(link_group)");
+  sql.exec(
+    "CREATE INDEX IF NOT EXISTS bridge_links_source_channel_idx ON bridge_links(source, source_channel_id)",
+  );
+  sql.exec(
+    "CREATE INDEX IF NOT EXISTS bridge_links_target_channel_idx ON bridge_links(target, target_channel_id)",
+  );
   sql.exec(
     `INSERT OR IGNORE INTO bridge_link_messages (platform, message_id, link_group)
      SELECT source, source_id, link_group FROM bridge_links

@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { vi } from "vite-plus/test";
 import type { BridgeEnv } from "./bridge.ts";
 import { resetFluxerDiscovery } from "./fluxer.ts";
+import { resetThreadMirrorState } from "./bridge/threads.ts";
 import { configureRetry, resetRetry } from "./retry.ts";
 
 export type FetchCall = { url: string; init?: RequestInit };
@@ -76,6 +77,7 @@ export function stubBridgeFetch(
     failFluxerSend?: boolean;
     failDiscordSend?: boolean;
     fluxerSend?: (body: Record<string, unknown>, attempt: number) => Response | undefined;
+    discordSend?: (body: Record<string, unknown>, attempt: number) => Response | undefined;
     fluxerMessage?: (channelId: string, messageId: string) => Response | undefined;
     fluxerWebhookCreate?: (attempt: number) => Response | undefined;
     customFetch?: (
@@ -87,6 +89,7 @@ export function stubBridgeFetch(
 ): FetchCall[] {
   const calls: FetchCall[] = [];
   let fluxerSendAttempts = 0;
+  let discordSendAttempts = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -125,6 +128,9 @@ export function stubBridgeFetch(
       }
       if (url.startsWith("https://discord.com/api/v10/webhooks/")) {
         if (options.failDiscordSend) return new Response("nope", { status: 500 });
+        discordSendAttempts += 1;
+        const custom = options.discordSend?.(jsonBody(init), discordSendAttempts);
+        if (custom) return custom;
         return json({ id: "discord-created" });
       }
       if (
@@ -141,7 +147,7 @@ export function stubBridgeFetch(
 }
 
 export const sendCalls = (calls: FetchCall[]) =>
-  calls.filter((call) => /\/webhooks\/[^/]+\/[^/]+\?wait=true$/.test(call.url));
+  calls.filter((call) => /\/webhooks\/[^/]+\/[^/]+\?(?:[^#]*&)?wait=true(?:&|$)/.test(call.url));
 
 export function prepareBridgeTest(): void {
   configureRetry({ attempts: 3, baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} });
@@ -150,6 +156,7 @@ export function prepareBridgeTest(): void {
 export function resetBridgeTest(): void {
   resetRetry();
   resetFluxerDiscovery();
+  resetThreadMirrorState();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 }
