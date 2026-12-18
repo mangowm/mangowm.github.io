@@ -57,18 +57,20 @@ zoom_end_ratio=0.8
 
 Control the speed of animations (in milliseconds).
 
-| Setting                    | Type    | Default | Description                                               |
-| :------------------------- | :------ | :------ | :-------------------------------------------------------- |
-| `animation_duration_move`  | integer | `500`   | Move animation duration (ms)                              |
-| `animation_duration_open`  | integer | `400`   | Open animation duration (ms)                              |
-| `animation_duration_tag`   | integer | `300`   | Tag animation duration (ms)                               |
-| `animation_duration_close` | integer | `300`   | Close animation duration (ms)                             |
-| `animation_duration_focus` | integer | `0`     | Focus change (opacity transition) animation duration (ms) |
+| Setting                       | Type    | Default | Description                                               |
+| :---------------------------- | :------ | :------ | :-------------------------------------------------------- |
+| `animation_duration_move`     | integer | `500`   | Move animation duration (ms)                              |
+| `animation_duration_open`     | integer | `400`   | Open animation duration (ms)                              |
+| `animation_duration_tag`      | integer | `300`   | Tag animation duration (ms)                               |
+| `animation_duration_overview` | integer | `300`   | Overview enter and exit animation duration (ms)           |
+| `animation_duration_close`    | integer | `300`   | Close animation duration (ms)                             |
+| `animation_duration_focus`    | integer | `0`     | Focus change (opacity transition) animation duration (ms) |
 
 ```ini
 animation_duration_move=500
 animation_duration_open=400
 animation_duration_tag=300
+animation_duration_overview=300
 animation_duration_close=300
 animation_duration_focus=0
 ```
@@ -91,26 +93,28 @@ Named easings include `linear`, `easein`, `easeout`, `easeinout`,
 
 You can visualize and generate curve values using online tools like [cssportal.com](https://www.cssportal.com/css-cubic-bezier-generator/) or [easings.net](https://easings.net).
 
-| Setting                                       | Type    | Default                     | Description                                                                       |
-| :-------------------------------------------- | :------ | :-------------------------- | :-------------------------------------------------------------------------------- |
-| `animation_curve_open`                        | string  | `0.46,1.0,0.29,0.99`        | Open animation curve                                                              |
-| `animation_curve_move`                        | string  | `0.46,1.0,0.29,0.99`        | Move animation curve                                                              |
-| `animation_curve_tag`                         | string  | `0.46,1.0,0.29,0.99`        | Tag animation curve                                                               |
-| `animation_curve_close`                       | string  | `0.46,1.0,0.29,0.99`        | Close animation curve                                                             |
-| `animation_curve_focus`                       | string  | `0.46,1.0,0.29,0.99`        | Focus animation curve                                                             |
-| `animation_curve_opacity_fade_in`             | string  | `0.46,1.0,0.29,0.99`        | Open opacity curve                                                                |
-| `animation_curve_opacity_fade_out`            | string  | `0.5,0.5,0.5,0.5`           | Close opacity curve                                                               |
-| `animation_duration_workspace_overview_open`  | integer | `260`                       | Workspace overview enter duration in milliseconds                                 |
-| `animation_duration_workspace_overview_close` | integer | `260`                       | Workspace overview exit duration in milliseconds                                  |
-| `animation_duration_workspace_overview_move`  | integer | `382`                       | Workspace overview move animation duration in milliseconds                        |
-| `animation_curve_workspace_overview_open`     | string  | `0.333333,1.0,0.666667,1.0` | Workspace overview enter named easing or cubic-bezier value                       |
-| `animation_curve_workspace_overview_close`    | string  | `0.333333,1.0,0.666667,1.0` | Workspace overview exit named easing or cubic-bezier value                        |
-| `animation_curve_workspace_overview_move`     | string  | `0.26,0.99,0.26,1.0`        | Workspace overview scrolling and layout-change named easing or cubic-bezier value |
+| Setting                                       | Type    | Default                       | Description                                                                       |
+| :-------------------------------------------- | :------ | :---------------------------- | :-------------------------------------------------------------------------------- |
+| `animation_curve_open`                        | string  | `0.46,1.0,0.29,0.99`          | Open animation curve                                                              |
+| `animation_curve_move`                        | string  | `0.46,1.0,0.29,0.99`          | Move animation curve                                                              |
+| `animation_curve_tag`                         | string  | `0.46,1.0,0.29,0.99`          | Tag animation curve                                                               |
+| `animation_curve_overview`                    | string  | Same as `animation_curve_tag` | Overview enter and exit animation curve                                           |
+| `animation_curve_close`                       | string  | `0.46,1.0,0.29,0.99`          | Close animation curve                                                             |
+| `animation_curve_focus`                       | string  | `0.46,1.0,0.29,0.99`          | Focus animation curve                                                             |
+| `animation_curve_opacity_fade_in`             | string  | `0.46,1.0,0.29,0.99`          | Open opacity curve                                                                |
+| `animation_curve_opacity_fade_out`            | string  | `0.5,0.5,0.5,0.5`             | Close opacity curve                                                               |
+| `animation_duration_workspace_overview_open`  | integer | `260`                         | Workspace overview enter duration in milliseconds                                 |
+| `animation_duration_workspace_overview_close` | integer | `260`                         | Workspace overview exit duration in milliseconds                                  |
+| `animation_duration_workspace_overview_move`  | integer | `382`                         | Workspace overview move animation duration in milliseconds                        |
+| `animation_curve_workspace_overview_open`     | string  | `0.333333,1.0,0.666667,1.0`   | Workspace overview enter named easing or cubic-bezier value                       |
+| `animation_curve_workspace_overview_close`    | string  | `0.333333,1.0,0.666667,1.0`   | Workspace overview exit named easing or cubic-bezier value                        |
+| `animation_curve_workspace_overview_move`     | string  | `0.26,0.99,0.26,1.0`          | Workspace overview scrolling and layout-change named easing or cubic-bezier value |
 
 ```ini
 animation_curve_open=0.46,1.0,0.29,0.99
 animation_curve_move=0.46,1.0,0.29,0.99
 animation_curve_tag=0.46,1.0,0.29,0.99
+animation_curve_overview=0.46,1.0,0.29,0.99
 animation_curve_close=0.46,1.0,0.29,0.99
 animation_curve_focus=0.46,1.0,0.29,0.99
 animation_curve_opacity_fade_in=0.46,1.0,0.29,0.99

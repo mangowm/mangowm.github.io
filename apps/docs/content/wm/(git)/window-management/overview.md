@@ -55,18 +55,22 @@ overview instead of the standard overview.
 
 ### Configuration
 
-| Setting                         | Type    | Default | Description                                                                                              |
-| :------------------------------ | :------ | :------ | :------------------------------------------------------------------------------------------------------- |
-| `overview_gap_inner`            | integer | `5`     | Gap between cards. Range: 0–1000.                                                                        |
-| `overview_gap_outer`            | integer | `30`    | Gap between the card grid and the monitor edges. Range: 0–1000.                                          |
-| `enable_hotarea`                | integer | `0`     | Enter the standard overview when the pointer enters the configured corner (`0`: disabled, `1`: enabled). |
-| `hotarea_size`                  | integer | `10`    | Width and height of the hot-area trigger in pixels. Range: 1–1000.                                       |
-| `hotarea_corner`                | integer | `2`     | Trigger corner: `0` top-left, `1` top-right, `2` bottom-left, `3` bottom-right.                          |
-| `hotarea_disable_on_fullscreen` | integer | `1`     | Do not trigger the hot area while a fullscreen window is focused (`0`: disabled, `1`: enabled).          |
+| Setting                         | Type    | Default                       | Description                                                                                              |
+| :------------------------------ | :------ | :---------------------------- | :------------------------------------------------------------------------------------------------------- |
+| `overview_gap_inner`            | integer | `5`                           | Gap between cards. Range: 0–1000.                                                                        |
+| `overview_gap_outer`            | integer | `30`                          | Gap between the card grid and the monitor edges. Range: 0–1000.                                          |
+| `animation_duration_overview`   | integer | `300`                         | Enter and exit animation duration in milliseconds. Range: 0–50000.                                       |
+| `animation_curve_overview`      | string  | Same as `animation_curve_tag` | Enter and exit animation curve. Accepts a named easing or cubic-bezier value.                            |
+| `enable_hotarea`                | integer | `0`                           | Enter the standard overview when the pointer enters the configured corner (`0`: disabled, `1`: enabled). |
+| `hotarea_size`                  | integer | `10`                          | Width and height of the hot-area trigger in pixels. Range: 1–1000.                                       |
+| `hotarea_corner`                | integer | `2`                           | Trigger corner: `0` top-left, `1` top-right, `2` bottom-left, `3` bottom-right.                          |
+| `hotarea_disable_on_fullscreen` | integer | `1`                           | Do not trigger the hot area while a fullscreen window is focused (`0`: disabled, `1`: enabled).          |
 
 ```ini
 overview_gap_inner=5
 overview_gap_outer=30
+animation_duration_overview=300
+animation_curve_overview=0.46,1.0,0.29,0.99
 
 enable_hotarea=1
 hotarea_size=10
