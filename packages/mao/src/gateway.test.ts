@@ -360,8 +360,8 @@ describe("gateway Fluxer dispatch", () => {
       emoji: { name: "✅" },
       member: { roles: [], user: { id: userId, username: "alice" } },
     };
-    gateway.dispatchFluxer({ op: 0, t: "MESSAGE_REACTION_ADD", d: event });
-    gateway.dispatchFluxer({ op: 0, t: "MESSAGE_REACTION_ADD", d: event });
+    gateway.dispatchFluxer({ op: 0, s: 7, t: "MESSAGE_REACTION_ADD", d: event });
+    gateway.dispatchFluxer({ op: 0, s: 7, t: "MESSAGE_REACTION_ADD", d: event });
     await Promise.all(waits);
 
     expect(
@@ -372,6 +372,47 @@ describe("gateway Fluxer dispatch", () => {
       ),
     ).toHaveLength(1);
     expect(calls.some((call) => call.url.endsWith("/users/@me/channels"))).toBe(false);
+  });
+
+  it("removes the role when the member reacts again with a new sequence", async () => {
+    const { gateway, waits } = makeGateway(baseEnv);
+    const messageId = "500000000000000014";
+    const roleId = "111111111111111111";
+    const userId = "424242424242424242";
+    gateway.savePanelConfig(`fluxer:${messageId}`, {
+      platform: "fluxer",
+      mode: "toggle",
+      roles: [{ emoji: "✅", roleId, label: "Verify" }],
+    });
+    gateway.fluxerBotUserId = "900000000000000001";
+    const calls = stubFetch((url) => {
+      if (url.includes("/reactions/")) return new Response(null, { status: 204 });
+      if (url.endsWith(`/members/${userId}/roles/${roleId}`))
+        return new Response(null, { status: 204 });
+      return undefined;
+    });
+
+    const event = {
+      guild_id: "999999999999999999",
+      channel_id: "333333333333333333",
+      message_id: messageId,
+      user_id: userId,
+      emoji: { name: "✅" },
+      member: { roles: [], user: { id: userId, username: "alice" } },
+    };
+    gateway.dispatchFluxer({ op: 0, s: 10, t: "MESSAGE_REACTION_ADD", d: event });
+    gateway.dispatchFluxer({
+      op: 0,
+      s: 11,
+      t: "MESSAGE_REACTION_ADD",
+      d: { ...event, member: { ...event.member, roles: [roleId] } },
+    });
+    await Promise.all(waits);
+
+    const roleCalls = calls.filter((call) =>
+      call.url.endsWith(`/guilds/999999999999999999/members/${userId}/roles/${roleId}`),
+    );
+    expect(roleCalls.map((call) => call.init?.method)).toEqual(["PUT", "DELETE"]);
   });
 
   it("logs a Fluxer reaction cleanup 403 without failing the role change", async () => {

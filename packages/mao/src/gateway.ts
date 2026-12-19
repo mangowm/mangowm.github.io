@@ -562,7 +562,7 @@ export class Gateway extends DurableObject<Env> {
     if (type === "THREAD_DELETE") this.bridgeThreadDelete("discord", data as BridgeThreadDelete);
   }
 
-  dispatchFluxer({ t: type, d: data }: GatewayPayload): void {
+  dispatchFluxer({ t: type, d: data, s: seq }: GatewayPayload): void {
     if (type === "READY") {
       const ready = data as FluxerReadyData;
       this.fluxerSessionId = ready.session_id;
@@ -595,7 +595,7 @@ export class Gateway extends DurableObject<Env> {
     if (type === "MESSAGE_REACTION_ADD") {
       const reaction = data as Reaction;
       this.reaction(reaction, "fluxer");
-      this.roleReaction(reaction);
+      this.roleReaction(reaction, seq);
     }
     if (type === "GUILD_MEMBER_ADD") this.welcome(data as MemberAddData, "fluxer");
     if (type === "THREAD_CREATE") this.bridgeThreadCreate("fluxer", data as BridgeThreadCreate);
@@ -792,7 +792,7 @@ export class Gateway extends DurableObject<Env> {
     );
   }
 
-  roleReaction(data: Reaction): void {
+  roleReaction(data: Reaction, seq?: number): void {
     const {
       message_id: messageId,
       channel_id: channelId,
@@ -805,7 +805,7 @@ export class Gateway extends DurableObject<Env> {
     if (emoji.id !== undefined && emoji.id !== null && typeof emoji.id !== "string") return;
     const emojiKey = emoji.id ? `${emoji.name}:${emoji.id}` : emoji.name;
     if (userId === this.fluxerBotUserId || data.member?.user?.bot) return;
-    if (!this.isNewFluxer(`reaction:${messageId}:${userId}:${emojiKey}`)) return;
+    if (!this.isNewFluxer(`reaction:${messageId}:${userId}:${emojiKey}:${seq ?? ""}`)) return;
 
     const memberRoles = Array.isArray(data.member?.roles)
       ? data.member.roles.filter((role): role is string => typeof role === "string")
