@@ -215,7 +215,7 @@ describe("Fluxer role panels", () => {
     };
   }
 
-  it("posts a Fluxer panel with legend content, seeded reactions and stored config", async () => {
+  it("posts a Fluxer panel with embed-only content, seeded reactions and stored config", async () => {
     const gateway = gatewayStub();
     const calls = stubFluxer((url, init) => {
       if (url.endsWith(`/channels/${CHANNEL}`)) {
@@ -268,7 +268,6 @@ describe("Fluxer role panels", () => {
     )!;
     expect(JSON.parse(String(post.init?.body))).toEqual({
       embeds: [{ title: "✅ Verification", description: "Click Verify." }],
-      content: "React with ✅ to get Verify.",
       allowed_mentions: {},
     });
 
@@ -339,7 +338,7 @@ describe("Fluxer role panels", () => {
     )!;
     expect(JSON.parse(String(patch.init?.body))).toEqual({
       embeds: [{ title: "Updated" }],
-      content: "React with ✅ to get Verify.",
+      content: "",
       allowed_mentions: {},
     });
     expect(
@@ -402,41 +401,6 @@ describe("Fluxer role panels", () => {
     expect(calls.some((call) => call.url.endsWith("/messages"))).toBe(true);
   });
 
-  it("rejects a Fluxer legend over 2000 characters before posting", async () => {
-    const gateway = gatewayStub();
-    const roles = Array.from({ length: 25 }, (_, index) => String(10000 + index));
-    const labels = Object.fromEntries(roles.map((id) => [id, `Role ${id} `.padEnd(80, "x")]));
-    const calls = stubFluxer((url) => {
-      if (url.endsWith(`/channels/${CHANNEL}`)) {
-        return jsonResponse({ id: CHANNEL, guild_id: GUILD });
-      }
-      if (url.endsWith(`/guilds/${GUILD}/roles`)) {
-        return jsonResponse([
-          { id: GUILD, name: "@everyone" },
-          ...roles.map((id) => ({ id, name: `Role ${id}` })),
-        ]);
-      }
-      return undefined;
-    });
-
-    const response = await handle(
-      roleRequest({
-        channelId: CHANNEL,
-        embeds: [{ title: "Roles" }],
-        roles,
-        labels,
-      }),
-      { ...env, GATEWAY: { getByName: () => gateway } },
-      deps,
-    );
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({
-      error: "panel legend is too long for Fluxer; use fewer or shorter role labels",
-    });
-    expect(calls.some((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))).toBe(false);
-  });
-
   it("uses matching Fluxer guild emojis for role reactions", async () => {
     const gateway = gatewayStub();
     const calls = stubFluxer((url, init) => {
@@ -484,9 +448,7 @@ describe("Fluxer role panels", () => {
     const post = calls.find(
       (call) => call.url.endsWith(`/channels/${CHANNEL}/messages`) && call.init?.method === "POST",
     )!;
-    expect(JSON.parse(String(post.init?.body)).content).toBe(
-      "React to get a role:\n<:aerynos:111111111111111112> — Aerynos\n<:arch:111111111111111113> — Arch",
-    );
+    expect(JSON.parse(String(post.init?.body)).content).toBeUndefined();
     expect(
       calls.some(
         (call) =>

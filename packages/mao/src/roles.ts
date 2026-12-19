@@ -28,7 +28,6 @@ const MANAGE_ROLES = 1n << 28n;
 const MAX_ROLES = 25;
 const MAX_BUTTON_LABEL = 80;
 const MAX_SELECT_LABEL = 100;
-const MAX_FLUXER_CONTENT = 2000;
 const DEFAULT_PLACEHOLDER = "Choose a role";
 const PRIMARY = 1;
 const SECONDARY = 2;
@@ -275,10 +274,6 @@ async function saveRolePanel(request: Request, env: RoleEnv, editing: boolean): 
 
   const emojis = await guildEmojiList(env, guildId);
   const reactions = buildRoleReactions(valid.roles, emojis);
-  const content = buildReactionLegend(reactions);
-  if (content.length > MAX_FLUXER_CONTENT) {
-    return bad("panel legend is too long for Fluxer; use fewer or shorter role labels");
-  }
 
   const previous = messageId
     ? fluxerPanelConfig(
@@ -288,8 +283,8 @@ async function saveRolePanel(request: Request, env: RoleEnv, editing: boolean): 
 
   const result =
     messageId !== undefined
-      ? await editPanel(env, { platform, channelId, messageId, embeds, content })
-      : await postPanel(env, { platform, channelId, embeds, content });
+      ? await editPanel(env, { platform, channelId, messageId, embeds, content: "" })
+      : await postPanel(env, { platform, channelId, embeds });
 
   if (result.error !== undefined) return json({ error: result.error }, result.status ?? 502);
 
@@ -793,20 +788,6 @@ function buildRoleReactions(
       label: truncate(role.label || role.name || role.id, MAX_BUTTON_LABEL),
     };
   });
-}
-
-function emojiMarkup(emoji: string): string {
-  return /^[^:]+:\d+$/.test(emoji) ? `<:${emoji}>` : emoji;
-}
-
-function buildReactionLegend(reactions: readonly RoleReaction[]): string {
-  const [only] = reactions;
-  if (reactions.length === 1 && only) {
-    return `React with ${emojiMarkup(only.emoji)} to get ${only.label}.`;
-  }
-  return `React to get a role:\n${reactions
-    .map((reaction) => `${emojiMarkup(reaction.emoji)} — ${reaction.label}`)
-    .join("\n")}`;
 }
 
 async function guildEmojiList(env: RoleEnv, guildId: string): Promise<FluxerEmoji[]> {
