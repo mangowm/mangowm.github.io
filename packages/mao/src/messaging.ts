@@ -2,11 +2,13 @@ import {
   edit as discordEdit,
   getChannel as discordGetChannel,
   guildMember as discordGuildMember,
+  guildRoles as discordGuildRoles,
   getUser as discordGetUser,
   post as discordPost,
   postFiles as discordPostFiles,
   createForumThread as discordCreateForumThread,
   createForumThreadFiles as discordCreateForumThreadFiles,
+  updateMemberRoles as discordUpdateMemberRoles,
   type DiscordEnv,
   type DiscordFile,
   type DiscordMember,
@@ -16,11 +18,13 @@ import {
   edit as fluxerEdit,
   getChannel as fluxerGetChannel,
   guildMember as fluxerGuildMember,
+  guildRoles as fluxerGuildRoles,
   getUser as fluxerGetUser,
   post as fluxerPost,
   postFiles as fluxerPostFiles,
   createForumThread as fluxerCreateForumThread,
   createForumThreadFiles as fluxerCreateForumThreadFiles,
+  updateMemberRoles as fluxerUpdateMemberRoles,
   type FluxerEnv,
   type FluxerFile,
   type FluxerMember,
@@ -122,6 +126,27 @@ export function createForumThreadFiles(
         normalized(dest.platform, body),
         files as readonly DiscordFile[],
       );
+}
+
+export function guildRoles(
+  env: MessagingEnv,
+  dest: { platform: Platform; guildId: string },
+): Promise<Response> {
+  return dest.platform === "fluxer"
+    ? fluxerGuildRoles(asFluxerEnv(env), dest.guildId)
+    : discordGuildRoles(asDiscordEnv(env), dest.guildId);
+}
+
+export function updateMemberRoles(
+  env: MessagingEnv,
+  dest: { platform: Platform; guildId: string },
+  userId: string,
+  roles: string[],
+  reason?: string,
+): Promise<Response> {
+  return dest.platform === "fluxer"
+    ? fluxerUpdateMemberRoles(asFluxerEnv(env), dest.guildId, userId, roles, reason)
+    : discordUpdateMemberRoles(asDiscordEnv(env), dest.guildId, userId, roles, reason);
 }
 
 export function guildMember(

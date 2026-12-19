@@ -15,6 +15,19 @@ configureRetry({ baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} });
 const CHANNEL = "123456789012345678";
 const MESSAGE = "987654321098765432";
 const env = { DISCORD_BOT_TOKEN: "bot-token" };
+const envFluxer = {
+  DISCORD_BOT_TOKEN: "bot-token",
+  FLUXER_BOT_TOKEN: "fluxer-token",
+  FLUXER_API_URL: "https://fluxer.test/api",
+};
+const FLUXER_DISCOVERY = {
+  endpoints: {
+    api: "https://fluxer.test/api",
+    gateway: "wss://fluxer.test/gateway",
+    media: "https://fluxer.test/media",
+    webapp: "https://fluxer.test",
+  },
+};
 const EMBEDS = [{ title: "Roles", description: "Choose your roles." }];
 
 function jsonResponse(data: unknown, status = 200) {
@@ -246,6 +259,81 @@ describe("editPanel", () => {
     await expect(
       editPanel(env, { channelId: CHANNEL, messageId: MESSAGE, embeds: EMBEDS }),
     ).resolves.toEqual({ error: "could not edit the panel", status: 502 });
+  });
+});
+
+describe("Fluxer panels", () => {
+  function stubFluxer(messageId = "999") {
+    return stubFetch((url) => {
+      if (url === "https://fluxer.com/.well-known/fluxer") return jsonResponse(FLUXER_DISCOVERY);
+      if (url === `https://fluxer.test/api/channels/${CHANNEL}/messages`) {
+        return jsonResponse({ id: messageId });
+      }
+      if (url === `https://fluxer.test/api/channels/${CHANNEL}/messages/${MESSAGE}`) {
+        return jsonResponse({ id: messageId });
+      }
+      return new Response("not found", { status: 404 });
+    });
+  }
+
+  it("posts embeds and legend content without components", async () => {
+    const calls = stubFluxer();
+    const components = buttonRows([{ label: "Red", customId: "rr:t:123" }]);
+
+    const result = await postPanel(envFluxer, {
+      platform: "fluxer",
+      channelId: CHANNEL,
+      embeds: EMBEDS,
+      components,
+      content: "React with ✅ to get Verify.",
+    });
+
+    expect(result.message).toEqual({ id: "999" });
+    const post = calls.find((call) => call.url.endsWith(`/channels/${CHANNEL}/messages`))!;
+    expect(post.init.method).toBe("POST");
+    expect(post.init.headers).toMatchObject({ authorization: "Bot fluxer-token" });
+    expect(JSON.parse(post.init.body)).toEqual({
+      embeds: EMBEDS,
+      content: "React with ✅ to get Verify.",
+      allowed_mentions: {},
+    });
+  });
+
+  it("edits Fluxer messages with content and no components", async () => {
+    const calls = stubFluxer(MESSAGE);
+
+    const result = await editPanel(envFluxer, {
+      platform: "fluxer",
+      channelId: CHANNEL,
+      messageId: MESSAGE,
+      embeds: EMBEDS,
+      content: "React to get a role:\n✅ — Verify",
+    });
+
+    expect(result.message).toEqual({ id: MESSAGE });
+    const patch = calls.find((call) =>
+      call.url.endsWith(`/channels/${CHANNEL}/messages/${MESSAGE}`),
+    )!;
+    expect(patch.init.method).toBe("PATCH");
+    expect(JSON.parse(patch.init.body)).toEqual({
+      embeds: EMBEDS,
+      content: "React to get a role:\n✅ — Verify",
+      allowed_mentions: {},
+    });
+  });
+
+  it("reports platform-specific outage text", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+
+    await expect(
+      postPanel(envFluxer, { platform: "fluxer", channelId: CHANNEL, embeds: EMBEDS }),
+    ).resolves.toEqual({ error: "fluxer unavailable", status: 502 });
   });
 });
 

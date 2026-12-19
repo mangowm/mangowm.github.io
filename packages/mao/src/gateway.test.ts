@@ -237,6 +237,232 @@ describe("gateway Fluxer dispatch", () => {
     ).toBe(25);
   });
 
+  it("applies Fluxer role panel reactions alongside XP and cleans up the reaction", async () => {
+    const { gateway, waits, sql } = makeGateway(baseEnv);
+    ensureLevels(sql);
+    const messageId = "500000000000000009";
+    const roleId = "111111111111111111";
+    const userId = "424242424242424242";
+    gateway.savePanelConfig(`fluxer:${messageId}`, {
+      platform: "fluxer",
+      mode: "add",
+      roles: [{ emoji: "✅", roleId, label: "Verify" }],
+      replies: { added: "Verified" },
+    });
+    gateway.fluxerBotUserId = "900000000000000001";
+
+    const calls = stubFetch((url) => {
+      if (url.includes("/reactions/")) return new Response(null, { status: 204 });
+      return undefined;
+    });
+
+    gateway.dispatchFluxer({
+      op: 0,
+      t: "MESSAGE_REACTION_ADD",
+      d: {
+        guild_id: "999999999999999999",
+        channel_id: "333333333333333333",
+        message_id: messageId,
+        user_id: userId,
+        emoji: { name: "✅" },
+        member: { roles: [], user: { id: userId, username: "alice" } },
+      },
+    });
+    await Promise.all(waits);
+
+    expect(
+      calls.some(
+        (call) =>
+          call.url.endsWith(`/guilds/999999999999999999/members/${userId}/roles/${roleId}`) &&
+          call.init?.method === "PUT",
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.endsWith(
+            `/channels/333333333333333333/messages/${messageId}/reactions/${encodeURIComponent("✅")}/${userId}`,
+          ) && call.init?.method === "DELETE",
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.endsWith("/users/@me/channels") ||
+          (call.url.includes("/messages") && call.init?.method === "POST"),
+      ),
+    ).toBe(false);
+    expect(gateway.snapshotFluxer().lastReaction?.outcome).toBe("no-level");
+  });
+
+  it("ignores Fluxer bot reactions for role panels", async () => {
+    const { gateway, waits } = makeGateway(baseEnv);
+    const messageId = "500000000000000010";
+    const roleId = "111111111111111111";
+    gateway.savePanelConfig(`fluxer:${messageId}`, {
+      platform: "fluxer",
+      mode: "add",
+      roles: [{ emoji: "✅", roleId, label: "Verify" }],
+    });
+    gateway.fluxerBotUserId = "900000000000000001";
+    const calls = stubFetch();
+
+    for (const event of [
+      {
+        user_id: "900000000000000001",
+        member: { roles: [], user: { id: "900000000000000001", bot: true } },
+      },
+      {
+        user_id: "424242424242424242",
+        member: { roles: [], user: { id: "424242424242424242", bot: true } },
+      },
+    ]) {
+      gateway.dispatchFluxer({
+        op: 0,
+        t: "MESSAGE_REACTION_ADD",
+        d: {
+          guild_id: "999999999999999999",
+          channel_id: "333333333333333333",
+          message_id: messageId,
+          emoji: { name: "✅" },
+          ...event,
+        },
+      });
+    }
+    await Promise.all(waits);
+
+    expect(
+      calls.some((call) => call.url.includes("/roles/") || call.url.includes("/reactions/")),
+    ).toBe(false);
+  });
+
+  it("dedupes replayed Fluxer reaction panel events", async () => {
+    const { gateway, waits } = makeGateway(baseEnv);
+    const messageId = "500000000000000011";
+    const roleId = "111111111111111111";
+    const userId = "424242424242424242";
+    gateway.savePanelConfig(`fluxer:${messageId}`, {
+      platform: "fluxer",
+      mode: "add",
+      roles: [{ emoji: "✅", roleId, label: "Verify" }],
+    });
+    gateway.fluxerBotUserId = "900000000000000001";
+    const calls = stubFetch((url) => {
+      if (url.includes("/reactions/")) return new Response(null, { status: 204 });
+      return undefined;
+    });
+
+    const event = {
+      guild_id: "999999999999999999",
+      channel_id: "333333333333333333",
+      message_id: messageId,
+      user_id: userId,
+      emoji: { name: "✅" },
+      member: { roles: [], user: { id: userId, username: "alice" } },
+    };
+    gateway.dispatchFluxer({ op: 0, t: "MESSAGE_REACTION_ADD", d: event });
+    gateway.dispatchFluxer({ op: 0, t: "MESSAGE_REACTION_ADD", d: event });
+    await Promise.all(waits);
+
+    expect(
+      calls.filter(
+        (call) =>
+          call.url.endsWith(`/guilds/999999999999999999/members/${userId}/roles/${roleId}`) &&
+          call.init?.method === "PUT",
+      ),
+    ).toHaveLength(1);
+    expect(calls.some((call) => call.url.endsWith("/users/@me/channels"))).toBe(false);
+  });
+
+  it("logs a Fluxer reaction cleanup 403 without failing the role change", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { gateway, waits } = makeGateway(baseEnv);
+    const messageId = "500000000000000012";
+    const roleId = "111111111111111111";
+    const userId = "424242424242424242";
+    gateway.savePanelConfig(`fluxer:${messageId}`, {
+      platform: "fluxer",
+      mode: "add",
+      roles: [{ emoji: "✅", roleId, label: "Verify" }],
+    });
+    gateway.fluxerBotUserId = "900000000000000001";
+    const calls = stubFetch((url) => {
+      if (url.includes("/reactions/")) return new Response("forbidden", { status: 403 });
+      return undefined;
+    });
+
+    gateway.dispatchFluxer({
+      op: 0,
+      t: "MESSAGE_REACTION_ADD",
+      d: {
+        guild_id: "999999999999999999",
+        channel_id: "333333333333333333",
+        message_id: messageId,
+        user_id: userId,
+        emoji: { name: "✅" },
+        member: { roles: [], user: { id: userId, username: "alice" } },
+      },
+    });
+    await Promise.all(waits);
+
+    expect(
+      calls.some(
+        (call) =>
+          call.url.endsWith(`/guilds/999999999999999999/members/${userId}/roles/${roleId}`) &&
+          call.init?.method === "PUT",
+      ),
+    ).toBe(true);
+    expect(error.mock.calls.some((args) => args.join(" ").includes("MANAGE_MESSAGES"))).toBe(true);
+  });
+
+  it("applies Fluxer custom emoji role panel reactions", async () => {
+    const { gateway, waits } = makeGateway(baseEnv);
+    const messageId = "500000000000000013";
+    const roleId = "111111111111111111";
+    const userId = "424242424242424242";
+    const emoji = { id: "1583186837252349967", name: "aerynos" };
+    gateway.savePanelConfig(`fluxer:${messageId}`, {
+      platform: "fluxer",
+      mode: "toggle",
+      roles: [{ emoji: "aerynos:1583186837252349967", roleId, label: "Aerynos" }],
+    });
+    gateway.fluxerBotUserId = "900000000000000001";
+    const calls = stubFetch((url) => {
+      if (url.includes("/reactions/")) return new Response(null, { status: 204 });
+      return undefined;
+    });
+
+    gateway.dispatchFluxer({
+      op: 0,
+      t: "MESSAGE_REACTION_ADD",
+      d: {
+        guild_id: "999999999999999999",
+        channel_id: "333333333333333333",
+        message_id: messageId,
+        user_id: userId,
+        emoji,
+        member: { roles: [], user: { id: userId, username: "alice" } },
+      },
+    });
+    await Promise.all(waits);
+
+    expect(
+      calls.some(
+        (call) =>
+          call.url.endsWith(`/guilds/999999999999999999/members/${userId}/roles/${roleId}`) &&
+          call.init?.method === "PUT",
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.endsWith(
+            `/channels/333333333333333333/messages/${messageId}/reactions/${encodeURIComponent("aerynos:1583186837252349967")}/${userId}`,
+          ) && call.init?.method === "DELETE",
+      ),
+    ).toBe(true);
+  });
+
   it("runs welcome and level-role restore on Fluxer member adds", async () => {
     const { gateway, waits } = makeGateway(baseEnv);
     gateway.dispatchFluxer({

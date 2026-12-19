@@ -61,7 +61,9 @@ type ReactionUser = {
 export type Reaction = {
   guild_id?: string | null;
   channel_id?: string | null;
+  message_id?: string | null;
   user_id?: string | null;
+  emoji?: { name?: string | null; id?: string | null } | null;
   member?: { nick?: string | null; roles?: unknown; user: ReactionUser } | null;
 };
 

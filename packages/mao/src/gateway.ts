@@ -21,7 +21,8 @@ import {
   type Platform,
 } from "./bridge.ts";
 import { getUser as discordGetUser } from "./discord.ts";
-import { currentUser, fluxerEndpoints, type FluxerMessage } from "./fluxer.ts";
+import { currentUser, fluxerEndpoints, removeUserReaction, type FluxerMessage } from "./fluxer.ts";
+import { handleRoleReaction, type RoleEnv } from "./roles.ts";
 import {
   ensureLevels,
   messageXp,
@@ -591,7 +592,11 @@ export class Gateway extends DurableObject<Env> {
     if (type === "MESSAGE_UPDATE") this.fluxerUpdate(data as FluxerMessage);
     if (type === "MESSAGE_DELETE") this.fluxerDelete(data as MessageDelete);
     if (type === "MESSAGE_DELETE_BULK") this.fluxerDeleteBulk(data as MessageDeleteBulk);
-    if (type === "MESSAGE_REACTION_ADD") this.reaction(data as Reaction, "fluxer");
+    if (type === "MESSAGE_REACTION_ADD") {
+      const reaction = data as Reaction;
+      this.reaction(reaction, "fluxer");
+      this.roleReaction(reaction);
+    }
     if (type === "GUILD_MEMBER_ADD") this.welcome(data as MemberAddData, "fluxer");
     if (type === "THREAD_CREATE") this.bridgeThreadCreate("fluxer", data as BridgeThreadCreate);
     if (type === "THREAD_UPDATE") this.bridgeThreadUpdate("fluxer", data as BridgeThreadUpdate);
@@ -783,6 +788,62 @@ export class Gateway extends DurableObject<Env> {
         .catch((error) => {
           this.setLevel(platform, "failed");
           console.error(platform === "fluxer" ? "fluxer level failed" : "level failed", error);
+        }),
+    );
+  }
+
+  roleReaction(data: Reaction): void {
+    const {
+      message_id: messageId,
+      channel_id: channelId,
+      guild_id: guildId,
+      user_id: userId,
+    } = data;
+    const emoji = data.emoji;
+    if (!messageId || !channelId || !guildId || !userId) return;
+    if (!emoji || typeof emoji.name !== "string" || !emoji.name) return;
+    if (emoji.id !== undefined && emoji.id !== null && typeof emoji.id !== "string") return;
+    const emojiKey = emoji.id ? `${emoji.name}:${emoji.id}` : emoji.name;
+    if (userId === this.fluxerBotUserId || data.member?.user?.bot) return;
+    if (!this.isNewFluxer(`reaction:${messageId}:${userId}:${emojiKey}`)) return;
+
+    const memberRoles = Array.isArray(data.member?.roles)
+      ? data.member.roles.filter((role): role is string => typeof role === "string")
+      : undefined;
+
+    this.ctx.waitUntil(
+      handleRoleReaction(this.env as unknown as RoleEnv, this, {
+        messageId,
+        guildId,
+        userId,
+        emoji: emojiKey,
+        memberRoles,
+      })
+        .then(async (outcome) => {
+          if (outcome === "ignored") return;
+          try {
+            const response = await removeUserReaction(
+              this.env,
+              channelId,
+              messageId,
+              emojiKey,
+              userId,
+            );
+            if (!response.ok) {
+              console.error(
+                "fluxer reaction cleanup failed",
+                response.status,
+                response.status === 403
+                  ? "MANAGE_MESSAGES permission may be missing"
+                  : response.statusText,
+              );
+            }
+          } catch (error) {
+            console.error("fluxer reaction cleanup failed", error);
+          }
+        })
+        .catch((error) => {
+          console.error("fluxer role reaction failed", error);
         }),
     );
   }

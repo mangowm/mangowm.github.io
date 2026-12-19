@@ -31,7 +31,14 @@ export type FluxerUser = {
 export type FluxerMember = {
   nick?: string | null;
   avatar?: string | null;
+  roles?: string[] | null;
   user?: FluxerUser | null;
+};
+
+export type FluxerEmoji = {
+  id: string;
+  name: string;
+  animated?: boolean;
 };
 
 export type FluxerAttachment = {
@@ -334,6 +341,69 @@ export async function guildMember(
   const response = await call(env, `/guilds/${guildId}/members/${userId}`, { quiet: true });
   if (!response.ok) throw new Error(`guild member ${response.status}`);
   return (await response.json()) as FluxerMember;
+}
+
+export function guildRoles(env: FluxerEnv, guildId: string): Promise<Response> {
+  return call(env, `/guilds/${guildId}/roles`, { quiet: true });
+}
+
+export function guildEmojis(env: FluxerEnv, guildId: string): Promise<Response> {
+  return call(env, `/guilds/${guildId}/emojis`, { quiet: true });
+}
+
+export function updateMemberRoles(
+  env: FluxerEnv,
+  guildId: string,
+  userId: string,
+  roles: string[],
+  reason?: string,
+): Promise<Response> {
+  return call(env, `/guilds/${guildId}/members/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ roles }),
+    ...(reason ? { headers: { "x-audit-log-reason": encodeURIComponent(reason) } } : {}),
+  });
+}
+
+function reactionPath(channelId: string, messageId: string, emoji: string, target: string): string {
+  return `/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/${target}`;
+}
+
+export function addOwnReaction(
+  env: FluxerEnv,
+  channelId: string,
+  messageId: string,
+  emoji: string,
+): Promise<Response> {
+  return call(env, reactionPath(channelId, messageId, emoji, "@me"), {
+    method: "PUT",
+    quiet: true,
+  });
+}
+
+export function removeOwnReaction(
+  env: FluxerEnv,
+  channelId: string,
+  messageId: string,
+  emoji: string,
+): Promise<Response> {
+  return call(env, reactionPath(channelId, messageId, emoji, "@me"), {
+    method: "DELETE",
+    quiet: true,
+  });
+}
+
+export function removeUserReaction(
+  env: FluxerEnv,
+  channelId: string,
+  messageId: string,
+  emoji: string,
+  userId: string,
+): Promise<Response> {
+  return call(env, reactionPath(channelId, messageId, emoji, encodeURIComponent(userId)), {
+    method: "DELETE",
+    quiet: true,
+  });
 }
 
 export async function getUser(env: FluxerEnv, userId: string): Promise<FluxerUser> {

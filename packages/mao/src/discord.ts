@@ -287,6 +287,24 @@ export function editOriginalFiles(
   });
 }
 
+export function guildRoles(env: DiscordEnv, guildId: string): Promise<Response> {
+  return call(env, `/guilds/${guildId}/roles`, { quiet: true });
+}
+
+export function updateMemberRoles(
+  env: DiscordEnv,
+  guildId: string,
+  userId: string,
+  roles: string[],
+  reason?: string,
+): Promise<Response> {
+  return call(env, `/guilds/${guildId}/members/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ roles }),
+    ...(reason ? { headers: { "x-audit-log-reason": encodeURIComponent(reason) } } : {}),
+  });
+}
+
 export async function guildMember(
   env: DiscordEnv,
   guildId: string,

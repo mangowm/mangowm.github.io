@@ -1,17 +1,26 @@
 import { call } from "./discord.ts";
 import { call as fluxerCall } from "./fluxer.ts";
-import { tiersFromEnv, type TierEnv } from "./levelroles.ts";
-import { isPlatform, type Platform } from "./platform.ts";
-import { ROLE_REPLY_KEYS, roleReply } from "./replies.ts";
 import {
-  buttonRows,
+  addOwnReaction,
+  fluxerWebappUrl,
+  guildEmojis,
+  removeOwnReaction,
+  type FluxerEmoji,
+} from "./fluxer.ts";
+import { tiersFromEnv, type TierEnv } from "./levelroles.ts";
+import * as messaging from "./messaging.ts";
+import {
   editPanel,
+  panelConfigKey,
   panelId,
   parsePanelId,
   postPanel,
   selectRow,
+  buttonRows,
   type PanelRow,
 } from "./panel.ts";
+import { isPlatform, platformUnavailable, validPlatformId, type Platform } from "./platform.ts";
+import { ROLE_REPLY_KEYS, roleReply } from "./replies.ts";
 import { ephemeral, json } from "./responses.ts";
 
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -19,6 +28,7 @@ const MANAGE_ROLES = 1n << 28n;
 const MAX_ROLES = 25;
 const MAX_BUTTON_LABEL = 80;
 const MAX_SELECT_LABEL = 100;
+const MAX_FLUXER_CONTENT = 2000;
 const DEFAULT_PLACEHOLDER = "Choose a role";
 const PRIMARY = 1;
 const SECONDARY = 2;
@@ -26,6 +36,33 @@ const SUCCESS = 3;
 const MODES: ReadonlySet<string> = new Set(["toggle", "add", "unique"]);
 const LAYOUTS: ReadonlySet<string> = new Set(["buttons", "select"]);
 const DEFAULT_EMBEDS = [{ title: "Roles", description: "Choose your roles." }];
+const REACTION_EMOJI = [
+  "✅",
+  "🔵",
+  "🟢",
+  "🟡",
+  "🟠",
+  "🟣",
+  "🔴",
+  "🟤",
+  "⚫",
+  "⚪",
+  "🟥",
+  "🟧",
+  "🟨",
+  "🟩",
+  "🟦",
+  "🟪",
+  "🟫",
+  "⬛",
+  "⬜",
+  "🔷",
+  "🔶",
+  "🔹",
+  "🔸",
+  "⭐",
+  "🌟",
+] as const;
 
 export const ROLE_NAMESPACE = "rr";
 
@@ -85,6 +122,22 @@ type GuildRole = { id: string; name: string; managed?: boolean };
 type GuildRoleValidation =
   | { roles: RolePanelRole[]; error?: undefined }
   | { error: string; roles?: undefined };
+
+export type RoleReaction = { emoji: string; roleId: string; label: string };
+
+type FluxerPanelConfig = {
+  platform: "fluxer";
+  mode: RoleMode;
+  roles: RoleReaction[];
+  replies?: Record<string, string>;
+  grants?: Record<string, string[]>;
+};
+
+type RoleActionResult =
+  | { ok: true; kind: "added" | "removed" | "already" }
+  | { ok: false; error: string };
+
+export type RoleReactionOutcome = "added" | "removed" | "already" | "ignored" | "failed";
 
 export function parseRoleId(parts: unknown): { mode: RoleMode; roleId: string | undefined } | null {
   if (!Array.isArray(parts) || parts.length < 1 || parts.length > 2) return null;
@@ -147,12 +200,9 @@ async function saveRolePanel(request: Request, env: RoleEnv, editing: boolean): 
 
   const { platform, ...rest } = body;
   if (!isPlatform(platform)) return bad("invalid platform");
-  if (platform === "fluxer") {
-    return json({ error: "Role panels are not supported on Fluxer." }, 400);
-  }
   body = rest;
 
-  const checked = validateRolePanel(body, editing);
+  const checked = validateRolePanel(body, editing, platform);
   if (checked.error !== undefined) return bad(checked.error);
 
   const {
@@ -170,7 +220,7 @@ async function saveRolePanel(request: Request, env: RoleEnv, editing: boolean): 
 
   let guildId: string;
   try {
-    const response = await call(env, `/channels/${channelId}`);
+    const response = await messaging.getChannel(env, { platform, channelId });
     if (!response.ok) return bad("channel not found");
     const channel: unknown = await response.json();
     if (!isRecord(channel) || typeof channel.guild_id !== "string") {
@@ -179,12 +229,12 @@ async function saveRolePanel(request: Request, env: RoleEnv, editing: boolean): 
     guildId = channel.guild_id;
   } catch (error) {
     console.error("role panel channel lookup failed", error);
-    return json({ error: "discord unavailable" }, 502);
+    return json({ error: platformUnavailable(platform) }, 502);
   }
 
   let guildRoles: GuildRole[];
   try {
-    const response = await call(env, `/guilds/${guildId}/roles`);
+    const response = await messaging.guildRoles(env, { platform, guildId });
     if (!response.ok) return json({ error: "could not read server roles" }, 502);
     const rolesResponse: unknown = await response.json();
     if (!Array.isArray(rolesResponse) || !rolesResponse.every(isGuildRole)) {
@@ -193,32 +243,73 @@ async function saveRolePanel(request: Request, env: RoleEnv, editing: boolean): 
     guildRoles = rolesResponse;
   } catch (error) {
     console.error("role panel role lookup failed", error);
-    return json({ error: "discord unavailable" }, 502);
+    return json({ error: platformUnavailable(platform) }, 502);
   }
 
   const valid = validateGuildRoles(roles, labels, guildId, guildRoles, grants);
   if (valid.error !== undefined) return bad(valid.error);
 
-  const components = buildRoleComponents(valid.roles, { mode, layout, placeholder });
+  if (platform === "discord") {
+    const components = buildRoleComponents(valid.roles, { mode, layout, placeholder });
+    const result =
+      messageId !== undefined
+        ? await editPanel(env, { platform, channelId, messageId, embeds, components })
+        : await postPanel(env, { platform, channelId, embeds, components });
+
+    if (result.error !== undefined) return json({ error: result.error }, result.status ?? 502);
+
+    await storePanelConfig(env, "discord", result.message.id, { replies, grants });
+
+    return json({
+      channelId,
+      messageId: result.message.id,
+      url: `https://discord.com/channels/${guildId}/${channelId}/${result.message.id}`,
+      roles,
+      ...(Object.keys(labels).length ? { labels } : {}),
+      ...(Object.keys(replies).length ? { replies } : {}),
+      ...(Object.keys(grants).length ? { grants } : {}),
+      mode,
+      layout,
+    });
+  }
+
+  const emojis = await guildEmojiList(env, guildId);
+  const reactions = buildRoleReactions(valid.roles, emojis);
+  const content = buildReactionLegend(reactions);
+  if (content.length > MAX_FLUXER_CONTENT) {
+    return bad("panel legend is too long for Fluxer; use fewer or shorter role labels");
+  }
+
+  const previous = messageId
+    ? fluxerPanelConfig(
+        await panelConfig(env.GATEWAY?.getByName("mao"), panelConfigKey("fluxer", messageId)),
+      )
+    : null;
+
   const result =
     messageId !== undefined
-      ? await editPanel(env, { channelId, messageId, embeds, components })
-      : await postPanel(env, { channelId, embeds, components });
+      ? await editPanel(env, { platform, channelId, messageId, embeds, content })
+      : await postPanel(env, { platform, channelId, embeds, content });
 
   if (result.error !== undefined) return json({ error: result.error }, result.status ?? 502);
 
-  await storePanelConfig(env, result.message.id, { replies, grants });
+  const savedMessageId = result.message.id;
+  await storeFluxerPanelConfig(env, savedMessageId, { mode, roles: reactions, replies, grants });
+  await syncReactions(env, channelId, savedMessageId, previous?.roles ?? [], reactions);
 
+  const webapp = await fluxerWebappUrl(env);
   return json({
+    platform,
     channelId,
-    messageId: result.message.id,
-    url: `https://discord.com/channels/${guildId}/${channelId}/${result.message.id}`,
+    messageId: savedMessageId,
+    url: `${webapp}/channels/${guildId}/${channelId}/${savedMessageId}`,
     roles,
     ...(Object.keys(labels).length ? { labels } : {}),
     ...(Object.keys(replies).length ? { replies } : {}),
     ...(Object.keys(grants).length ? { grants } : {}),
     mode,
     layout,
+    reactions,
   });
 }
 
@@ -259,70 +350,115 @@ export async function handleRoleComponent(
   if (roleId === guildId) return ephemeral("That role can't be self-assigned.");
 
   const memberRoles = Array.isArray(member.roles) ? member.roles : [];
-  const has = memberRoles.includes(roleId);
   // Match the reply to the clicked label, which can differ from the Discord role name.
   const roleName = roleLabelFromMessage(interaction.message, roleId) || `<@&${roleId}>`;
-  const config = await panelConfig(env, interaction.message?.id);
+  const config = await panelConfig(
+    env.GATEWAY?.getByName("mao"),
+    panelConfigKey("discord", interaction.message?.id ?? ""),
+  );
   const replies = stringRecord(config.replies);
   const grants = grantRecord(config.grants);
   const vars = { role: roleName, roleId, user: `<@${user.id}>`, userId: user.id };
 
-  if (parsed.mode === "unique") {
+  const result = await runRoleAction(env, {
+    platform: "discord",
+    guildId,
+    userId: user.id,
+    roleId,
+    mode: parsed.mode,
+    memberRoles,
+    panelRoles: roleIdsFromMessage(interaction.message),
+    grants,
+  });
+
+  if (!result.ok) return ephemeral(result.error);
+  return ephemeral(roleReply(result.kind, vars, replies));
+}
+
+async function runRoleAction(
+  env: RoleEnv,
+  {
+    platform,
+    guildId,
+    userId,
+    roleId,
+    mode,
+    memberRoles,
+    panelRoles,
+    grants,
+  }: {
+    platform: Platform;
+    guildId: string;
+    userId: string;
+    roleId: string;
+    mode: RoleMode;
+    memberRoles: string[];
+    panelRoles: string[];
+    grants: Record<string, string[]>;
+  },
+): Promise<RoleActionResult> {
+  const has = memberRoles.includes(roleId);
+
+  if (mode === "unique") {
     const result = await applyUniqueRole(env, {
       guildId,
-      userId: user.id,
+      userId,
       roleId,
       has,
       memberRoles,
-      panelRoles: roleIdsFromMessage(interaction.message),
+      panelRoles,
+      platform,
     });
 
-    if (result.error !== undefined) return ephemeral(result.error);
-    return ephemeral(roleReply(has ? "removed" : "added", vars, replies));
+    if (result.error !== undefined) return { ok: false, error: result.error };
+    return { ok: true, kind: has ? "removed" : "added" };
   }
 
   const extra = grants[roleId] ?? [];
   const targets = [roleId, ...grantTargets(env, memberRoles, extra)];
 
-  if (parsed.mode === "add") {
+  if (mode === "add") {
     const missing = targets.filter((id) => !memberRoles.includes(id));
-    if (missing.length === 0) return ephemeral(roleReply("already", vars, replies));
+    if (missing.length === 0) return { ok: true, kind: "already" };
 
     const result = await addRoles(env, {
       guildId,
-      userId: user.id,
+      userId,
       roleId,
       missing,
       memberRoles,
+      platform,
     });
 
-    if (result.error !== undefined) return ephemeral(result.error);
-    return ephemeral(roleReply("added", vars, replies));
+    if (result.error !== undefined) return { ok: false, error: result.error };
+    return { ok: true, kind: "added" };
   }
 
   if (has) {
     const result = await applyRole(env, {
       guildId,
-      userId: user.id,
+      userId,
       roleId,
       action: "remove",
+      platform,
     });
 
-    if (result.error !== undefined) return ephemeral(result.error);
-    return ephemeral(roleReply("removed", vars, replies));
+    if (result.error !== undefined) return { ok: false, error: result.error };
+    return { ok: true, kind: "removed" };
   }
 
   const missing = targets.filter((id) => !memberRoles.includes(id));
   const result = await addRoles(env, {
     guildId,
-    userId: user.id,
+    userId,
     roleId,
     missing,
     memberRoles,
+    platform,
   });
 
-  if (result.error !== undefined) return ephemeral(result.error);
-  return ephemeral(roleReply("added", vars, replies));
+  if (result.error !== undefined) return { ok: false, error: result.error };
+  return { ok: true, kind: "added" };
 }
 
 // Never grant a level tier below one the member already holds.
@@ -345,14 +481,16 @@ function grantTargets(env: TierEnv, memberRoles: string[], extra: string[]): str
   });
 }
 
+type PanelConfigSource = { getPanelConfig(key: string): unknown };
+
 async function panelConfig(
-  env: RoleEnv,
-  messageId: string | undefined,
-): Promise<{ replies?: unknown; grants?: unknown }> {
-  if (!messageId) return {};
+  source: PanelConfigSource | undefined,
+  key: string,
+): Promise<Record<string, unknown>> {
+  if (!key || !source) return {};
 
   try {
-    const config = await env.GATEWAY?.getByName("mao")?.getPanelConfig(messageId);
+    const config = await source.getPanelConfig(key);
     return isRecord(config) ? config : {};
   } catch (error) {
     console.error("panel config load failed", error);
@@ -362,6 +500,7 @@ async function panelConfig(
 
 async function storePanelConfig(
   env: RoleEnv,
+  platform: Platform,
   messageId: string,
   { replies, grants }: { replies: Record<string, string>; grants: Record<string, string[]> },
 ): Promise<void> {
@@ -373,11 +512,44 @@ async function storePanelConfig(
     if (Object.keys(replies).length > 0) config.replies = replies;
     if (Object.keys(grants).length > 0) config.grants = grants;
 
-    if (Object.keys(config).length > 0) {
-      await gateway.savePanelConfig(messageId, config);
+    const key = panelConfigKey(platform, messageId);
+    if (Object.keys(config).length > 0 || platform === "fluxer") {
+      await gateway.savePanelConfig(key, config);
     } else {
-      await gateway.deletePanelConfig(messageId);
+      await gateway.deletePanelConfig(key);
     }
+  } catch (error) {
+    console.error("panel config save failed", error);
+  }
+}
+
+async function storeFluxerPanelConfig(
+  env: RoleEnv,
+  messageId: string,
+  {
+    mode,
+    roles,
+    replies,
+    grants,
+  }: {
+    mode: RoleMode;
+    roles: RoleReaction[];
+    replies: Record<string, string>;
+    grants: Record<string, string[]>;
+  },
+): Promise<void> {
+  try {
+    const gateway = env.GATEWAY?.getByName("mao");
+    if (!gateway) return;
+
+    const config: FluxerPanelConfig = {
+      platform: "fluxer",
+      mode,
+      roles,
+      ...(Object.keys(replies).length > 0 ? { replies } : {}),
+      ...(Object.keys(grants).length > 0 ? { grants } : {}),
+    };
+    await gateway.savePanelConfig(panelConfigKey("fluxer", messageId), config);
   } catch (error) {
     console.error("panel config save failed", error);
   }
@@ -460,20 +632,22 @@ async function addRoles(
     roleId,
     missing,
     memberRoles,
+    platform = "discord",
   }: {
     guildId: string;
     userId: string;
     roleId: string;
     missing: string[];
     memberRoles: string[];
+    platform?: Platform;
   },
 ): Promise<RoleResult> {
   if (missing.length === 1 && missing[0] === roleId) {
-    return applyRole(env, { guildId, userId, roleId, action: "add" });
+    return applyRole(env, { guildId, userId, roleId, action: "add", platform });
   }
 
   const roles = [...new Set([...memberRoles, ...missing])];
-  return patchMemberRoles(env, { guildId, userId, roles });
+  return patchMemberRoles(env, { guildId, userId, roles, platform });
 }
 
 export async function applyUniqueRole(
@@ -485,6 +659,7 @@ export async function applyUniqueRole(
     has,
     memberRoles,
     panelRoles,
+    platform = "discord",
   }: {
     guildId: string;
     userId: string;
@@ -492,6 +667,7 @@ export async function applyUniqueRole(
     has: boolean;
     memberRoles: string[];
     panelRoles: unknown;
+    platform?: Platform;
   },
 ): Promise<RoleResult> {
   const panel = Array.isArray(panelRoles)
@@ -500,7 +676,7 @@ export async function applyUniqueRole(
 
   // Without the panel components, fall back to a plain toggle.
   if (!Array.isArray(memberRoles) || panel.length === 0) {
-    return applyRole(env, { guildId, userId, roleId, action: has ? "remove" : "add" });
+    return applyRole(env, { guildId, userId, roleId, action: has ? "remove" : "add", platform });
   }
 
   if (!panel.includes(roleId)) {
@@ -511,33 +687,49 @@ export async function applyUniqueRole(
   const next = memberRoles.filter((id) => !exposed.has(id));
   if (!has) next.push(roleId);
 
-  return patchMemberRoles(env, { guildId, userId, roles: next });
+  return patchMemberRoles(env, { guildId, userId, roles: next, platform });
 }
 
 async function patchMemberRoles(
   env: RoleEnv,
-  { guildId, userId, roles }: { guildId: string; userId: string; roles: string[] },
+  {
+    guildId,
+    userId,
+    roles,
+    platform = "discord",
+  }: { guildId: string; userId: string; roles: string[]; platform?: Platform },
 ): Promise<RoleResult> {
-  const path = `/guilds/${guildId}/members/${userId}`;
-
   let response: Response;
   try {
-    response = await call(env, path, {
-      method: "PATCH",
-      body: JSON.stringify({ roles }),
-      headers: { "x-audit-log-reason": encodeURIComponent("Self-assigned via role panel") },
-    });
+    response = await messaging.updateMemberRoles(
+      env,
+      { platform, guildId },
+      userId,
+      roles,
+      "Self-assigned via role panel",
+    );
   } catch (error) {
     console.error("role update failed", error);
-    return { error: "Discord is unavailable. Try again." };
+    return {
+      error:
+        platform === "fluxer"
+          ? "Fluxer is unavailable. Try again."
+          : "Discord is unavailable. Try again.",
+    };
   }
 
   if (response.ok) return { ok: true };
 
   const detail = await response.json().catch(() => ({}));
-  console.error("role update rejected", "PATCH", path, response.status, detail);
+  console.error(
+    "role update rejected",
+    "PATCH",
+    `/guilds/${guildId}/members/${userId}`,
+    response.status,
+    detail,
+  );
 
-  return roleFailure(response.status);
+  return roleFailure(response.status, platform);
 }
 
 function roleFailure(status: number, platform: Platform = "discord"): RoleResult {
@@ -585,7 +777,185 @@ function roleIdsFromMessage(message: unknown): string[] {
   return [...ids];
 }
 
-function validateRolePanel(body: unknown, editing = false): RolePanelValidation {
+function buildRoleReactions(
+  roles: readonly RolePanelRole[],
+  emojis: readonly FluxerEmoji[] = [],
+): RoleReaction[] {
+  const custom = new Map(emojis.map((emoji) => [emoji.name.trim().toLowerCase(), emoji] as const));
+
+  return roles.map((role, index) => {
+    const match =
+      custom.get(role.name.trim().toLowerCase()) ??
+      (role.label ? custom.get(role.label.trim().toLowerCase()) : undefined);
+    return {
+      emoji: match ? `${match.name}:${match.id}` : (REACTION_EMOJI[index] ?? "✅"),
+      roleId: role.id,
+      label: truncate(role.label || role.name || role.id, MAX_BUTTON_LABEL),
+    };
+  });
+}
+
+function emojiMarkup(emoji: string): string {
+  return /^[^:]+:\d+$/.test(emoji) ? `<:${emoji}>` : emoji;
+}
+
+function buildReactionLegend(reactions: readonly RoleReaction[]): string {
+  const [only] = reactions;
+  if (reactions.length === 1 && only) {
+    return `React with ${emojiMarkup(only.emoji)} to get ${only.label}.`;
+  }
+  return `React to get a role:\n${reactions
+    .map((reaction) => `${emojiMarkup(reaction.emoji)} — ${reaction.label}`)
+    .join("\n")}`;
+}
+
+async function guildEmojiList(env: RoleEnv, guildId: string): Promise<FluxerEmoji[]> {
+  try {
+    const response = await guildEmojis(env, guildId);
+    if (!response.ok) return [];
+    const body: unknown = await response.json();
+    if (!Array.isArray(body)) return [];
+    return body.filter(
+      (emoji): emoji is FluxerEmoji =>
+        isRecord(emoji) && typeof emoji.id === "string" && typeof emoji.name === "string",
+    );
+  } catch (error) {
+    console.error("role panel emoji lookup failed", error);
+    return [];
+  }
+}
+
+function fluxerPanelConfig(value: unknown): FluxerPanelConfig | null {
+  if (
+    !isRecord(value) ||
+    value.platform !== "fluxer" ||
+    !isRoleMode(value.mode) ||
+    !Array.isArray(value.roles)
+  ) {
+    return null;
+  }
+
+  const roles: RoleReaction[] = [];
+  for (const entry of value.roles) {
+    if (
+      !isRecord(entry) ||
+      typeof entry.emoji !== "string" ||
+      typeof entry.roleId !== "string" ||
+      typeof entry.label !== "string"
+    ) {
+      return null;
+    }
+    roles.push({ emoji: entry.emoji, roleId: entry.roleId, label: entry.label });
+  }
+  if (roles.length === 0) return null;
+
+  return {
+    platform: "fluxer",
+    mode: value.mode,
+    roles,
+    replies: stringRecord(value.replies),
+    grants: grantRecord(value.grants),
+  };
+}
+
+async function syncReactions(
+  env: RoleEnv,
+  channelId: string,
+  messageId: string,
+  previous: readonly RoleReaction[],
+  next: readonly RoleReaction[],
+): Promise<void> {
+  const nextEmoji = new Set(next.map((reaction) => reaction.emoji));
+  for (const reaction of previous) {
+    if (nextEmoji.has(reaction.emoji)) continue;
+    try {
+      const response = await removeOwnReaction(env, channelId, messageId, reaction.emoji);
+      if (!response.ok) {
+        console.error("fluxer panel reaction removal failed", reaction.emoji, response.status);
+      }
+    } catch (error) {
+      console.error("fluxer panel reaction removal failed", reaction.emoji, error);
+    }
+  }
+
+  let failed = 0;
+  for (const reaction of next) {
+    try {
+      const response = await addOwnReaction(env, channelId, messageId, reaction.emoji);
+      if (!response.ok) {
+        failed += 1;
+        console.error("fluxer panel reaction seed failed", reaction.emoji, response.status);
+      }
+    } catch (error) {
+      failed += 1;
+      console.error("fluxer panel reaction seed failed", reaction.emoji, error);
+    }
+  }
+  if (failed === next.length) {
+    console.error("fluxer panel reactions could not be seeded; check ADD_REACTIONS");
+  }
+}
+
+export async function handleRoleReaction(
+  env: RoleEnv,
+  gateway: PanelConfigSource | undefined,
+  input: {
+    messageId: string;
+    guildId: string;
+    userId: string;
+    emoji: string;
+    memberRoles?: string[];
+  },
+): Promise<RoleReactionOutcome> {
+  const config = fluxerPanelConfig(
+    await panelConfig(gateway, panelConfigKey("fluxer", input.messageId)),
+  );
+  if (!config) return "ignored";
+
+  const reaction = config.roles.find((entry) => entry.emoji === input.emoji);
+  if (!reaction) return "ignored";
+
+  let memberRoles = input.memberRoles;
+  if (!Array.isArray(memberRoles)) {
+    try {
+      const member = await messaging.guildMember(
+        env,
+        { platform: "fluxer", guildId: input.guildId },
+        input.userId,
+      );
+      memberRoles = stringArray(member.roles);
+    } catch (error) {
+      console.error("fluxer role panel member lookup failed", error);
+      return "failed";
+    }
+  }
+
+  const result = await runRoleAction(env, {
+    platform: "fluxer",
+    guildId: input.guildId,
+    userId: input.userId,
+    roleId: reaction.roleId,
+    mode: config.mode,
+    memberRoles,
+    panelRoles: config.roles.map((entry) => entry.roleId),
+    grants: config.grants ?? {},
+  });
+
+  if (!result.ok) return "failed";
+  return result.kind;
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+function validateRolePanel(
+  body: unknown,
+  editing = false,
+  platform: Platform = "discord",
+): RolePanelValidation {
   if (!isRecord(body)) {
     return { error: "expected an object" };
   }
@@ -620,13 +990,13 @@ function validateRolePanel(body: unknown, editing = false): RolePanelValidation 
     placeholder = DEFAULT_PLACEHOLDER,
   } = body;
 
-  if (typeof channelId !== "string" || !SNOWFLAKE.test(channelId)) {
+  if (!validPlatformId(platform, channelId)) {
     return { error: "invalid channelId" };
   }
 
   let validMessageId: string | undefined;
   if (editing) {
-    if (typeof messageId !== "string" || !SNOWFLAKE.test(messageId)) {
+    if (!validPlatformId(platform, messageId)) {
       return { error: "invalid messageId" };
     }
     validMessageId = messageId;
@@ -641,7 +1011,7 @@ function validateRolePanel(body: unknown, editing = false): RolePanelValidation 
   }
   if (new Set(roles).size !== roles.length) return { error: "roles must be unique" };
   for (const roleId of roles) {
-    if (typeof roleId !== "string" || !SNOWFLAKE.test(roleId)) {
+    if (!validPlatformId(platform, roleId)) {
       return { error: "invalid role id" };
     }
   }
@@ -658,7 +1028,7 @@ function validateRolePanel(body: unknown, editing = false): RolePanelValidation 
   const custom: Record<string, string> = {};
   const maxLabel = layout === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
   for (const [roleId, label] of Object.entries(labels)) {
-    if (!SNOWFLAKE.test(roleId) || !roles.includes(roleId)) {
+    if (!validPlatformId(platform, roleId) || !roles.includes(roleId)) {
       return { error: `label for unknown role: ${roleId}` };
     }
     if (typeof label !== "string") {
@@ -704,7 +1074,7 @@ function validateRolePanel(body: unknown, editing = false): RolePanelValidation 
 
   const customGrants: Record<string, string[]> = {};
   for (const [roleId, extra] of Object.entries(grants)) {
-    if (!SNOWFLAKE.test(roleId) || !roles.includes(roleId)) {
+    if (!validPlatformId(platform, roleId) || !roles.includes(roleId)) {
       return { error: `grant for unknown role: ${roleId}` };
     }
     if (!Array.isArray(extra)) {
@@ -716,7 +1086,7 @@ function validateRolePanel(body: unknown, editing = false): RolePanelValidation 
 
     const ids: string[] = [];
     for (const id of extra) {
-      if (typeof id !== "string" || !SNOWFLAKE.test(id)) {
+      if (!validPlatformId(platform, id)) {
         return { error: `invalid grant role for ${roleId}` };
       }
       if (id === roleId) {

@@ -1,5 +1,6 @@
-import { call } from "./discord.ts";
 import { buildEmbeds } from "./embed.ts";
+import { edit, post } from "./messaging.ts";
+import { platformUnavailable, type MessagingEnv, type Platform } from "./platform.ts";
 import { ephemeral } from "./responses.ts";
 
 export type ButtonInput = {
@@ -33,7 +34,7 @@ export type PanelSaveResult =
   | { message: PanelMessage; error?: undefined; status?: undefined }
   | { error: string; status: number; message?: undefined };
 
-export type PanelEnv = { DISCORD_BOT_TOKEN: string };
+export type PanelEnv = MessagingEnv;
 
 export type PanelInteraction = { data?: { custom_id?: unknown } };
 
@@ -113,60 +114,89 @@ export function selectRow({
   ];
 }
 
+export function panelConfigKey(platform: Platform, messageId: string): string {
+  return platform === "discord" ? messageId : `${platform}:${messageId}`;
+}
+
 export function postPanel(
   env: PanelEnv,
   {
+    platform = "discord",
     channelId,
     embeds,
     components,
-  }: { channelId: string; embeds: unknown; components?: PanelRow[] },
+    content,
+  }: {
+    platform?: Platform;
+    channelId: string;
+    embeds: unknown;
+    components?: PanelRow[];
+    content?: string;
+  },
 ): Promise<PanelSaveResult> {
-  return savePanel(env, { channelId, embeds, components });
+  return savePanel(env, { platform, channelId, embeds, components, content });
 }
 
 export function editPanel(
   env: PanelEnv,
   {
+    platform = "discord",
     channelId,
     messageId,
     embeds,
     components,
-  }: { channelId: string; messageId: string; embeds: unknown; components?: PanelRow[] },
+    content,
+  }: {
+    platform?: Platform;
+    channelId: string;
+    messageId: string;
+    embeds: unknown;
+    components?: PanelRow[];
+    content?: string;
+  },
 ): Promise<PanelSaveResult> {
-  return savePanel(env, { channelId, messageId, embeds, components });
+  return savePanel(env, { platform, channelId, messageId, embeds, components, content });
 }
 
 async function savePanel(
   env: PanelEnv,
   {
+    platform,
     channelId,
     messageId,
     embeds,
     components,
-  }: { channelId: string; messageId?: string; embeds: unknown; components?: PanelRow[] },
+    content,
+  }: {
+    platform: Platform;
+    channelId: string;
+    messageId?: string;
+    embeds: unknown;
+    components?: PanelRow[];
+    content?: string;
+  },
 ): Promise<PanelSaveResult> {
   const built = buildEmbeds(embeds);
   if (built.error !== undefined) return { error: built.error, status: 400 };
 
   const editing = typeof messageId === "string";
   const failure = editing ? "could not edit the panel" : "could not post the panel";
-  const path = editing
-    ? `/channels/${channelId}/messages/${messageId}`
-    : `/channels/${channelId}/messages`;
+  const destination = { platform, channelId };
+  const body = {
+    embeds: built.embeds,
+    ...(platform === "fluxer" ? (content === undefined ? {} : { content }) : { components }),
+    allowed_mentions: { parse: [] },
+  };
 
   let response: Response;
   try {
-    response = await call(env, path, {
-      method: editing ? "PATCH" : "POST",
-      body: JSON.stringify({
-        embeds: built.embeds,
-        components,
-        allowed_mentions: { parse: [] },
-      }),
-    });
+    response =
+      editing && messageId !== undefined
+        ? await edit(env, destination, messageId, body)
+        : await post(env, destination, body);
   } catch (error) {
     console.error("panel save failed", error);
-    return { error: "discord unavailable", status: 502 };
+    return { error: platformUnavailable(platform), status: 502 };
   }
 
   if (!response.ok) {
