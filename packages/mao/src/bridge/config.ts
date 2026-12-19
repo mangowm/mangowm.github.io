@@ -25,7 +25,7 @@ export function bridgeChannels(env: BridgeEnv): BridgeChannel[] {
 
   for (const entry of parsed) {
     if (!isRecord(entry)) continue;
-    const { discord, fluxer, discordWebhook, fluxerWebhook, threads } = entry;
+    const { discord, fluxer, discordWebhook, fluxerWebhook } = entry;
     if (typeof discord !== "string" || typeof fluxer !== "string") continue;
     if (!CHANNEL_ID.test(discord) || !CHANNEL_ID.test(fluxer)) continue;
 
@@ -55,7 +55,6 @@ export function bridgeChannels(env: BridgeEnv): BridgeChannel[] {
       fluxer,
       ...(typeof discordWebhook === "string" ? { discordWebhook } : {}),
       ...(typeof fluxerWebhook === "string" ? { fluxerWebhook } : {}),
-      ...(threads === true ? { threads: true } : {}),
     });
   }
 

@@ -123,6 +123,9 @@ describe("bridge own-bot echo suppression", () => {
             },
           });
         }
+        if (url === "https://discord.com/api/v10/channels/123456789012345678") {
+          return json({ id: "123456789012345678", type: 0, available_tags: [], flags: 0 });
+        }
         if (url.startsWith("https://discord.com/api/v10/channels/123456789012345678/messages")) {
           return json([
             {

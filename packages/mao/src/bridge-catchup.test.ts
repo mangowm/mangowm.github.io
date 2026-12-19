@@ -87,6 +87,10 @@ function stubDiscordCatchUpFetch(options: {
         return json(fluxerDiscovery);
       }
 
+      if (url === `https://discord.com/api/v10/channels/${catchUpChannel}`) {
+        return json({ id: catchUpChannel, type: 0, available_tags: [], flags: 0 });
+      }
+
       const list =
         /^https:\/\/discord\.com\/api\/v10\/channels\/([^/]+)\/messages(?:\?(.*))?$/.exec(url);
       if (list) {

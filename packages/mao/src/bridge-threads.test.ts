@@ -43,9 +43,7 @@ const FLUXER_PARENT = "223456789012345678";
 
 const threadEnv: BridgeEnv = {
   ...env,
-  BRIDGE_CHANNELS: JSON.stringify([
-    { discord: DISCORD_PARENT, fluxer: FLUXER_PARENT, threads: true },
-  ]),
+  BRIDGE_CHANNELS: JSON.stringify([{ discord: DISCORD_PARENT, fluxer: FLUXER_PARENT }]),
 };
 
 const discordChannel = (id: string) => `https://discord.com/api/v10/channels/${id}`;
@@ -281,7 +279,6 @@ describe("bridge context resolution", () => {
     const mapping: BridgeChannel = {
       discord: DISCORD_PARENT,
       fluxer: FLUXER_PARENT,
-      threads: true,
     };
     saveThreadPair(sql, {
       platform: "discord",
@@ -329,8 +326,12 @@ describe("bridge context resolution", () => {
     expect(mappingForChannel(threadEnv, sql, "discord", "unknown")).toBeNull();
   });
 
-  it("rejects thread contexts for disabled, removed, unknown, or deleting mappings", async () => {
+  it("resolves thread contexts without opt-in flags and rejects removed, unknown, or deleting mappings", async () => {
     const { sql } = memorySql();
+    const mapping: BridgeChannel = {
+      discord: DISCORD_PARENT,
+      fluxer: FLUXER_PARENT,
+    };
     saveThreadPair(sql, {
       platform: "discord",
       threadId: "9001",
@@ -340,7 +341,15 @@ describe("bridge context resolution", () => {
       peerParentChannelId: FLUXER_PARENT,
     });
 
-    await expect(resolveBridgeContext(env, sql, "discord", "9001")).resolves.toBeNull();
+    await expect(resolveBridgeContext(env, sql, "discord", "9001")).resolves.toEqual({
+      mapping,
+      sourcePlatform: "discord",
+      sourceChannelId: "9001",
+      targetPlatform: "fluxer",
+      targetChannelId: "9501",
+      webhookChannelId: FLUXER_PARENT,
+      threadId: "9501",
+    });
     await expect(
       resolveBridgeContext({ ...threadEnv, BRIDGE_CHANNELS: "[]" }, sql, "discord", "9001"),
     ).resolves.toBeNull();
@@ -768,7 +777,7 @@ describe("bridge forum thread mirroring", () => {
     expect(errors).toHaveBeenCalled();
   });
 
-  it("skips private, non-new, unmapped, disabled, and incompatible thread events", async () => {
+  it("skips private, non-new, unmapped, disabled-bridge, and incompatible thread events", async () => {
     const { sql } = memorySql();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -808,7 +817,7 @@ describe("bridge forum thread mirroring", () => {
       mirrorThreadCreate(
         "discord",
         { id: "9405", parent_id: DISCORD_PARENT, type: 11, newly_created: true },
-        env,
+        { ...env, FLUXER_BOT_TOKEN: "" },
         sql,
       ),
     ).resolves.toBe("disabled");
@@ -1821,7 +1830,12 @@ describe("bridge thread lifecycle updates", () => {
     const { sql: disabledSql } = memorySql();
     saveUpdateFixture(disabledSql);
     await expect(
-      mirrorThreadUpdate("discord", { id: "9001", name: "x" }, env, disabledSql),
+      mirrorThreadUpdate(
+        "discord",
+        { id: "9001", name: "x" },
+        { ...env, FLUXER_BOT_TOKEN: "" },
+        disabledSql,
+      ),
     ).resolves.toBe("disabled");
 
     const { sql: missingSql } = memorySql();
@@ -2098,7 +2112,7 @@ describe("bridge thread lifecycle deletes", () => {
 });
 
 describe("bridge thread catch-up guard", () => {
-  it("skips forum parent channels when threads are enabled", async () => {
+  it("skips forum parent channels during catch-up", async () => {
     const { sql } = memorySql();
     let listed = false;
     const calls = stubBridgeFetch({

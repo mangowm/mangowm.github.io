@@ -537,7 +537,6 @@ function contextForThread(
 
   const mapping = bridgeChannel(env, platform, thread.parentChannelId);
   if (!mapping) return null;
-  if (mapping.threads !== true) return null;
   if (peerChannelId(mapping, platform) !== thread.peerParentChannelId) return null;
 
   return {
@@ -1063,7 +1062,6 @@ export async function mirrorThreadCreate(
   const parentId = thread.parent_id;
   const mapping = bridgeChannel(env, platform, parentId);
   if (!mapping) return "unmapped";
-  if (mapping.threads !== true) return "disabled";
 
   if (threadFor(sql, platform, thread.id)) return "duplicate";
 
@@ -1190,7 +1188,6 @@ export async function mirrorThreadUpdate(
 
   const mapping = mappingForChannel(env, sql, platform, threadId);
   if (!mapping) return "unmapped";
-  if (mapping.threads !== true) return "disabled";
 
   if (isSelfWrite(platform, threadId)) return "ignored";
 

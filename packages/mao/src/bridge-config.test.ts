@@ -102,7 +102,7 @@ describe("bridge channels", () => {
     );
   });
 
-  it("parses opt-in thread mirroring per mapping", () => {
+  it("ignores legacy thread flags so all mappings support threads", () => {
     const channels = bridgeChannels({
       ...env,
       BRIDGE_CHANNELS: JSON.stringify([
@@ -113,7 +113,7 @@ describe("bridge channels", () => {
     });
 
     expect(channels).toEqual([
-      { discord: "123456789012345678", fluxer: "223456789012345678", threads: true },
+      { discord: "123456789012345678", fluxer: "223456789012345678" },
       { discord: "323456789012345678", fluxer: "423456789012345678" },
       { discord: "523456789012345678", fluxer: "623456789012345678" },
     ]);

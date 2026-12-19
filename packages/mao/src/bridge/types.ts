@@ -17,7 +17,6 @@ export type BridgeChannel = {
   fluxer: string;
   discordWebhook?: string;
   fluxerWebhook?: string;
-  threads?: boolean;
 };
 
 export type BridgeThread = {
