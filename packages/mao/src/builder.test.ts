@@ -50,6 +50,16 @@ describe("builder assets", () => {
     expect(script).not.toContain('field("role-details")');
   });
 
+  it("omits Discord-only panel fields from Fluxer payloads", () => {
+    const script = asset("builder.js");
+
+    expect(script).toContain("const fluxer = isFluxer();");
+    expect(script).toContain('...(fluxer ? {} : { layout: field("layout").value })');
+    expect(script).toContain("const replies = {};");
+    expect(script).toContain("if (!fluxer) {");
+    expect(script).toContain('if (!fluxer && data.layout === "select")');
+  });
+
   it("includes a role's extra grants in the panel payload", () => {
     const html = asset("builder.html");
     const script = asset("builder.js");
@@ -78,7 +88,7 @@ describe("builder assets", () => {
     expect(html).toContain('<option value="discord" selected>Discord</option>');
     expect(html).toContain('<option value="fluxer">Fluxer</option>');
     expect(html).toContain("Discord IDs have 17 to 20 digits. Fluxer IDs have 5 to 22 digits.");
-    expect(html).toContain("Role panels are not supported on Fluxer.");
+    expect(html).toContain("On Fluxer, role panels use reaction roles");
     expect(html.toLowerCase()).toContain("discord or fluxer embed");
     expect(script).toContain('platform: field("platform").value');
   });
@@ -90,19 +100,26 @@ describe("builder assets", () => {
     expect(script).not.toContain("if (!isPanel()) data.platform");
   });
 
-  it("validates IDs per platform and disables role panels on Fluxer", () => {
+  it("supports Fluxer reaction panels while keeping Discord panel controls", () => {
+    const html = asset("builder.html");
     const script = asset("builder.js");
 
     expect(script).toContain("const DISCORD_ID = /^\\d{17,20}$/;");
     expect(script).toContain("const FLUXER_ID = /^\\d{5,22}$/;");
     expect(script).toContain('const platformValue = () => (field("platform").value === "fluxer"');
     expect(script).toContain("const platformId = () => (isFluxer() ? FLUXER_ID : DISCORD_ID);");
-    expect(script).toContain(
-      `const panelOption = field("type").querySelector('option[value="panel"]');`,
-    );
-    expect(script).toContain('if (fluxer && isPanel()) field("type").value = "embed";');
-    expect(script).toContain("if (panel && isFluxer())");
-    expect(script).toContain("Role panels are Discord-only.");
+    expect(script).toContain("platformId().test(role)");
+    expect(script).toContain("roleRepliesEl.hidden = fluxer;");
+    expect(script).toContain("layoutField.hidden = fluxer;");
+    expect(script).toContain("panelFluxerHint.hidden = !fluxer;");
+    expect(script).toContain('node("div", "panel-reactions")');
+    expect(script).not.toContain("FLUXER_REACTIONS");
+    expect(script).not.toContain("panelOption.disabled");
+    expect(script).not.toContain("Role panels are Discord-only.");
+    expect(html).toContain('id="role-replies"');
+    expect(html).toContain('id="layout-field"');
+    expect(html).toContain('id="panel-fluxer-hint"');
+    expect(html).not.toContain("Role panels are not supported on Fluxer.");
   });
 
   it("ships a strict content security policy", () => {

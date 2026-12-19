@@ -116,7 +116,8 @@
             </label>
           </div>
           <p id="platform-note" class="hint" hidden>
-            Role panels are not supported on Fluxer. Switching platforms keeps the embed mode.
+            On Fluxer, role panels use reaction roles: each role becomes a reaction, and panel
+            replies are not sent.
           </p>
           <p id="id-hint" class="hint">
             Discord IDs have 17 to 20 digits. Fluxer IDs have 5 to 22 digits.
@@ -140,7 +141,7 @@
             </div>
             <div id="role-list" class="role-list" aria-live="polite"></div>
           </div>
-          <div class="role-editor message-editor">
+          <div id="role-replies" class="role-editor message-editor">
             <div class="role-editor-head">
               <span>Replies</span>
             </div>
@@ -195,7 +196,7 @@
                 <option value="add">Add only</option>
               </select>
             </label>
-            <label>
+            <label id="layout-field">
               <span>Layout</span>
               <select id="layout" name="layout">
                 <option value="buttons">Buttons</option>
@@ -213,7 +214,7 @@
               />
             </label>
           </div>
-          <p class="hint">
+          <p id="panel-discord-hint" class="hint">
             Each row maps one role ID to the text shown on the button or select option. Leave the
             display name empty to use the Discord role name; it never changes which role is
             assigned. Also grants adds extra role IDs when that row is clicked; granted roles are
@@ -221,8 +222,19 @@
             Unique keeps only one of these roles and does not support grants, and Add only never
             removes. The bot needs
             <strong>Manage Roles</strong>
-            and its highest role must be above every listed role. Role panels are Discord-only.
-            Leave the embed empty to use the default "Roles" embed.
+            and its highest role must be above every listed role. Leave the embed empty to use the
+            default "Roles" embed.
+          </p>
+          <p id="panel-fluxer-hint" class="hint" hidden>
+            Each row becomes a reaction role on Fluxer. Matching server custom emojis are chosen by
+            role name or display name; otherwise a fallback emoji is used and the legend is
+            generated in the message content. Also grants adds extra role IDs when that row is
+            reacted to; granted roles are added only. Toggle lets members pick any number, Unique
+            keeps only one of these roles and does not support grants, and Add only never removes.
+            Replies are not sent. The bot needs
+            <strong>Manage Roles</strong>
+            and its highest role must be above every listed role. Leave the embed empty to use the
+            default "Roles" embed.
           </p>
         </fieldset>
 

@@ -21,6 +21,10 @@ const attachmentsClear = document.querySelector("#attachmentsClear");
 const attachmentsSection = document.querySelector("#attachments-section");
 const attachmentsList = document.querySelector("#attachments-list");
 const placeholderField = document.querySelector("#placeholder-field");
+const layoutField = document.querySelector("#layout-field");
+const roleRepliesEl = document.querySelector("#role-replies");
+const panelDiscordHint = document.querySelector("#panel-discord-hint");
+const panelFluxerHint = document.querySelector("#panel-fluxer-hint");
 const messageField = document.querySelector("#message-field");
 const platformNote = document.querySelector("#platform-note");
 const previewContextEl = document.querySelector("#preview-context");
@@ -42,7 +46,6 @@ const MAX_REQUEST_SIZE = 25 * 1024 * 1024;
 const MAX_TOTAL_FILE_SIZE = MAX_REQUEST_SIZE - MAX_FILE_SIZE;
 const DISCORD_ID = /^\d{17,20}$/;
 const FLUXER_ID = /^\d{5,22}$/;
-const ROLE_ID = DISCORD_ID;
 const TEXT_KEYS = [
   "channel",
   "message",
@@ -221,10 +224,19 @@ const readRoleEntries = () => {
   });
 };
 
+const roleLabelPlaceholder = () => (isFluxer() ? "Use role name" : "Use Discord role name");
+
 const syncRoleLabelLimits = () => {
   if (!roleListEl) return;
-  const maxLabel = field("layout").value === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
-  for (const input of $$('[data-role-field="label"]', roleListEl)) input.maxLength = maxLabel;
+  const maxLabel =
+    !isFluxer() && field("layout").value === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
+  for (const input of $$('[data-role-field="label"]', roleListEl)) {
+    input.maxLength = maxLabel;
+    input.placeholder = roleLabelPlaceholder();
+  }
+  for (const input of $$('[data-role-field="id"]', roleListEl)) {
+    input.placeholder = isFluxer() ? "12345" : "123456789012345678";
+  }
 };
 
 const firstRoleField = (name = "id") => roleListEl?.querySelector(`[data-role-field="${name}"]`);
@@ -240,7 +252,7 @@ const createRoleRow = ({ id = "", label = "", grants = [] } = {}) => {
   idInput.inputMode = "numeric";
   idInput.autocomplete = "off";
   idInput.spellcheck = false;
-  idInput.placeholder = "123456789012345678";
+  idInput.placeholder = isFluxer() ? "12345" : "123456789012345678";
   idInput.dataset.roleField = "id";
   idInput.value = id;
   idInput.addEventListener("input", schedule);
@@ -251,7 +263,7 @@ const createRoleRow = ({ id = "", label = "", grants = [] } = {}) => {
   labelCaption.textContent = "Display name";
   const labelInput = node("input");
   labelInput.type = "text";
-  labelInput.placeholder = "Use Discord role name";
+  labelInput.placeholder = roleLabelPlaceholder();
   labelInput.dataset.roleField = "label";
   labelInput.value = label;
   labelInput.addEventListener("input", schedule);
@@ -359,14 +371,17 @@ const panelPayload = () => {
     const extra = entry.grants.filter((id) => id && id !== entry.id);
     if (extra.length > 0) grants[entry.id] = extra;
   }
+  const fluxer = isFluxer();
   const replies = {};
-  for (const [kind, id] of Object.entries({
-    added: "roleReplyAdded",
-    removed: "roleReplyRemoved",
-    already: "roleReplyAlready",
-  })) {
-    const text = field(id).value.trim();
-    if (text) replies[kind] = text;
+  if (!fluxer) {
+    for (const [kind, id] of Object.entries({
+      added: "roleReplyAdded",
+      removed: "roleReplyRemoved",
+      already: "roleReplyAlready",
+    })) {
+      const text = field(id).value.trim();
+      if (text) replies[kind] = text;
+    }
   }
   const data = {
     channelId: field("channel").value.trim(),
@@ -375,7 +390,7 @@ const panelPayload = () => {
     ...(Object.keys(replies).length ? { replies } : {}),
     ...(Object.keys(grants).length ? { grants } : {}),
     mode: field("mode").value,
-    layout: field("layout").value,
+    ...(fluxer ? {} : { layout: field("layout").value }),
   };
 
   const embed = buildEmbed();
@@ -386,7 +401,7 @@ const panelPayload = () => {
     data.embeds = [color === null ? DEFAULT_PANEL_EMBED : { ...DEFAULT_PANEL_EMBED, color }];
   }
 
-  if (data.layout === "select") {
+  if (!fluxer && data.layout === "select") {
     const placeholder = field("placeholder").value.trim();
     if (placeholder) data.placeholder = placeholder;
   }
@@ -547,9 +562,6 @@ const embedNode = (embed, color) => {
 
 const syncMode = () => {
   const fluxer = isFluxer();
-  const panelOption = field("type").querySelector('option[value="panel"]');
-  if (panelOption) panelOption.disabled = fluxer;
-  if (fluxer && isPanel()) field("type").value = "embed";
   platformNote.hidden = !fluxer;
 
   const panel = isPanel();
@@ -561,7 +573,11 @@ const syncMode = () => {
   panelSection.hidden = !panel;
   forumSection.hidden = !forum;
   attachmentsSection.hidden = panel || forum || editing;
-  placeholderField.hidden = !panel || field("layout").value !== "select";
+  roleRepliesEl.hidden = fluxer;
+  layoutField.hidden = fluxer;
+  panelDiscordHint.hidden = fluxer;
+  panelFluxerHint.hidden = !fluxer;
+  placeholderField.hidden = !panel || fluxer || field("layout").value !== "select";
   messageField.hidden = !editing;
   editLastButton.hidden = !lastMessage || lastMessage.platform !== platformValue();
 
@@ -569,6 +585,7 @@ const syncMode = () => {
   field("channel").pattern = idPattern;
   field("message").pattern = idPattern;
   previewContextEl.textContent = platformLabel() + " · dark";
+  syncRoleLabelLimits();
 
   if (forum) {
     editorTitle.textContent = "Forum post builder";
@@ -579,12 +596,16 @@ const syncMode = () => {
   } else if (editing) {
     editorTitle.textContent = panel ? "Edit role panel" : "Edit embed";
     editorDesc.textContent = panel
-      ? "Update the panel embed and components on an existing message."
+      ? fluxer
+        ? "Update the panel embed, roles and reactions on an existing message."
+        : "Update the panel embed and components on an existing message."
       : "Update an existing embed on a message you sent.";
   } else {
     editorTitle.textContent = panel ? "Role panel builder" : "Embed builder";
     editorDesc.textContent = panel
-      ? "Compose the panel embed, list the roles, then post it to a channel."
+      ? fluxer
+        ? "Compose the panel embed, list the roles, then post the reaction panel to a channel."
+        : "Compose the panel embed, list the roles, then post it to a channel."
       : "Compose a " + platformLabel() + " embed, check the preview, then send it to a channel.";
   }
 
@@ -613,6 +634,22 @@ const panelComponentsPreview = () => {
     const empty = node("div", "panel-empty");
     empty.textContent = "Add a role to preview the components.";
     wrap.append(empty);
+    return wrap;
+  }
+
+  if (isFluxer()) {
+    const grid = node("div", "panel-reactions");
+    const mode = field("mode").value;
+    const variant = mode === "add" ? " add" : mode === "unique" ? " unique" : "";
+    entries.forEach((entry, index) => {
+      const reaction = node("div", `panel-reaction${variant}`);
+      reaction.textContent = entry.label || entry.id || `Role ${index + 1}`;
+      reaction.title = entry.id;
+      grid.append(reaction);
+    });
+    const note = node("div", "panel-reaction-note");
+    note.textContent = "Matches server emojis by role or display name on send.";
+    wrap.append(grid, note);
     return wrap;
   }
 
@@ -834,11 +871,6 @@ const send = async () => {
   }
   invalidate("message", false);
 
-  if (panel && isFluxer()) {
-    note("Role panels are Discord-only.", "bad");
-    return;
-  }
-
   if (panel) {
     if (data.roles.length === 0) {
       note("Add at least one role ID.", "bad");
@@ -853,8 +885,8 @@ const send = async () => {
       note("Remove duplicate role IDs.", "bad");
       return;
     }
-    if (!data.roles.every((role) => ROLE_ID.test(role))) {
-      note("Role IDs must have 17 to 20 digits.", "bad");
+    if (!data.roles.every((role) => platformId().test(role))) {
+      note(`Role IDs must have ${idRange()} digits.`, "bad");
       firstRoleField()?.focus();
       return;
     }
@@ -868,8 +900,8 @@ const send = async () => {
         note("A role cannot grant itself.", "bad");
         return;
       }
-      if (!extra.every((id) => ROLE_ID.test(id))) {
-        note("Grant role IDs must have 17 to 20 digits.", "bad");
+      if (!extra.every((id) => platformId().test(id))) {
+        note(`Grant role IDs must have ${idRange()} digits.`, "bad");
         return;
       }
     }
@@ -877,7 +909,7 @@ const send = async () => {
       note("Grants are not supported with unique mode.", "bad");
       return;
     }
-    const maxLabel = data.layout === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
+    const maxLabel = !isFluxer() && data.layout === "select" ? MAX_SELECT_LABEL : MAX_BUTTON_LABEL;
     if (Object.values(data.labels ?? {}).some((label) => label.length > maxLabel)) {
       note(`Labels must be ${maxLabel} characters or fewer.`, "bad");
       firstRoleField("label")?.focus();
@@ -1102,7 +1134,6 @@ form.addEventListener("input", (event) => {
     invalidate("message", false);
   }
   if (id === "type" || id === "layout" || id === "action" || id === "platform") syncMode();
-  if (id === "layout") syncRoleLabelLimits();
   if (id === "color") field("colorHex").value = event.target.value;
   else if (id === "colorHex") {
     const color = normalizeHex(event.target.value);
