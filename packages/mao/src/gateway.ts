@@ -132,6 +132,7 @@ export class Gateway extends DurableObject<Env> {
   lastFluxerWelcome: LastOutcome | null = null;
   lastFluxerLevel: LastOutcome | null = null;
   lastFluxerReaction: LastOutcome | null = null;
+  bridgePausedUntil = 0; // DO rows-read limit hit; bridge work resumes after the UTC reset
 
   alarmWrites: Promise<void> = Promise.resolve();
 
@@ -297,8 +298,23 @@ export class Gateway extends DurableObject<Env> {
     }
 
     const sql = this.ctx.storage.sql;
-    if (pendingBridgeCatchUp("discord", sql).length > 0) this.catchUp("discord", false);
-    if (pendingBridgeCatchUp("fluxer", sql).length > 0) this.catchUp("fluxer", false);
+    if (now >= this.bridgePausedUntil) {
+      try {
+        if (pendingBridgeCatchUp("discord", sql).length > 0) this.catchUp("discord", false);
+        if (pendingBridgeCatchUp("fluxer", sql).length > 0) this.catchUp("fluxer", false);
+      } catch (error) {
+        this.pauseBridge(error);
+      }
+    }
+  }
+
+  pauseBridge(error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.includes("Exceeded allowed rows read")) return;
+    const reset = new Date();
+    reset.setUTCHours(24, 0, 0, 0);
+    this.bridgePausedUntil = Math.max(this.bridgePausedUntil, reset.getTime());
+    console.error("bridge paused until", new Date(this.bridgePausedUntil).toISOString());
   }
 
   scheduleAlarm(at: number): Promise<void> {
@@ -883,6 +899,7 @@ export class Gateway extends DurableObject<Env> {
         })
         .catch((error) => {
           this.setLastBridge(platform, "failed");
+          this.pauseBridge(error);
           console.error(
             platform === "discord" ? "bridge catch-up failed" : "fluxer bridge catch-up failed",
             error,
