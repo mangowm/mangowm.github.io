@@ -25,6 +25,8 @@ export function memorySql(): { sql: SqlStorage; db: DatabaseSync } {
         .all(...(bindings as (string | number | null | bigint | Uint8Array)[]));
       return {
         toArray: () => rows as Record<string, string | number | null>[],
+        rowsRead: rows.length,
+        rowsWritten: 0,
       };
     },
   } as unknown as SqlStorage;

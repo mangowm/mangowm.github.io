@@ -74,6 +74,7 @@ function pagedListResponse(messages: CatchUpMessage[], query: URLSearchParams): 
 
 function stubDiscordCatchUpFetch(options: {
   list: (channelId: string, query: URLSearchParams) => Response;
+  peerList?: (channelId: string, query: URLSearchParams) => Response;
   send?: (body: Record<string, unknown>) => Response | undefined;
 }): FetchCall[] {
   const calls: FetchCall[] = [];
@@ -95,6 +96,13 @@ function stubDiscordCatchUpFetch(options: {
         /^https:\/\/discord\.com\/api\/v10\/channels\/([^/]+)\/messages(?:\?(.*))?$/.exec(url);
       if (list) {
         return options.list(list[1], new URLSearchParams(list[2] ?? ""));
+      }
+
+      const peerList = /^https:\/\/fluxer\.test\/api\/channels\/([^/]+)\/messages(?:\?(.*))?$/.exec(
+        url,
+      );
+      if (peerList && options.peerList) {
+        return options.peerList(peerList[1], new URLSearchParams(peerList[2] ?? ""));
       }
 
       if (url === "https://fluxer.test/api/channels/223456789012345678/webhooks") {
@@ -258,7 +266,33 @@ describe("bridge catch-up", () => {
     });
   });
 
-  it("persists continuation after the page cap and resumes from the advanced cursor", async () => {
+  it("resyncs instead of replaying when the peer also has a gap", async () => {
+    const { sql } = memorySql();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const messages = [catchUpMessage("4001"), catchUpMessage("4002")];
+    recordCursor(sql, "discord", catchUpChannel, "4000");
+    recordCursor(sql, "fluxer", "223456789012345678", "5000");
+    stubDiscordCatchUpFetch({
+      list: (_channelId, query) => pagedListResponse(messages, query),
+      peerList: () =>
+        json([
+          {
+            id: "5002",
+            channel_id: "223456789012345678",
+            content: "peer message",
+            author: { username: "bob" },
+          },
+        ]),
+    });
+
+    const result = await catchUpBridgeDetailed("discord", catchUpEnv, sql, { now: 100_000 });
+    expect(result.relayed).toBe(0);
+    expect(cursorFor(sql, "discord", catchUpChannel)).toBe("4002");
+    expect(cursorFor(sql, "fluxer", "223456789012345678")).toBe("5002");
+    expect(pendingBridgeCatchUp("discord", sql)).toEqual([]);
+  });
+
+  it("persists continuation after the relay cap and resumes from the advanced cursor", async () => {
     const { sql } = memorySql();
     // System messages are ignored by the bridge, so catch-up advances the
     // cursor through pages without posting relay webhooks.
@@ -281,7 +315,9 @@ describe("bridge catch-up", () => {
       nextAttemptAt: 50_000 + CATCHUP_CONTINUATION_DELAY_MS,
       retryAfterMs: CATCHUP_CONTINUATION_DELAY_MS,
     });
-    expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3200");
+    // Progress is committed per item, so the cap leaves the cursor after the
+    // 25th relayed message - not at the end of a page.
+    expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3025");
     expect(pendingBridgeCatchUp("discord", sql)).toEqual([
       {
         platform: "discord",
@@ -301,18 +337,17 @@ describe("bridge catch-up", () => {
       nextAttemptAt: 51_000,
       retryAfterMs: 500,
     });
-    expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3200");
+    expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3025");
 
-    const next = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
-      now: 51_000,
-      maxPages: 2,
-    });
-    expect(next).toEqual({
-      relayed: 0,
-      pending: false,
-      nextAttemptAt: null,
-      retryAfterMs: null,
-    });
+    let now = 51_000;
+    for (let i = 0; i < 20; i += 1) {
+      const run = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
+        now,
+        maxPages: 2,
+      });
+      now += 1_000;
+      if (!run.pending) break;
+    }
     expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3205");
     expect(pendingBridgeCatchUp("discord", sql)).toEqual([]);
   });
