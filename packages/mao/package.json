@@ -19,6 +19,6 @@
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:",
-    "wrangler": "4.171.0"
+    "wrangler": "4.176.0"
   }
 }

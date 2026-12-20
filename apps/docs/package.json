@@ -15,12 +15,12 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
-    "@base-ui/react": "catalog:",
     "@mangowm/assets": "workspace:*",
-    "fumadocs-core": "^16.19.7",
-    "fumadocs-mdx": "^15.6.4",
-    "fumadocs-ui": "npm:@fumadocs/base-ui@^16.19.7",
-    "fumapress": "2.0.3",
+    "fumadocs-core": "^17.0.2",
+    "fumadocs-mdx": "^16.1.5",
+    "fumadocs-ui": "^17.0.2",
+    "fumapress": "2.2.0",
+    "lucide-react": "catalog:",
     "playwright": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

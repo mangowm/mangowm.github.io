@@ -22,12 +22,8 @@ const ogFonts = googleFonts([{ name: "Geist", weight: [400, 600, 800] }]);
 const docs = defineDocs({
   dir: "content",
   docs: {
-    async: true,
     schema: pageSchema,
     lastModified: true,
-    postprocess: {
-      includeProcessedMarkdown: true,
-    },
   },
   meta: {
     schema: metaSchema,

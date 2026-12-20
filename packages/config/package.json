@@ -18,7 +18,7 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
-    "typebox": "^1.4.7"
+    "typebox": "^1.4.10"
   },
   "devDependencies": {
     "@mangowm.github.io/tsconfig": "workspace:*",
