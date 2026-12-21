@@ -91,6 +91,9 @@ export function ensureBridge(sql: SqlStorage): void {
     "CREATE INDEX IF NOT EXISTS bridge_threads_peer_idx ON bridge_threads(peer_platform, peer_thread_id)",
   );
   sql.exec(
+    "CREATE INDEX IF NOT EXISTS bridge_threads_parent_idx ON bridge_threads(platform, parent_channel_id, created_at)",
+  );
+  sql.exec(
     "CREATE INDEX IF NOT EXISTS bridge_links_target_message_idx ON bridge_links(target, target_message_id)",
   );
   sql.exec(

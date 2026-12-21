@@ -37,6 +37,11 @@ describe("bridge link groups", () => {
       .toArray()
       .map((row) => row.name);
     expect(messageIndexes).toContain("bridge_link_messages_group_idx");
+    const threadIndexes = sql
+      .exec<{ name: string }>("PRAGMA index_list('bridge_threads')")
+      .toArray()
+      .map((row) => row.name);
+    expect(threadIndexes).toContain("bridge_threads_parent_idx");
   });
 
   it("stores a link group and resolves links from either platform id", () => {
