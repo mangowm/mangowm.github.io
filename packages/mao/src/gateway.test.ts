@@ -531,5 +531,12 @@ describe("gateway Fluxer dispatch", () => {
     expect(gateway.importLevels([["424242424242424242", 75]], "discord")).toBe(1);
     expect(gateway.exportLevels("fluxer")).toEqual([{ user_id: "424242424242424242", xp: 50 }]);
     expect(gateway.exportLevels("discord")).toEqual([{ user_id: "424242424242424242", xp: 75 }]);
+    expect(
+      sql
+        .exec<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM xp_buckets WHERE platform = 'discord' AND bucket = 0",
+        )
+        .toArray()[0]?.n,
+    ).toBe(1);
   });
 });

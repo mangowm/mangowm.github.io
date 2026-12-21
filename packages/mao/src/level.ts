@@ -2,6 +2,7 @@ import { cardAttachment, memberAvatarUrl, postCard } from "./card.ts";
 import { fluxerMediaBase } from "./fluxer.ts";
 import { roleChanges, tierFor, tiersFromEnv, type Tier, type TierEnv } from "./levelroles.ts";
 import type { MessagingEnv, Platform } from "./platform.ts";
+import { ensureRankSupport, moveRankBucket, rankFor, XP_BUCKET } from "./rankbuckets.ts";
 import { applyRole } from "./roles.ts";
 import { levelFromXp } from "./xp.ts";
 
@@ -114,11 +115,12 @@ export function ensureLevels(sql: SqlStorage): void {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'levels'",
     )
     .toArray()[0];
-  if (!table) {
-    sql.exec(LEVELS_TABLE);
-    return;
-  }
+  if (!table) sql.exec(LEVELS_TABLE);
+  else migrateLevels(sql);
+  ensureRankSupport(sql);
+}
 
+function migrateLevels(sql: SqlStorage): void {
   const columns = sql.exec<{ name: string; pk: number }>("PRAGMA table_info(levels)").toArray();
   if (!columns.some((column) => column.name === "last_reaction_at")) {
     sql.exec("ALTER TABLE levels ADD COLUMN last_reaction_at INTEGER NOT NULL DEFAULT 0");
@@ -425,23 +427,14 @@ function awardXp(
     column === "last_xp_at" ? now : 0,
     column === "last_reaction_at" ? now : 0,
   );
+  moveRankBucket(
+    sql,
+    platform,
+    row ? Math.floor(before / XP_BUCKET) : null,
+    Math.floor(after / XP_BUCKET),
+  );
 
   if (level <= levelFromXp(before)) return null;
 
   return { level, xp: after, rank: rankFor(sql, platform, after, userId) };
-}
-
-function rankFor(sql: SqlStorage, platform: Platform, xp: number, userId: string): number {
-  const row = sql
-    .exec<{ ahead: number }>(
-      `SELECT COUNT(*) AS ahead FROM levels
-       WHERE platform = ? AND (xp > ? OR (xp = ? AND user_id < ?))`,
-      platform,
-      xp,
-      xp,
-      userId,
-    )
-    .toArray()[0];
-
-  return Number(row?.ahead ?? 0) + 1;
 }

@@ -151,7 +151,7 @@ describe("bridge own-bot echo suppression", () => {
     };
 
     await expect(
-      catchUpBridgeDetailed("discord", catchUpEnv, sql, { now: 10_000 }),
+      catchUpBridgeDetailed("discord", catchUpEnv, sql, { now: 10_000, force: true }),
     ).resolves.toEqual({ relayed: 0, pending: false, nextAttemptAt: null, retryAfterMs: null });
     expect(cursorFor(sql, "discord", "123456789012345678")).toBe("200");
     expect(linkFor(sql, "discord", "200")).toBeNull();

@@ -15,12 +15,9 @@ import type {
   Platform,
 } from "./types.ts";
 import { compareMessageIds, isRecord } from "./util.ts";
-import { meteredSql, SqlMeter } from "./meter.ts";
 
-const MAX_PAGES = 2;
+const MAX_PAGES = 10;
 const PAGE_LIMIT = 100;
-const MAX_RELAYS_PER_RUN = 25;
-const CATCHUP_ROW_BUDGET = 50_000;
 const CATCHUP_MAX_AGE_MS = 15 * 60_000;
 const CATCHUP_SUCCESS = new Set(["relayed", "duplicate", "ignored", "empty"]);
 export const CATCHUP_CONTINUATION_DELAY_MS = 1_000;
@@ -156,13 +153,12 @@ export async function catchUpBridgeDetailed(
     return { relayed: 0, pending: false, nextAttemptAt: null, retryAfterMs: null };
   }
 
-  const meter = new SqlMeter();
-  const { sql: db, flush } = meteredSql(sql, "catchup.run", meter);
-  ensureBridge(db);
+  ensureBridge(sql);
 
   const now = options.now ?? Date.now();
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? MAX_PAGES));
   const force = options.force ?? false;
+
   let relayed = 0;
   let pending = false;
   let nextAttemptAt: number | null = null;
@@ -178,7 +174,7 @@ export async function catchUpBridgeDetailed(
     error: unknown,
     retryAfterMs: number | null = null,
   ): void => {
-    const at = saveCatchUpFailure(db, platform, channelId, now, attemptsBefore, retryAfterMs);
+    const at = saveCatchUpFailure(sql, platform, channelId, now, attemptsBefore, retryAfterMs);
     notePending(at);
     console.error("bridge catch-up failed", platform, channelId, error);
   };
@@ -188,7 +184,7 @@ export async function catchUpBridgeDetailed(
   // Both sides advanced means the timelines crossed; probe the peer once per channel.
   const peerNewestIfBehind = async (channelId: string): Promise<string | null> => {
     if (peerProbes.has(channelId)) return peerProbes.get(channelId) ?? null;
-    const peerCursor = cursorFor(db, peerPlatform, channelId);
+    const peerCursor = cursorFor(sql, peerPlatform, channelId);
     let newest: string | null = null;
     if (peerCursor) {
       try {
@@ -203,29 +199,29 @@ export async function catchUpBridgeDetailed(
     return newest;
   };
 
-  let capacity = MAX_RELAYS_PER_RUN;
-
   channel: for (const mapping of bridgeChannels(env)) {
     const channelId = platform === "discord" ? mapping.discord : mapping.fluxer;
     const peerChannelId = platform === "discord" ? mapping.fluxer : mapping.discord;
-    const meta = await channelMeta(env, db, platform, channelId);
+    const existing = catchUpStateFor(sql, platform, channelId);
+    // Alarm retries only channels with pending state; reconnects force a full sweep.
+    if (!force && !existing) continue;
+    const meta = await channelMeta(env, sql, platform, channelId);
     if (isForumChannel(meta)) continue;
-    const existing = catchUpStateFor(db, platform, channelId);
     if (existing && !force && existing.next_attempt_at > now) {
       notePending(existing.next_attempt_at);
       continue;
     }
 
     const attemptsBefore = existing?.attempts ?? 0;
-    const cursor = cursorFor(db, platform, channelId);
+    const cursor = cursorFor(sql, platform, channelId);
 
     // Start from the newest message on first sight instead of replaying history.
     if (!cursor) {
       try {
         const newest = await pageOf(platform, env, channelId, { limit: 1 }, now);
         const first = newest[0];
-        if (first) recordCursor(db, platform, channelId, first.id);
-        clearCatchUpState(db, platform, channelId);
+        if (first) recordCursor(sql, platform, channelId, first.id);
+        clearCatchUpState(sql, platform, channelId);
       } catch (error) {
         failChannel(channelId, attemptsBefore, error, pageRetryAfter(error));
       }
@@ -243,7 +239,7 @@ export async function catchUpBridgeDetailed(
       }
 
       if (batch.length === 0) {
-        clearCatchUpState(db, platform, channelId);
+        clearCatchUpState(sql, platform, channelId);
         continue channel;
       }
 
@@ -252,8 +248,8 @@ export async function catchUpBridgeDetailed(
       // Never replay a stale backlog over live traffic: resync to the newest instead.
       const age = messageAgeMs(ordered[0], now);
       if (age !== null && age > CATCHUP_MAX_AGE_MS) {
-        recordCursor(db, platform, channelId, ordered[ordered.length - 1].id);
-        clearCatchUpState(db, platform, channelId);
+        recordCursor(sql, platform, channelId, ordered[ordered.length - 1].id);
+        clearCatchUpState(sql, platform, channelId);
         console.warn("bridge catch-up resynced", platform, channelId);
         continue channel;
       }
@@ -261,10 +257,10 @@ export async function catchUpBridgeDetailed(
       // If the peer advanced too, the conversations crossed. Resync both sides.
       const peerNewest = await peerNewestIfBehind(peerChannelId);
       if (peerNewest) {
-        recordCursor(db, platform, channelId, ordered[ordered.length - 1].id);
-        recordCursor(db, peerPlatform, peerChannelId, peerNewest);
-        clearCatchUpState(db, platform, channelId);
-        clearCatchUpState(db, peerPlatform, peerChannelId);
+        recordCursor(sql, platform, channelId, ordered[ordered.length - 1].id);
+        recordCursor(sql, peerPlatform, peerChannelId, peerNewest);
+        clearCatchUpState(sql, platform, channelId);
+        clearCatchUpState(sql, peerPlatform, peerChannelId);
         console.warn("bridge catch-up resynced (diverged)", platform, channelId);
         continue channel;
       }
@@ -274,8 +270,8 @@ export async function catchUpBridgeDetailed(
         try {
           outcome =
             platform === "discord"
-              ? await relayDiscordCreate(item as DiscordBridgeMessage, env, db)
-              : await relayFluxerCreate(item as FluxerMessage, env, db);
+              ? await relayDiscordCreate(item as DiscordBridgeMessage, env, sql)
+              : await relayFluxerCreate(item as FluxerMessage, env, sql);
         } catch (error) {
           failChannel(channelId, attemptsBefore, error);
           continue channel;
@@ -288,29 +284,18 @@ export async function catchUpBridgeDetailed(
         if (outcome === "relayed") relayed += 1;
 
         // Commit per item so a failure never re-reads the batch.
-        recordCursor(db, platform, channelId, item.id);
-        capacity -= 1;
-        if (capacity <= 0 || meter.rowsRead("catchup.run") >= CATCHUP_ROW_BUDGET) {
-          const at = saveCatchUpContinuation(
-            db,
-            platform,
-            channelId,
-            now + CATCHUP_CONTINUATION_DELAY_MS,
-          );
-          notePending(at);
-          break channel;
-        }
+        recordCursor(sql, platform, channelId, item.id);
       }
 
       after = ordered[ordered.length - 1].id;
 
       if (batch.length < PAGE_LIMIT) {
-        clearCatchUpState(db, platform, channelId);
+        clearCatchUpState(sql, platform, channelId);
         continue channel;
       }
       if (page + 1 >= maxPages) {
         const at = saveCatchUpContinuation(
-          db,
+          sql,
           platform,
           channelId,
           now + CATCHUP_CONTINUATION_DELAY_MS,
@@ -320,9 +305,6 @@ export async function catchUpBridgeDetailed(
       }
     }
   }
-
-  flush();
-  recordRowUsage(sql, meter.rowsRead("catchup.run"), now);
 
   return {
     relayed,
@@ -394,26 +376,4 @@ function hasId(value: unknown): value is ListedMessage {
 function messageAgeMs(message: ListedMessage, now: number): number | null {
   const at = Date.parse(String(message.timestamp ?? ""));
   return Number.isNaN(at) ? null : now - at;
-}
-
-// Diagnostics must never break the bridge, even when storage is exhausted.
-function recordRowUsage(sql: SqlStorage, rows: number, now: number): void {
-  if (rows <= 0) return;
-  try {
-    const key = "bridge_rows:" + new Date(now).toISOString().slice(0, 10);
-    const previous = sql
-      .exec<{ value: string }>("SELECT value FROM bridge_meta WHERE key = ?", key)
-      .toArray()[0];
-    const before = Number(previous?.value ?? 0);
-    const total = (Number.isFinite(before) ? before : 0) + rows;
-    sql.exec(
-      `INSERT INTO bridge_meta (key, value) VALUES (?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      key,
-      String(total),
-    );
-    if (rows >= CATCHUP_ROW_BUDGET) {
-      console.warn("bridge catch-up row budget spent", rows, "day total", total);
-    }
-  } catch {}
 }

@@ -34,6 +34,7 @@ import {
 } from "./level.ts";
 import type { LevelRow } from "./levels-csv.ts";
 import { previewMessage, type PreviewMessage } from "./preview.ts";
+import { rebuildRankBuckets } from "./rankbuckets.ts";
 import { welcomeMember, type WelcomeMember } from "./welcome.ts";
 
 const DISCORD_GATEWAY = "wss://gateway.discord.gg";
@@ -195,6 +196,7 @@ export class Gateway extends DurableObject<Env> {
         xp,
       );
     }
+    rebuildRankBuckets(sql, platform);
 
     return rows.length;
   }
@@ -300,8 +302,12 @@ export class Gateway extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     if (now >= this.bridgePausedUntil) {
       try {
-        if (pendingBridgeCatchUp("discord", sql).length > 0) this.catchUp("discord", false);
-        if (pendingBridgeCatchUp("fluxer", sql).length > 0) this.catchUp("fluxer", false);
+        if (pendingBridgeCatchUp("discord", sql).some((item) => item.nextAttemptAt <= now)) {
+          this.catchUp("discord", false);
+        }
+        if (pendingBridgeCatchUp("fluxer", sql).some((item) => item.nextAttemptAt <= now)) {
+          this.catchUp("fluxer", false);
+        }
       } catch (error) {
         this.pauseBridge(error);
       }

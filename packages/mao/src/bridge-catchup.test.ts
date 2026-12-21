@@ -138,7 +138,10 @@ describe("bridge catch-up", () => {
       },
     });
 
-    const first = await catchUpBridgeDetailed("discord", catchUpEnv, sql, { now: 10_000 });
+    const first = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
+      now: 10_000,
+      force: true,
+    });
     expect(first).toEqual({
       relayed: 1,
       pending: true,
@@ -198,7 +201,10 @@ describe("bridge catch-up", () => {
 
     const listCalls = () => calls.filter((call) => call.url.includes("/messages")).length;
 
-    const first = await catchUpBridgeDetailed("discord", catchUpEnv, sql, { now: 500_000 });
+    const first = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
+      now: 500_000,
+      force: true,
+    });
     expect(first).toEqual({
       relayed: 0,
       pending: true,
@@ -252,7 +258,10 @@ describe("bridge catch-up", () => {
         }),
     });
 
-    const result = await catchUpBridgeDetailed("discord", catchUpEnv, sql, { now: 700_000 });
+    const result = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
+      now: 700_000,
+      force: true,
+    });
     expect(result).toEqual({
       relayed: 0,
       pending: true,
@@ -285,14 +294,36 @@ describe("bridge catch-up", () => {
         ]),
     });
 
-    const result = await catchUpBridgeDetailed("discord", catchUpEnv, sql, { now: 100_000 });
+    const result = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
+      now: 100_000,
+      force: true,
+    });
     expect(result.relayed).toBe(0);
     expect(cursorFor(sql, "discord", catchUpChannel)).toBe("4002");
     expect(cursorFor(sql, "fluxer", "223456789012345678")).toBe("5002");
     expect(pendingBridgeCatchUp("discord", sql)).toEqual([]);
   });
 
-  it("persists continuation after the relay cap and resumes from the advanced cursor", async () => {
+  it("skips idle channels when not forcing a full sweep", async () => {
+    const { sql } = memorySql();
+    recordCursor(sql, "discord", catchUpChannel, "1000");
+    const calls = stubDiscordCatchUpFetch({
+      list: () => {
+        throw new Error("must not list an idle channel");
+      },
+    });
+
+    const result = await catchUpBridgeDetailed("discord", catchUpEnv, sql, { now: 10_000 });
+    expect(result).toEqual({
+      relayed: 0,
+      pending: false,
+      nextAttemptAt: null,
+      retryAfterMs: null,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("persists continuation after paging and resumes from the advanced cursor", async () => {
     const { sql } = memorySql();
     // System messages are ignored by the bridge, so catch-up advances the
     // cursor through pages without posting relay webhooks.
@@ -308,6 +339,7 @@ describe("bridge catch-up", () => {
     const first = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
       now: 50_000,
       maxPages: 2,
+      force: true,
     });
     expect(first).toEqual({
       relayed: 0,
@@ -315,9 +347,7 @@ describe("bridge catch-up", () => {
       nextAttemptAt: 50_000 + CATCHUP_CONTINUATION_DELAY_MS,
       retryAfterMs: CATCHUP_CONTINUATION_DELAY_MS,
     });
-    // Progress is committed per item, so the cap leaves the cursor after the
-    // 25th relayed message - not at the end of a page.
-    expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3025");
+    expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3200");
     expect(pendingBridgeCatchUp("discord", sql)).toEqual([
       {
         platform: "discord",
@@ -337,17 +367,18 @@ describe("bridge catch-up", () => {
       nextAttemptAt: 51_000,
       retryAfterMs: 500,
     });
-    expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3025");
+    expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3200");
 
-    let now = 51_000;
-    for (let i = 0; i < 20; i += 1) {
-      const run = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
-        now,
-        maxPages: 2,
-      });
-      now += 1_000;
-      if (!run.pending) break;
-    }
+    const next = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
+      now: 51_000,
+      maxPages: 2,
+    });
+    expect(next).toEqual({
+      relayed: 0,
+      pending: false,
+      nextAttemptAt: null,
+      retryAfterMs: null,
+    });
     expect(cursorFor(sql, "discord", catchUpChannel)).toBe("3205");
     expect(pendingBridgeCatchUp("discord", sql)).toEqual([]);
   });
@@ -363,7 +394,10 @@ describe("bridge catch-up", () => {
         fail ? new Response("down", { status: 500 }) : pagedListResponse(messages, query),
     });
 
-    const failure = await catchUpBridgeDetailed("discord", catchUpEnv, sql, { now: 800_000 });
+    const failure = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
+      now: 800_000,
+      force: true,
+    });
     expect(failure.pending).toBe(true);
     expect(pendingBridgeCatchUp("discord", sql)).toHaveLength(1);
 
@@ -394,7 +428,10 @@ describe("bridge catch-up", () => {
 
     let now = 900_000;
     for (let attempt = 1; attempt <= 4; attempt += 1) {
-      const result = await catchUpBridgeDetailed("discord", catchUpEnv, sql, { now });
+      const result = await catchUpBridgeDetailed("discord", catchUpEnv, sql, {
+        now,
+        force: attempt === 1,
+      });
       expect(result.relayed).toBe(0);
       expect(result.pending).toBe(true);
       expect(result.nextAttemptAt).not.toBeNull();

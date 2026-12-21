@@ -204,8 +204,13 @@ export function finalizeLink(
     webhook?.token ?? null,
     linkGroup,
   );
-  sql.exec("DELETE FROM bridge_link_messages WHERE link_group = ?", linkGroup);
-  mapLinkMessage(sql, link.source, link.sourceId, linkGroup);
+  sql.exec(
+    `DELETE FROM bridge_link_messages
+     WHERE link_group = ? AND NOT (platform = ? AND message_id = ?)`,
+    linkGroup,
+    link.source,
+    link.sourceId,
+  );
   if (targetMessageId) mapLinkMessage(sql, link.target, targetMessageId, linkGroup);
 
   return { ...link, targetMessageId, webhook, status: "active" };
