@@ -24,6 +24,16 @@ beforeEach(prepareBridgeTest);
 afterEach(resetBridgeTest);
 
 describe("bridge link groups", () => {
+  it("indexes target message lookups", () => {
+    const { sql } = memorySql();
+    ensureBridge(sql);
+    const indexes = sql
+      .exec<{ name: string }>("PRAGMA index_list('bridge_links')")
+      .toArray()
+      .map((row) => row.name);
+    expect(indexes).toContain("bridge_links_target_message_idx");
+  });
+
   it("stores a link group and resolves links from either platform id", () => {
     const { sql } = memorySql();
     saveLink(sql, "discord", "100", "fluxer", "200", "300", {

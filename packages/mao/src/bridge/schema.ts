@@ -90,6 +90,9 @@ export function ensureBridge(sql: SqlStorage): void {
   sql.exec(
     "CREATE INDEX IF NOT EXISTS bridge_threads_peer_idx ON bridge_threads(peer_platform, peer_thread_id)",
   );
+  sql.exec(
+    "CREATE INDEX IF NOT EXISTS bridge_links_target_message_idx ON bridge_links(target, target_message_id)",
+  );
 
   const version = sql
     .exec<{ value: string }>("SELECT value FROM bridge_meta WHERE key = 'schema_version'")
