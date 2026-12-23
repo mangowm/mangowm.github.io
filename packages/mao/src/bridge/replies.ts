@@ -90,10 +90,6 @@ export function resolveDiscordReplyTarget(
   return null;
 }
 
-export function fluxerAuthorHeader(message: FluxerMessage): string {
-  return `-# ${sanitizeReplyText(fluxerName(message))}`;
-}
-
 export async function fluxerReplyHeader(
   message: FluxerMessage,
   refId: string,

@@ -376,7 +376,7 @@ describe("bridge edits", () => {
     );
     expect(patch).toBeTruthy();
     expect(jsonBody(patch?.init)).toEqual({
-      content: "-# bob\nedited reply",
+      embeds: [{ author: { name: "bob" }, color: 0x5865f2, description: "edited reply" }],
       allowed_mentions: { parse: [] },
     });
     expect(calls.some((call) => call.url.includes("/webhooks/"))).toBe(false);
@@ -423,7 +423,9 @@ describe("bridge edits", () => {
     expect(patch?.init?.body).toBeInstanceOf(FormData);
     const body = patch?.init?.body as FormData;
     const payload = JSON.parse(body.get("payload_json") as string) as Record<string, unknown>;
-    expect(payload.content).toBe("-# bob\nwith file");
+    expect(payload.embeds).toEqual([
+      { author: { name: "bob" }, color: 0x5865f2, description: "with file" },
+    ]);
     expect(payload.attachments).toEqual([{ id: 0, filename: "photo.png" }]);
     expect((body.get("files[0]") as File).name).toBe("photo.png");
   });

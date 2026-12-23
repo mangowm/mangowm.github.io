@@ -276,9 +276,11 @@ describe("bridge reply handling", () => {
     expect(jsonBody(botPosts[0].init).message_reference).toEqual({ message_id: "7702" });
     expect(jsonBody(botPosts[0].init).allowed_mentions).toEqual({
       parse: [],
-      replied_user: false,
+      replied_user: true,
     });
-    expect(jsonBody(botPosts[0].init).content).toContain("-# bob");
+    expect(jsonBody(botPosts[0].init).embeds).toEqual([
+      { author: { name: "bob" }, color: 0x5865f2, description: "answer 7703" },
+    ]);
     expect(jsonBody(botPosts[1].init).message_reference).toEqual({ message_id: "7801" });
     expect(linkFor(sql, "fluxer", "7703")).toMatchObject({
       targetMessageId: "discord-bot-created-1",

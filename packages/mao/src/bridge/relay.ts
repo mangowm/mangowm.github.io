@@ -39,7 +39,6 @@ import {
 import { channelLockKey, linkGroupLockKey, withBridgeLock } from "./locks.ts";
 import { formatBridgeMentions } from "./mentions.ts";
 import {
-  fluxerAuthorHeader,
   fluxerReplyHeader,
   resolveDiscordReplyTarget,
   resolveFluxerReplyTarget,
@@ -413,7 +412,7 @@ export async function relayFluxerUpdate(
 
     if (!link.webhook) {
       const payload: Record<string, unknown> = {
-        content: botReplyContent(message, content, skipped),
+        embeds: [await botReplyEmbed(env, message, content, skipped)],
         allowed_mentions: { parse: [] },
       };
       if (attachmentsProvided) payload.attachments = discordAttachmentRequests(files);
@@ -491,12 +490,10 @@ async function sendBotReply(
   relay: { content: string; files: BridgeFile[]; skipped: number },
 ): Promise<string | null> {
   const payload: Record<string, unknown> = {
-    allowed_mentions: { parse: [], replied_user: false },
+    allowed_mentions: { parse: [], replied_user: true },
     message_reference: { message_id: target.messageId },
+    embeds: [await botReplyEmbed(env, message, relay.content, relay.skipped)],
   };
-
-  const content = botReplyContent(message, relay.content, relay.skipped);
-  if (content) payload.content = content;
   if (relay.files.length > 0) payload.attachments = discordAttachmentRequests(relay.files);
 
   const response =
@@ -514,13 +511,32 @@ async function sendBotReply(
   return created.id;
 }
 
-function botReplyContent(message: FluxerMessage, content: string, skipped: number): string {
-  return composeMessageContent({
-    limit: DISCORD_MESSAGE_LIMIT,
+const BRIDGE_EMBED_COLOR = 0x5865f2;
+const DISCORD_EMBED_DESCRIPTION_LIMIT = 4_096;
+
+async function botReplyEmbed(
+  env: BridgeEnv,
+  message: FluxerMessage,
+  content: string,
+  skipped: number,
+): Promise<Record<string, unknown>> {
+  const author: Record<string, unknown> = { name: fluxerName(message) };
+  if (message.author?.id) {
+    const avatar = fluxerAvatar(message, env, await fluxerMediaBase(env));
+    if (avatar) author.icon_url = avatar;
+  }
+
+  const description = composeMessageContent({
+    limit: DISCORD_EMBED_DESCRIPTION_LIMIT,
     content,
-    header: fluxerAuthorHeader(message),
     skipped,
   });
+
+  return {
+    author,
+    color: BRIDGE_EMBED_COLOR,
+    ...(description ? { description } : {}),
+  };
 }
 
 function canQuoteInstead(status: number): boolean {

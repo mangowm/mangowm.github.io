@@ -1251,7 +1251,9 @@ describe("bridge in-thread message relays", () => {
     expect(post).toBeTruthy();
     const body = jsonBody(post?.init);
     expect(body.message_reference).toEqual({ message_id: "9602" });
-    expect(body.content).toContain("thread answer");
+    expect(body.embeds).toEqual([
+      { author: { name: "bob" }, color: 0x5865f2, description: "thread answer" },
+    ]);
   });
 
   it("resolves replies within the same target thread and rejects cross-channel replies", async () => {
