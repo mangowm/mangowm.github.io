@@ -80,6 +80,8 @@ export function stubBridgeFetch(
     failDiscordSend?: boolean;
     fluxerSend?: (body: Record<string, unknown>, attempt: number) => Response | undefined;
     discordSend?: (body: Record<string, unknown>, attempt: number) => Response | undefined;
+    discordBotSend?: (body: Record<string, unknown>, attempt: number) => Response | undefined;
+    discordBotEdit?: (body: Record<string, unknown>) => Response | undefined;
     fluxerMessage?: (channelId: string, messageId: string) => Response | undefined;
     fluxerWebhookCreate?: (attempt: number) => Response | undefined;
     customFetch?: (
@@ -92,6 +94,7 @@ export function stubBridgeFetch(
   const calls: FetchCall[] = [];
   let fluxerSendAttempts = 0;
   let discordSendAttempts = 0;
+  let discordBotSendAttempts = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -134,6 +137,25 @@ export function stubBridgeFetch(
         const custom = options.discordSend?.(jsonBody(init), discordSendAttempts);
         if (custom) return custom;
         return json({ id: "discord-created" });
+      }
+      if (
+        /^https:\/\/discord\.com\/api\/v10\/channels\/[^/]+\/messages$/.test(url) &&
+        init?.method === "POST"
+      ) {
+        discordBotSendAttempts += 1;
+        const body = init.body instanceof FormData ? multipartBody(init).payload : jsonBody(init);
+        const custom = options.discordBotSend?.(body, discordBotSendAttempts);
+        if (custom) return custom;
+        return json({ id: `discord-bot-created-${discordBotSendAttempts}` });
+      }
+      if (
+        /^https:\/\/discord\.com\/api\/v10\/channels\/[^/]+\/messages\/[^/]+$/.test(url) &&
+        init?.method === "PATCH"
+      ) {
+        const body = init.body instanceof FormData ? multipartBody(init).payload : jsonBody(init);
+        const custom = options.discordBotEdit?.(body);
+        if (custom) return custom;
+        return json({ id: "discord-bot-edited" });
       }
       if (
         /^https:\/\/discord\.com\/api\/v10\/channels\/[^/]+\/messages\/[^/]+$/.test(url) &&

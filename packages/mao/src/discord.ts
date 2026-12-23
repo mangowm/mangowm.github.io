@@ -262,6 +262,19 @@ export function edit(
   });
 }
 
+export function editFiles(
+  env: DiscordEnv,
+  channelId: string,
+  messageId: string,
+  body: unknown,
+  files: readonly DiscordFile[],
+): Promise<Response> {
+  return call(env, `/channels/${channelId}/messages/${messageId}`, {
+    method: "PATCH",
+    body: form(body, files),
+  });
+}
+
 export function editOriginal(
   env: DiscordEnv,
   applicationId: string,

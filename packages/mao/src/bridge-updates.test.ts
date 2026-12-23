@@ -350,6 +350,106 @@ describe("bridge edits", () => {
     expect(file?.size).toBe(4);
   });
 
+  it("edits a bot-sent Discord reply through the channel message endpoint", async () => {
+    const { sql } = memorySql();
+    saveLink(sql, "fluxer", "8401", "discord", "123456789012345678", "8402");
+    const calls = stubBridgeFetch();
+
+    await expect(
+      relayFluxerUpdate(
+        {
+          id: "8401",
+          channel_id: "223456789012345678",
+          content: "edited reply",
+          author: { username: "bob" },
+          message_reference: { message_id: "unknown" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("edited");
+
+    const patch = calls.find(
+      (call) =>
+        call.init?.method === "PATCH" &&
+        call.url === "https://discord.com/api/v10/channels/123456789012345678/messages/8402",
+    );
+    expect(patch).toBeTruthy();
+    expect(jsonBody(patch?.init)).toEqual({
+      content: "-# bob\nedited reply",
+      allowed_mentions: { parse: [] },
+    });
+    expect(calls.some((call) => call.url.includes("/webhooks/"))).toBe(false);
+  });
+
+  it("uploads attachments when editing a bot-sent Discord reply", async () => {
+    const { sql } = memorySql();
+    saveLink(sql, "fluxer", "8501", "discord", "123456789012345678", "8502");
+    const calls = stubBridgeFetch({
+      customFetch: (url) =>
+        url === "https://cdn.example/photo.png"
+          ? new Response(new Uint8Array([1, 2, 3, 4]), {
+              headers: { "content-length": "4" },
+            })
+          : undefined,
+    });
+
+    await expect(
+      relayFluxerUpdate(
+        {
+          id: "8501",
+          channel_id: "223456789012345678",
+          content: "with file",
+          author: { username: "bob" },
+          attachments: [
+            {
+              url: "https://cdn.example/photo.png",
+              filename: "photo.png",
+              content_type: "image/png",
+              size: 4,
+            },
+          ],
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("edited");
+
+    const patch = calls.find(
+      (call) =>
+        call.init?.method === "PATCH" &&
+        call.url === "https://discord.com/api/v10/channels/123456789012345678/messages/8502",
+    );
+    expect(patch?.init?.body).toBeInstanceOf(FormData);
+    const body = patch?.init?.body as FormData;
+    const payload = JSON.parse(body.get("payload_json") as string) as Record<string, unknown>;
+    expect(payload.content).toBe("-# bob\nwith file");
+    expect(payload.attachments).toEqual([{ id: 0, filename: "photo.png" }]);
+    expect((body.get("files[0]") as File).name).toBe("photo.png");
+  });
+
+  it("drops the link when a bot-sent Discord copy no longer exists", async () => {
+    const { sql } = memorySql();
+    saveLink(sql, "fluxer", "8601", "discord", "123456789012345678", "8602");
+    stubBridgeFetch({
+      discordBotEdit: () => json({ code: "UNKNOWN_MESSAGE", message: "Unknown Message" }, 404),
+    });
+
+    await expect(
+      relayFluxerUpdate(
+        {
+          id: "8601",
+          channel_id: "223456789012345678",
+          content: "gone",
+          author: { username: "bob" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("missing");
+    expect(linkFor(sql, "fluxer", "8601")).toBeNull();
+  });
+
   it("keeps attachment omission notes on edits in both directions", async () => {
     const { sql } = memorySql();
     saveLink(sql, "discord", "3401", "fluxer", "223456789012345678", "3402", {

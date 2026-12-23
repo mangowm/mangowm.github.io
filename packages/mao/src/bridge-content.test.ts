@@ -241,7 +241,7 @@ describe("bridge reply handling", () => {
     );
   });
 
-  it("falls back gracefully when fetching a replied Fluxer message fails", async () => {
+  it("sends bridged Fluxer replies through the bot and quotes unbridged ones", async () => {
     const { sql } = memorySql();
     const calls = stubBridgeFetch();
     saveLink(sql, "fluxer", "7701", "discord", "123456789012345678", "7702", {
@@ -267,14 +267,78 @@ describe("bridge reply handling", () => {
     await expect(relay("7704", "unknown")).resolves.toBe("relayed");
     await expect(relay("7705", "7802")).resolves.toBe("relayed");
 
+    const botPosts = calls.filter(
+      (call) =>
+        call.url === "https://discord.com/api/v10/channels/123456789012345678/messages" &&
+        call.init?.method === "POST",
+    );
+    expect(botPosts).toHaveLength(2);
+    expect(jsonBody(botPosts[0].init).message_reference).toEqual({ message_id: "7702" });
+    expect(jsonBody(botPosts[0].init).allowed_mentions).toEqual({
+      parse: [],
+      replied_user: false,
+    });
+    expect(jsonBody(botPosts[0].init).content).toContain("-# bob");
+    expect(jsonBody(botPosts[1].init).message_reference).toEqual({ message_id: "7801" });
+    expect(linkFor(sql, "fluxer", "7703")).toMatchObject({
+      targetMessageId: "discord-bot-created-1",
+      webhook: null,
+    });
+    expect(linkFor(sql, "fluxer", "7705")).toMatchObject({
+      targetMessageId: "discord-bot-created-2",
+      webhook: null,
+    });
+
     const sends = sendCalls(calls);
-    expect(sends).toHaveLength(3);
-    for (const call of sends) {
-      expect(jsonBody(call.init).allowed_mentions).toEqual({ parse: [] });
-    }
-    expect(jsonBody(sends[0].init).content).toContain("Replying to *original message*");
-    expect(jsonBody(sends[1].init).content).toContain("-# Unbridged message");
-    expect(jsonBody(sends[2].init).content).toContain("Replying to *original message*");
+    expect(sends).toHaveLength(1);
+    expect(jsonBody(sends[0].init).allowed_mentions).toEqual({ parse: [] });
+    expect(jsonBody(sends[0].init).content).toContain("-# Unbridged message");
+  });
+
+  it("falls back to the webhook quote when Discord rejects the bot reply", async () => {
+    const { sql } = memorySql();
+    saveLink(sql, "fluxer", "7901", "discord", "123456789012345678", "7902", {
+      id: "discord-hook",
+      token: "discord-secret",
+    });
+    const calls = stubBridgeFetch({
+      discordBotSend: () => json({ code: "UNKNOWN_MESSAGE", message: "Unknown Message" }, 400),
+      fluxerMessage: (_channelId, messageId) =>
+        messageId === "7903"
+          ? json({
+              id: "7903",
+              channel_id: "223456789012345678",
+              guild_id: "999",
+              author: { username: "carol" },
+              content: "the original words",
+            })
+          : undefined,
+    });
+
+    await expect(
+      relayFluxerCreate(
+        {
+          id: "7904",
+          channel_id: "223456789012345678",
+          content: "my answer",
+          author: { username: "bob" },
+          message_reference: { message_id: "7903" },
+        },
+        env,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    const sends = sendCalls(calls);
+    expect(sends).toHaveLength(1);
+    const body = jsonBody(sends[0].init);
+    expect(body.message_reference).toBeUndefined();
+    expect(body.content).toContain("Replying to carol:");
+    expect(body.content).toContain("my answer");
+    expect(linkFor(sql, "fluxer", "7904")).toMatchObject({
+      status: "active",
+      webhook: { id: "discord-hook", token: "discord-secret" },
+    });
   });
 });
 

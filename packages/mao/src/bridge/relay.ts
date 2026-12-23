@@ -1,6 +1,10 @@
 import {
   deleteMessage as deleteDiscordMessage,
+  edit as editDiscordMessage,
+  editFiles as editDiscordMessageFiles,
   editWebhookMessage as editDiscordWebhookMessage,
+  post as postDiscordMessage,
+  postFiles as postDiscordMessageFiles,
 } from "../discord.ts";
 import {
   deleteMessage as deleteFluxerMessage,
@@ -34,7 +38,13 @@ import {
 } from "./links.ts";
 import { channelLockKey, linkGroupLockKey, withBridgeLock } from "./locks.ts";
 import { formatBridgeMentions } from "./mentions.ts";
-import { fluxerReplyHeader, resolveFluxerReplyTarget, UNBRIDGED_REPLY_LINE } from "./replies.ts";
+import {
+  fluxerAuthorHeader,
+  fluxerReplyHeader,
+  resolveDiscordReplyTarget,
+  resolveFluxerReplyTarget,
+  UNBRIDGED_REPLY_LINE,
+} from "./replies.ts";
 import { ensureBridge } from "./schema.ts";
 import { mappingForChannel, resolveBridgeContext, threadFor } from "./threads.ts";
 import type {
@@ -48,7 +58,6 @@ import type {
 import {
   deleteWebhookMessage,
   discordWebhook,
-  discordWebhookForChannel,
   executeRelay,
   fluxerWebhook,
   fluxerWebhookForChannel,
@@ -235,6 +244,30 @@ export async function relayFluxerCreate(
           }
         }
 
+        const replyId = message.message_reference?.message_id;
+        const replyTarget = replyId
+          ? resolveDiscordReplyTarget(sql, replyId, context.mapping, {
+              sourceChannelId: channelId,
+              targetChannelId: context.targetChannelId,
+            })
+          : null;
+
+        if (replyTarget) {
+          const repliedId = await sendBotReply(
+            env,
+            { channelId: context.targetChannelId, messageId: replyTarget.messageId },
+            message,
+            { content, files, skipped },
+          );
+          if (repliedId) {
+            if (!finalizeLink(sql, linkGroup, repliedId, null)) {
+              throw new Error("bridge link reservation expired");
+            }
+            recordCursor(sql, "fluxer", channelId, message.id);
+            return "relayed";
+          }
+        }
+
         const webhook = await discordWebhook(env, sql, context.mapping);
         if (!webhook) return "no-webhook";
 
@@ -243,7 +276,6 @@ export async function relayFluxerCreate(
           username: fluxerName(message),
         };
 
-        const replyId = message.message_reference?.message_id;
         const replyHeader = replyId
           ? await fluxerReplyHeader(message, replyId, env, sql, context.mapping, {
               sourceChannelId: channelId,
@@ -257,13 +289,7 @@ export async function relayFluxerCreate(
           skipped,
         });
         if (clipped) payload.content = clipped;
-        if (files.length > 0) {
-          payload.attachments = files.map((file, id) => ({
-            id,
-            filename: file.filename,
-            ...(file.description ? { description: file.description } : {}),
-          }));
-        }
+        if (files.length > 0) payload.attachments = discordAttachmentRequests(files);
 
         const avatar = message.author?.id
           ? fluxerAvatar(message, env, await fluxerMediaBase(env))
@@ -377,11 +403,42 @@ export async function relayFluxerUpdate(
     const link = linkFor(sql, "fluxer", message.id);
     if (!link || link.status !== "active" || link.target !== "discord") return "unmapped";
 
+    const content = formatBridgeMentions(message.content ?? "", message);
+    let files: BridgeFile[] = [];
+    let skipped = 0;
+    const attachmentsProvided = message.attachments !== undefined && message.attachments !== null;
+    if (attachmentsProvided) {
+      ({ files, skipped } = await downloadFiles(message.attachments, "discord"));
+    }
+
+    if (!link.webhook) {
+      const payload: Record<string, unknown> = {
+        content: botReplyContent(message, content, skipped),
+        allowed_mentions: { parse: [] },
+      };
+      if (attachmentsProvided) payload.attachments = discordAttachmentRequests(files);
+
+      const response =
+        files.length > 0
+          ? await editDiscordMessageFiles(
+              env,
+              link.targetChannelId,
+              link.targetMessageId,
+              payload,
+              files,
+            )
+          : await editDiscordMessage(env, link.targetChannelId, link.targetMessageId, payload);
+      if (response.status === 404) {
+        deleteLink(sql, "fluxer", message.id);
+        return "missing";
+      }
+      if (!response.ok) throw new Error(`discord edit ${response.status}`);
+      return "edited";
+    }
+
     const targetThread = threadFor(sql, link.target, link.targetChannelId);
     const threadId = targetThread ? link.targetChannelId : undefined;
-    const webhookChannelId = targetThread?.parentChannelId ?? link.targetChannelId;
-    const webhook = link.webhook ?? (await discordWebhookForChannel(env, sql, webhookChannelId));
-    if (!webhook) return "no-webhook";
+    const webhook = link.webhook;
 
     const mapping = mappingForChannel(env, sql, "fluxer", message.channel_id ?? "") ??
       mappingForChannel(env, sql, "discord", link.targetChannelId) ?? {
@@ -389,13 +446,6 @@ export async function relayFluxerUpdate(
         fluxer: message.channel_id ?? "",
       };
     const sourceChannelId = message.channel_id ?? targetThread?.peerThreadId ?? mapping.fluxer;
-
-    const content = formatBridgeMentions(message.content ?? "", message);
-    let files: BridgeFile[] = [];
-    let skipped = 0;
-    if (message.attachments !== undefined && message.attachments !== null) {
-      ({ files, skipped } = await downloadFiles(message.attachments, "discord"));
-    }
 
     const replyId = message.message_reference?.message_id;
     const replyHeader = replyId
@@ -415,13 +465,7 @@ export async function relayFluxerUpdate(
       content: clipped,
       allowed_mentions: { parse: [] },
     };
-    if (message.attachments !== undefined && message.attachments !== null) {
-      payload.attachments = files.map((file, id) => ({
-        id,
-        filename: file.filename,
-        ...(file.description ? { description: file.description } : {}),
-      }));
-    }
+    if (attachmentsProvided) payload.attachments = discordAttachmentRequests(files);
 
     const response = await editDiscordWebhookMessage(
       env,
@@ -438,6 +482,63 @@ export async function relayFluxerUpdate(
     if (!response.ok) throw new Error(`discord edit ${response.status}`);
     return "edited";
   });
+}
+
+async function sendBotReply(
+  env: BridgeEnv,
+  target: { channelId: string; messageId: string },
+  message: FluxerMessage,
+  relay: { content: string; files: BridgeFile[]; skipped: number },
+): Promise<string | null> {
+  const payload: Record<string, unknown> = {
+    allowed_mentions: { parse: [], replied_user: false },
+    message_reference: { message_id: target.messageId },
+  };
+
+  const content = botReplyContent(message, relay.content, relay.skipped);
+  if (content) payload.content = content;
+  if (relay.files.length > 0) payload.attachments = discordAttachmentRequests(relay.files);
+
+  const response =
+    relay.files.length > 0
+      ? await postDiscordMessageFiles(env, target.channelId, payload, relay.files)
+      : await postDiscordMessage(env, target.channelId, payload);
+
+  if (!response.ok) {
+    if (canQuoteInstead(response.status)) return null;
+    throw new Error(`discord reply ${response.status}`);
+  }
+
+  const created = (await response.json()) as { id?: unknown };
+  if (typeof created.id !== "string") throw new Error("discord reply returned no message id");
+  return created.id;
+}
+
+function botReplyContent(message: FluxerMessage, content: string, skipped: number): string {
+  return composeMessageContent({
+    limit: DISCORD_MESSAGE_LIMIT,
+    content,
+    header: fluxerAuthorHeader(message),
+    skipped,
+  });
+}
+
+function canQuoteInstead(status: number): boolean {
+  return status === 400 || status === 403 || status === 404 || status === 422;
+}
+
+type DiscordAttachmentRequest = {
+  id: number;
+  filename: string;
+  description?: string;
+};
+
+function discordAttachmentRequests(files: BridgeFile[]): DiscordAttachmentRequest[] {
+  return files.map((file, id) => ({
+    id,
+    filename: file.filename,
+    ...(file.description ? { description: file.description } : {}),
+  }));
 }
 
 function isOwnBotMessage(

@@ -1214,6 +1214,46 @@ describe("bridge in-thread message relays", () => {
     });
   });
 
+  it("sends a true Discord reply for a Fluxer thread reply to a bridged message", async () => {
+    const { sql } = memorySql();
+    saveThreadPairFixture(sql);
+    saveLink(
+      sql,
+      "discord",
+      "9602",
+      "fluxer",
+      "9501",
+      "9601",
+      { id: "fluxer-hook", token: "fluxer-secret" },
+      "9001",
+    );
+    const calls = stubBridgeFetch();
+
+    await expect(
+      relayFluxerCreate(
+        {
+          id: "9603",
+          channel_id: "9501",
+          content: "thread answer",
+          author: { username: "bob" },
+          message_reference: { message_id: "9601" },
+        },
+        threadEnv,
+        sql,
+      ),
+    ).resolves.toBe("relayed");
+
+    const post = calls.find(
+      (call) =>
+        call.url === "https://discord.com/api/v10/channels/9001/messages" &&
+        call.init?.method === "POST",
+    );
+    expect(post).toBeTruthy();
+    const body = jsonBody(post?.init);
+    expect(body.message_reference).toEqual({ message_id: "9602" });
+    expect(body.content).toContain("thread answer");
+  });
+
   it("resolves replies within the same target thread and rejects cross-channel replies", async () => {
     const { sql } = memorySql();
     saveThreadPairFixture(sql);
