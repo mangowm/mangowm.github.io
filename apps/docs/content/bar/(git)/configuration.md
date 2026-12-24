@@ -15,18 +15,18 @@ profile syntax and examples.
 
 ## Bar Options
 
-| Option                       | Type     | Default | Description                                                                                                |
-| ---------------------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| `height`                     | int      | `30`    | Bar height in logical pixels                                                                               |
-| `layer`                      | string   | `top`   | Layer: `top`, `overlay` or `bottom`                                                                        |
-| `buffer-scale`               | int      | `1`     | HiDPI multiplier on top of the output's Wayland scale; leave `1` to follow the display scale automatically |
-| `css` / `style`              | string   | —       | Path to the CSS style file (overrides the default location)                                                |
-| `scroll-interval`            | int (ms) | `0`     | Debounce window for scroll actions (see below)                                                             |
-| `smooth-scrolling-threshold` | float    | `5.0`   | Pointer-axis distance that produces one synthetic scroll step                                              |
-| `sys-interval`               | int (s)  | `2`     | Default refresh interval for polled modules (`cpu`, `memory`, `network`, `battery`, `clock`)               |
-| `modules-left`               | array    | —       | Modules anchored to the left edge                                                                          |
-| `modules-center`             | array    | —       | Modules forced to the true screen center                                                                   |
-| `modules-right`              | array    | —       | Modules anchored to the right edge                                                                         |
+| Option                       | Type     | Default | Description                                                                                                 |
+| ---------------------------- | -------- | ------- | ----------------------------------------------------------------------------------------------------------- |
+| `height`                     | int      | `30`    | Bar height in logical pixels                                                                                |
+| `layer`                      | string   | `top`   | Layer: `top`, `overlay` or `bottom`                                                                         |
+| `buffer-scale`               | int      | `1`     | HiDPI multiplier on top of the output's Wayland scale; leave `1` to follow the display scale automatically  |
+| `css` / `style`              | string   | —       | Path to the CSS style file (overrides the default location)                                                 |
+| `scroll-interval`            | int (ms) | `0`     | Debounce window for scroll actions (see below)                                                              |
+| `smooth-scrolling-threshold` | float    | `5.0`   | Pointer-axis distance that produces one synthetic scroll step                                               |
+| `sys-interval`               | int (s)  | `2`     | Default refresh interval for polled modules (`cpu`, `memory`, `temperature`, `network`, `battery`, `clock`) |
+| `modules-left`               | array    | —       | Modules anchored to the left edge                                                                           |
+| `modules-center`             | array    | —       | Modules forced to the true screen center                                                                    |
+| `modules-right`              | array    | —       | Modules anchored to the right edge                                                                          |
 
 ### Module placement
 
@@ -103,7 +103,7 @@ step count.
 
 ### `interval` (polled modules)
 
-The `cpu`, `memory` and `network` modules refresh on a fixed interval. Set
+The `cpu`, `memory`, `temperature` and `network` modules refresh on a fixed interval. Set
 `interval` (seconds) on a module to override the global `sys-interval` for
 that module only; `0` or an omitted key falls back to the global value.
 
@@ -112,6 +112,7 @@ that module only; `0` or an omitted key falls back to the global value.
 
 "cpu":     { "format": " {load}%", "interval": 1 },
 "memory":  { "format": " {}%",     "interval": 5 },
+"temperature": { "format": "{temperatureC}°C", "interval": 2 },
 "network": { "format": " {ifname}", "format-alt": "↓{down} ↑{up}", "interval": 1 }
 ```
 
