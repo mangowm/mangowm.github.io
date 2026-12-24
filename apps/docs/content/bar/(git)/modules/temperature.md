@@ -11,7 +11,7 @@ By default, the module uses thermal zone 0.
 
 "temperature": {
     "format": "{icon} {temperatureC}°C",
-    "format-icons": ["", "", ""],
+    "icons": ["", "", ""],
     "warning-threshold": 75,
     "critical-threshold": 90,
     "format-warning": "{icon} {temperatureC}°C",
@@ -38,7 +38,7 @@ thermal zone is not the sensor you want.
 | `format-critical`    | string                 | `format`              | Format used at or above `critical-threshold`                                                                    |
 | `warning-threshold`  | int (°C)               | disabled              | Enter the warning state at this Celsius value                                                                   |
 | `critical-threshold` | int (°C)               | disabled              | Enter the critical state at this Celsius value                                                                  |
-| `format-icons`       | string array           | —                     | Icons ordered from low to high; selected using the critical threshold or 100°C as the range                     |
+| `icons`              | string array           | —                     | Icons ordered from low to high; selected using the critical threshold or 100°C as the range                     |
 
 If the selected sensor cannot be read, the module displays `unknown`.
 
@@ -46,12 +46,12 @@ The common `format-alt`, `max-length`, click and scroll options also apply.
 
 ## Placeholders
 
-| Placeholder             | Description                   |
-| ----------------------- | ----------------------------- |
-| `{temperatureC}` / `{}` | Temperature in Celsius        |
-| `{temperatureF}`        | Temperature in Fahrenheit     |
-| `{temperatureK}`        | Temperature in Kelvin         |
-| `{icon}`                | Selected `format-icons` entry |
+| Placeholder             | Description               |
+| ----------------------- | ------------------------- |
+| `{temperatureC}` / `{}` | Temperature in Celsius    |
+| `{temperatureF}`        | Temperature in Fahrenheit |
+| `{temperatureK}`        | Temperature in Kelvin     |
+| `{icon}`                | Selected `icons` entry    |
 
 ## Specifying a device
 
