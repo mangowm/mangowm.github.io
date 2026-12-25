@@ -2,5 +2,5 @@
   "title": "wm",
   "description": "Compositor",
   "root": true,
-  "pages": ["(git)", "v0.19.21", "v0.19.20"]
+  "pages": ["(git)", "v0.19.22", "v0.19.21"]
 }
