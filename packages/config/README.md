@@ -140,7 +140,7 @@ metadata.
 
 - canonical keeps variables unresolved (`$name`, `${name}`)
 - `key_mode` is state, not a global option
-- `bind` flags nest under `sym`, `lock`, `release`, `pass`, `conflict`
+- `bind` flags nest under `sym`, `lock`, `release`, `pass`, `conflict`, `norepeat`
 - repeated `bindc` lines with the same trigger accumulate into one action array
 - tag `0` is exclusive; `-1` and `00` expand to `[1..31]`
 - boolean rule overrides set to `-1` are omitted
@@ -154,7 +154,7 @@ model when editing in place.
 
 The serializers emit the same constructs the readers accept:
 
-- `.conf`: `key_mode` before each binding group, `bind[lrpc]` flags, one line
+- `.conf`: `key_mode` before each binding group, `bind[lrpcn]` flags, one line
   per conflicting action
 - TOML: `[global]`, `[env]`, `[var]`, binding tables, `[[rule.<type>]]`, and
   arrays for directives and conflicting actions

@@ -18,7 +18,12 @@ describe("serializeConf", () => {
       global: { blur: true, root_color: "0x323232ff", exec: ["waybar"] },
       env: { DPI: "140" },
       var: { term: "foot" },
-      bind: { default: { "SUPER+Return": [{ dispatcher: "spawn", args: "foot" }] } },
+      bind: {
+        default: {
+          "SUPER+Return": [{ dispatcher: "spawn", args: "foot" }],
+          norepeat: { "SUPER+space": [{ dispatcher: "toggleoverview" }] },
+        },
+      },
       rule: { window_rule: [{ app_id: "firefox", tags: [1, 3], is_floating: true }] },
     };
 
@@ -32,6 +37,7 @@ describe("serializeConf", () => {
     expect(text).toContain("window_rule = is_floating:1,app_id:firefox,tags:1|3");
     expect(text).toContain("key_mode = default");
     expect(text).toContain("bind = SUPER,Return,spawn,foot");
+    expect(text).toContain("bindn = SUPER,space,toggleoverview");
   });
 
   it("round-trips a canonical config", () => {
@@ -49,6 +55,7 @@ describe("serializeConf", () => {
         default: {
           "SUPER+Return": [{ dispatcher: "spawn", args: "foot" }],
           lock: { "SUPER+L": [{ dispatcher: "spawn", args: "swaylock" }] },
+          norepeat: { "SUPER+space": [{ dispatcher: "toggleoverview" }] },
         },
       },
       mousebind: { default: { "SUPER+btn_left": [{ dispatcher: "killclient" }] } },

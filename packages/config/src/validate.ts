@@ -209,7 +209,7 @@ function scanTomlLine(
       continue;
     }
 
-    if (/\s/.test(char)) continue;
+    if (char === undefined || /\s/.test(char)) continue;
 
     if (frame.expectValue) {
       if (char === "]") {

@@ -59,6 +59,7 @@ describe("keybind parsing", () => {
     expect(ALL_BIND_VARIANTS).toHaveLength(64);
     expect(ALL_BIND_VARIANTS).toContain("bindslrpc");
     expect(ALL_BIND_VARIANTS).toContain("bindn");
+    expect(ALL_BIND_VARIANTS).toContain("bindslrpcn");
     expect(TYPE_TO_KEYWORD).toEqual({
       keyboard: "bind",
       mouse: "mousebind",

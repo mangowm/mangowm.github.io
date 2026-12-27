@@ -1,4 +1,6 @@
 import {
+  BINDING_FLAG_LETTERS,
+  BINDING_FLAGS,
   BINDING_SWITCH_STATES,
   GLOBALS,
   REMOVED_SWITCH_STATES,
@@ -62,10 +64,11 @@ export interface NormalizedConfig {
   warnings: Warning[];
 }
 
-const FLAGS = ["sym", "lock", "release", "pass", "conflict"] as const;
+const FLAGS = BINDING_FLAGS;
 const RESERVED_TRIGGERS = new Set<string>(FLAGS);
 const DIRECTIVES = new Set(["exec", "exec_once", "source", "source_optional"]);
-const BIND_KEY = /^bind[slrpc]*$/;
+const BIND_LETTERS = BINDING_FLAGS.map((flag) => BINDING_FLAG_LETTERS[flag]).join("");
+const BIND_KEY = new RegExp(`^bind[${BIND_LETTERS}]*$`);
 const PLAIN_BINDINGS = new Set(["mousebind", "axisbind", "gesturebind", "switchbind"]);
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

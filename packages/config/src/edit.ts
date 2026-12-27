@@ -1,4 +1,4 @@
-import { RULES, type RuleDef, type RuleFieldDef } from "./schema/data";
+import { BINDING_FLAGS, RULES, type RuleDef, type RuleFieldDef } from "./schema/data";
 
 import {
   bindKeyword,
@@ -48,7 +48,7 @@ export type Change =
     };
 
 const COLOR = /^0x[0-9a-fA-F]{8}$/;
-const FLAGS = ["sym", "lock", "release", "pass", "conflict"] as const;
+const FLAGS = BINDING_FLAGS;
 
 const SECTION_BY_BINDING: Record<BindingKind, string> = {
   key: "bind",
@@ -174,7 +174,7 @@ function insertTomlNodes(
   const index = document.nodes.indexOf(header);
   let anchor = index;
   for (let cursor = index + 1; cursor < document.nodes.length; cursor++) {
-    if (document.nodes[cursor].kind === "section") break;
+    if (document.nodes[cursor]?.kind === "section") break;
     anchor = cursor;
   }
   document.nodes.splice(anchor + 1, 0, ...nodes);
@@ -634,7 +634,7 @@ function applyTomlRule(document: ConfigDocument, change: Extract<Change, { kind:
   const start = document.nodes.indexOf(header);
   let end = document.nodes.length;
   for (let index = start + 1; index < document.nodes.length; index++) {
-    if (document.nodes[index].kind === "section") {
+    if (document.nodes[index]?.kind === "section") {
       end = index;
       break;
     }
@@ -710,7 +710,7 @@ function applyTomlRuleLine(
 
   if (header) {
     let end = start + 1;
-    while (end < document.nodes.length && document.nodes[end].kind !== "section") end++;
+    while (end < document.nodes.length && document.nodes[end]?.kind !== "section") end++;
     document.nodes.splice(start, end - start);
   }
 

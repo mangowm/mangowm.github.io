@@ -1,4 +1,4 @@
-import { GLOBALS, RULES, type RuleDef } from "./schema/data";
+import { BINDING_FLAGS, GLOBALS, RULES, type RuleDef } from "./schema/data";
 
 import {
   bindKeyword,
@@ -13,7 +13,7 @@ import { formatTagMask } from "./tag";
 import { orderedBy, type OrderMap } from "./order";
 import type { BindingMap, BindingNode, CanonicalConfig, OptionValue, RuleRecord } from "./types";
 
-const FLAGS = ["sym", "lock", "release", "pass", "conflict"] as const;
+const FLAGS = BINDING_FLAGS;
 const DIRECTIVES = ["exec", "exec_once", "source", "source_optional"] as const;
 const KINDS: readonly BindingKind[] = ["key", "mouse", "axis", "gesture", "switch"];
 

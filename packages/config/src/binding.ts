@@ -41,7 +41,7 @@ const FLAG_BY_SUFFIX = Object.fromEntries(
 
 const LETTER_BY_FLAG = BINDING_FLAGS.map((flag) => [flag, BINDING_FLAG_LETTERS[flag]] as const);
 
-/** The `s`/`l`/`r`/`p`/`c` suffix for a set of flags. */
+/** The flag-letter suffix (`s`, `l`, `r`, `p`, `c`, `n`) for a set of flags. */
 export function flagLetters(flags: BindingFlags): string {
   return LETTER_BY_FLAG.filter(([flag]) => flags[flag])
     .map(([, letter]) => letter)
@@ -59,7 +59,7 @@ export function bindingKind(keyword: string): BindingKind {
   throw new ValueError(`unknown binding keyword "${keyword}"`);
 }
 
-/** Read the `s`/`l`/`r`/`p`/`c` flags from a `bind` keyword. */
+/** Read the flag letters from a `bind` keyword. */
 export function parseFlags(keyword: string): BindingFlags {
   const flags = Object.fromEntries(
     BINDING_FLAGS.map((flag) => [flag, false]),

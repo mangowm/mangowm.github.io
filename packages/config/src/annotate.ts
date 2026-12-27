@@ -1,4 +1,4 @@
-import { DIRECTIVES, RULES } from "./schema/data";
+import { BINDING_FLAG_LETTERS, BINDING_FLAGS, DIRECTIVES, RULES } from "./schema/data";
 
 import { bindingKind, bindingTrigger, parseBinding, type BindingKind } from "./binding";
 import type { ConfigDocument, EntryNode } from "./document";
@@ -36,20 +36,16 @@ export interface AnnotatedConfig {
 
 const DIRECTIVE_KEYS = new Set<string>(DIRECTIVES.map((directive) => directive.key));
 const RULE_KEYS = new Set<string>(RULES.map((rule) => rule.key));
-const BIND_KEY = /^bind[slrpc]*$/;
+const BIND_LETTERS = BINDING_FLAGS.map((flag) => BINDING_FLAG_LETTERS[flag]).join("");
+const BIND_KEY = new RegExp(`^bind[${BIND_LETTERS}]*$`);
 const PLAIN_BINDINGS = new Set(["mousebind", "axisbind", "gesturebind", "switchbind"]);
-const FLAG_LETTER: Record<string, string> = {
-  sym: "s",
-  lock: "l",
-  release: "r",
-  pass: "p",
-  conflict: "c",
-};
+const FLAG_LETTER: Record<string, string> = Object.fromEntries(
+  BINDING_FLAGS.map((flag) => [flag, BINDING_FLAG_LETTERS[flag]]),
+);
 
 function keywordFlags(keyword: string): string {
   const suffix = keyword.startsWith("bind") ? keyword.slice(4) : "";
-  return "slrpc"
-    .split("")
+  return BIND_LETTERS.split("")
     .filter((letter) => suffix.includes(letter))
     .join("");
 }

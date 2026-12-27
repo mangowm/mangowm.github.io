@@ -160,6 +160,7 @@ describe("serializeToml", () => {
             { dispatcher: "reload_config" },
           ],
         },
+        norepeat: { "SUPER+space": [{ dispatcher: "toggleoverview" }] },
       },
     },
     switchbind: { default: { lid_on: [{ dispatcher: "togglefloating" }] } },
@@ -181,6 +182,8 @@ describe("serializeToml", () => {
     expect(text).toContain('"Alt+Return" = "spawn,foot"');
     expect(text).toContain("[bind.default.conflict]");
     expect(text).toContain('"SUPER+r" = [');
+    expect(text).toContain("[bind.default.norepeat]");
+    expect(text).toContain('"SUPER+space" = "toggleoverview"');
     expect(text).toContain("[switchbind.default]");
     expect(text).toContain('lid_on = "togglefloating"');
     expect(text).not.toContain('"lid_on"');

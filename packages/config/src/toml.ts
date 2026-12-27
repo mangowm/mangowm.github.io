@@ -1,4 +1,4 @@
-import { GLOBALS, RULES } from "./schema/data";
+import { BINDING_FLAGS, GLOBALS, RULES } from "./schema/data";
 
 import { flagLetters, type BindingFlags, type BindingKind } from "./binding";
 import { formatAction } from "./dispatch";
@@ -234,7 +234,7 @@ export function formatToml(document: ConfigDocument): string {
     .join(document.newline);
 }
 
-const FLAGS = ["sym", "lock", "release", "pass", "conflict"] as const;
+const FLAGS = BINDING_FLAGS;
 const DIRECTIVES = ["exec", "exec_once", "source", "source_optional"] as const;
 
 interface LineItem {

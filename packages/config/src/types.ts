@@ -18,13 +18,14 @@ export type Action = { dispatcher: string; args?: string } | { variable: string;
 /** The actions attached to one trigger. */
 export type Actions = Action[];
 
-/** A binding node; the `sym`/`lock`/`release`/`pass`/`conflict` flags nest the same shape. */
+/** A binding node; flag sub-tables nest the same shape. */
 export interface BindingNode {
   sym?: BindingNode;
   lock?: BindingNode;
   release?: BindingNode;
   pass?: BindingNode;
   conflict?: BindingNode;
+  norepeat?: BindingNode;
   [trigger: string]: BindingNode | Actions | undefined;
 }
 

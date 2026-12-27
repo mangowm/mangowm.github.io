@@ -4,7 +4,7 @@ import {
   MOUSE_BUTTONS,
 } from "@mangowm.github.io/config/catalog";
 
-/** `s` forces keysym matching, `l` works while locked, `r` fires on release, `p` passes through, `c` allows conflicts */
+/** `s` forces keysym matching, `l` works while locked, `r` fires on release, `p` passes through, `c` allows conflicts, `n` ignores key repeat */
 export interface KeybindFlags {
   symOnly: boolean;
   onLock: boolean;
