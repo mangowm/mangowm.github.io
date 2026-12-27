@@ -23,6 +23,7 @@ describe("binding keywords", () => {
       release: true,
       pass: false,
       conflict: false,
+      norepeat: false,
     });
     expect(parseFlags("bindlc")).toEqual({
       sym: false,
@@ -30,6 +31,15 @@ describe("binding keywords", () => {
       release: false,
       pass: false,
       conflict: true,
+      norepeat: false,
+    });
+    expect(parseFlags("bindn")).toEqual({
+      sym: false,
+      lock: false,
+      release: false,
+      pass: false,
+      conflict: false,
+      norepeat: true,
     });
   });
 
@@ -42,7 +52,14 @@ describe("keyboard bindings", () => {
   it("parses modifiers, key, and action", () => {
     expect(parseBinding("bind", "SUPER,Return,spawn,foot")).toEqual({
       kind: "key",
-      flags: { sym: false, lock: false, release: false, pass: false, conflict: false },
+      flags: {
+        sym: false,
+        lock: false,
+        release: false,
+        pass: false,
+        conflict: false,
+        norepeat: false,
+      },
       mods: "SUPER",
       trigger: "Return",
       fingers: "",
@@ -62,6 +79,14 @@ describe("keyboard bindings", () => {
 
     expect(bindKeyword(binding)).toBe("bindc");
     expect(formatBinding(binding)).toBe("SUPER,a,resizewin,+10,0");
+  });
+
+  it("round-trips norepeat bindings", () => {
+    const binding = parseBinding("bindn", "SUPER,Return,spawn,foot");
+
+    expect(binding.flags.norepeat).toBe(true);
+    expect(bindKeyword(binding)).toBe("bindn");
+    expect(formatBinding(binding)).toBe("SUPER,Return,spawn,foot");
   });
 });
 

@@ -64,16 +64,16 @@ describe("schema", () => {
       properties: Record<string, unknown>;
     };
     const keys = Object.keys(global.properties);
-    expect(keys).toHaveLength(245);
+    expect(keys).toHaveLength(263);
     expect(
       keys.filter((key) => !["exec", "exec_once", "source", "source_optional"].includes(key)),
-    ).toHaveLength(241);
+    ).toHaveLength(259);
   });
 
-  it("has six rule types and 165 fields", () => {
+  it("has six rule types and 169 fields", () => {
     const rules = (schema.properties.rule as { properties: Record<string, any> }).properties;
     expect(Object.keys(rules)).toHaveLength(6);
-    expect(RULES.reduce((count, rule) => count + rule.fields.length, 0)).toBe(165);
+    expect(RULES.reduce((count, rule) => count + rule.fields.length, 0)).toBe(169);
   });
 
   it("validates every global default", () => {
@@ -341,6 +341,7 @@ describe("schema", () => {
     const samples: Record<DispatcherArgKind, string> = {
       direction: "left",
       circle: "next",
+      "focus-stack": "stack_next",
       overcircle: "current_next",
       int: "+1",
       float: "+0.5",
@@ -358,6 +359,7 @@ describe("schema", () => {
       "prev-next": "next",
       index100: "2",
       "unit-float": "0.5",
+      "workspace-overview": "scroll_occupied",
     };
 
     expect(Object.keys(DISPATCHER_ARGS)).toHaveLength(DISPATCHERS.length);

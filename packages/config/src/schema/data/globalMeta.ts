@@ -62,6 +62,10 @@ export const GLOBAL_META: Record<string, GlobalMeta> = {
     category: "animation",
     aliases: ["tag speed", "tag time", "tag ms", "tag switch"],
   },
+  animation_duration_overview: {
+    category: "animation",
+    aliases: ["overview speed", "overview time", "overview ms"],
+  },
   animation_duration_close: {
     category: "animation",
     aliases: ["close speed", "close time", "close ms"],
@@ -69,6 +73,18 @@ export const GLOBAL_META: Record<string, GlobalMeta> = {
   animation_duration_focus: {
     category: "animation",
     aliases: ["focus speed", "focus time", "focus ms"],
+  },
+  animation_duration_workspace_overview_open: {
+    category: "animation",
+    aliases: ["workspace overview open speed", "ws overview enter time"],
+  },
+  animation_duration_workspace_overview_close: {
+    category: "animation",
+    aliases: ["workspace overview close speed", "ws overview exit time"],
+  },
+  animation_duration_workspace_overview_move: {
+    category: "animation",
+    aliases: ["workspace overview move speed", "ws overview scroll time"],
   },
   animation_curve_move: {
     category: "animation",
@@ -81,6 +97,10 @@ export const GLOBAL_META: Record<string, GlobalMeta> = {
   animation_curve_tag: {
     category: "animation",
     aliases: ["tag easing", "tag bezier", "tag control points", "tag curve"],
+  },
+  animation_curve_overview: {
+    category: "animation",
+    aliases: ["overview easing", "overview bezier"],
   },
   animation_curve_close: {
     category: "animation",
@@ -97,6 +117,18 @@ export const GLOBAL_META: Record<string, GlobalMeta> = {
   animation_curve_opacity_fade_out: {
     category: "animation",
     aliases: ["fade out easing", "fade out bezier", "fade out control points"],
+  },
+  animation_curve_workspace_overview_open: {
+    category: "animation",
+    aliases: ["workspace overview open easing", "ws overview enter bezier"],
+  },
+  animation_curve_workspace_overview_close: {
+    category: "animation",
+    aliases: ["workspace overview close easing", "ws overview exit bezier"],
+  },
+  animation_curve_workspace_overview_move: {
+    category: "animation",
+    aliases: ["workspace overview move easing", "ws overview scroll bezier"],
   },
   scroller_structs: { category: "layout" },
   scroller_default_proportion: { category: "layout" },
@@ -181,10 +213,6 @@ export const GLOBAL_META: Record<string, GlobalMeta> = {
   },
   float_full_to_top: { category: "floating" },
   drag_tile_to_tile: { category: "behaviour", aliases: ["tile drag", "reorder", "swap tiles"] },
-  drag_tile_small: {
-    category: "behaviour",
-    aliases: ["tile thumbnail", "drag preview", "mini tile"],
-  },
   swipe_min_threshold: {
     category: "input",
     aliases: ["swipe", "gesture threshold", "swipe sensitivity"],
@@ -216,7 +244,6 @@ export const GLOBAL_META: Record<string, GlobalMeta> = {
   dwindle_horizontal_split: { category: "layout" },
   dwindle_preserve_split: { category: "layout" },
   dwindle_smart_split: { category: "layout" },
-  dwindle_smart_resize: { category: "layout" },
   dwindle_drop_simple_split: { category: "layout" },
   dwindle_manual_split: { category: "layout" },
   dwindle_split_ratio: { category: "layout" },
@@ -240,6 +267,50 @@ export const GLOBAL_META: Record<string, GlobalMeta> = {
   overview_gap_outer: {
     category: "layout",
     aliases: ["overview outer gap", "grid margin", "overview margin"],
+  },
+  workspace_overview_focused_dim_opacity: {
+    category: "layout",
+    aliases: ["workspace overview focused dim", "ws overview selected dim"],
+  },
+  workspace_overview_unfocused_dim_opacity: {
+    category: "layout",
+    aliases: ["workspace overview unfocused dim", "ws overview dim"],
+  },
+  workspace_overview_border_width: {
+    category: "layout",
+    aliases: ["workspace overview border", "ws overview border width"],
+  },
+  workspace_overview_gap: {
+    category: "layout",
+    aliases: ["workspace overview gap", "ws overview spacing"],
+  },
+  workspace_overview_drag_threshold: {
+    category: "layout",
+    aliases: ["workspace overview drag threshold", "ws overview drag distance"],
+  },
+  workspace_overview_occupied_keep_seen_tags: {
+    category: "layout",
+    aliases: ["workspace overview keep seen tags", "ws overview keep seen"],
+  },
+  workspace_overview_scroll_direction: {
+    category: "layout",
+    aliases: ["workspace overview scroll direction", "ws overview direction"],
+  },
+  workspace_overview_scroll_ratio: {
+    category: "layout",
+    aliases: ["workspace overview scroll ratio", "ws overview preview size"],
+  },
+  workspace_overview_drag_scroll_speed: {
+    category: "layout",
+    aliases: ["workspace overview drag scroll speed", "ws overview edge scroll speed"],
+  },
+  workspace_overview_scroll_decel_start_interval: {
+    category: "input",
+    aliases: ["workspace overview scroll decel interval", "ws overview scroll deceleration start"],
+  },
+  workspace_overview_scroll_decel_gain: {
+    category: "input",
+    aliases: ["workspace overview scroll decel gain", "ws overview scroll deceleration"],
   },
   overcircle_center_ratio: { category: "layout" },
   jump_labels: {
@@ -270,6 +341,10 @@ export const GLOBAL_META: Record<string, GlobalMeta> = {
   idle_inhibit_when_fullscreen: { category: "behaviour" },
   sloppy_focus: { category: "behaviour", aliases: ["focus follows mouse", "mouse focus"] },
   warp_cursor: { category: "behaviour", aliases: ["cursor warp", "jump cursor"] },
+  cursor_open_warp: {
+    category: "behaviour",
+    aliases: ["open warp", "warp on open", "warp cursor on open"],
+  },
   drag_corner: { category: "behaviour", aliases: ["resize handle", "drag edge", "corner resize"] },
   drag_warp_cursor: { category: "behaviour", aliases: ["cursor warp resize", "drag warp"] },
   enable_border_resize: { category: "window" },

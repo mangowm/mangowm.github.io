@@ -110,6 +110,12 @@ const WINDOW_RULE_FIELDS: readonly RuleFieldDef[] = [
     description: "Never give this window keyboard focus.",
   },
   {
+    key: "stay_focused",
+    type: "bool",
+    label: "Stay Focused",
+    description: "Prevent other windows from stealing focus while this window is focused.",
+  },
+  {
     key: "no_fade_in",
     type: "bool",
     label: "No Fade In",
@@ -364,6 +370,12 @@ const WINDOW_RULE_FIELDS: readonly RuleFieldDef[] = [
     type: "bool",
     label: "Fullscreen",
     description: "Force fullscreen state.",
+  },
+  {
+    key: "is_maximized",
+    type: "bool",
+    label: "Maximized",
+    description: "Force maximized state.",
   },
   {
     key: "is_fake_fullscreen",

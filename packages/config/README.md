@@ -38,8 +38,8 @@ import { GLOBALS, RULES, DISPATCHERS } from "@mangowm.github.io/config/catalog";
 The artifacts describe the current mango release:
 
 ```text
-https://mangowm.github.io/config/0.18.6/schema.json
-https://mangowm.github.io/config/0.18.6/catalog.json
+https://mangowm.github.io/config/0.19.19/schema.json
+https://mangowm.github.io/config/0.19.19/catalog.json
 ```
 
 Categories are shared catalog identities. Their labels live in `CATEGORIES`,

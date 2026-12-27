@@ -10,6 +10,7 @@ const FLAG_DEFS: Record<(typeof KEY_FLAGS)[number], string> = {
   release: "KeyReleaseBindingNode",
   pass: "KeyPassBindingNode",
   conflict: "KeyConflictBindingNode",
+  norepeat: "KeyNorepeatBindingNode",
 };
 
 const BINDING_DEFS: Record<BindingKind, string> = {
@@ -31,7 +32,7 @@ function keyBindingNode(start: number): TSchema {
     allowed.map(([flag]) => [`^${flag}$`, Type.Ref(`#/$defs/${FLAG_DEFS[flag]}`)]),
   );
   const action =
-    start === KEY_FLAGS.length
+    start === KEY_FLAGS.length - 1
       ? Type.Ref("#/$defs/ConflictActions")
       : Type.Ref("#/$defs/SingleAction");
 
@@ -82,6 +83,7 @@ export function bindingDefs(): Record<string, TSchema> {
     KeyReleaseBindingNode: keyBindingNode(3),
     KeyPassBindingNode: keyBindingNode(4),
     KeyConflictBindingNode: keyBindingNode(5),
+    KeyNorepeatBindingNode: keyBindingNode(6),
     ...plain,
   };
 }

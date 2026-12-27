@@ -157,6 +157,7 @@ export function serializeConf(config: CanonicalConfig, order?: OrderMap): string
         release: false,
         pass: false,
         conflict: false,
+        norepeat: false,
       }),
     ]);
   });

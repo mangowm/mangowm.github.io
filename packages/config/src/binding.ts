@@ -19,6 +19,7 @@ export interface BindingFlags {
   release: boolean;
   pass: boolean;
   conflict: boolean;
+  norepeat: boolean;
 }
 
 /** A binding parsed from one config line. */

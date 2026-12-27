@@ -24,13 +24,14 @@ describe("binding constants", () => {
   });
 
   it("defines flags in canonical order", () => {
-    expect(BINDING_FLAGS).toEqual(["sym", "lock", "release", "pass", "conflict"]);
+    expect(BINDING_FLAGS).toEqual(["sym", "lock", "release", "pass", "conflict", "norepeat"]);
     expect(BINDING_FLAGS.map((flag) => BINDING_FLAG_LETTERS[flag])).toEqual([
       "s",
       "l",
       "r",
       "p",
       "c",
+      "n",
     ]);
   });
 

@@ -200,6 +200,11 @@ export const RULE_FIELD_META: Record<RuleKey, Record<string, RuleFieldMeta>> = {
     offset_x: { category: "geometry", unit: "%" },
     offset_y: { category: "geometry", unit: "%" },
     no_focus: { category: "behaviour", inheritable: true },
+    stay_focused: {
+      category: "behaviour",
+      aliases: ["keep focus", "prevent focus steal"],
+      inheritable: true,
+    },
     no_fade_in: { category: "behaviour", inheritable: true },
     no_fade_out: { category: "behaviour", inheritable: true },
     no_force_center: { category: "behaviour", inheritable: true },
@@ -313,6 +318,7 @@ export const RULE_FIELD_META: Record<RuleKey, Record<string, RuleFieldMeta>> = {
     no_blur: { category: "behaviour", aliases: ["disable blur"], inheritable: true },
     scroller_proportion: { category: "appearance", step: 0.05 },
     is_fullscreen: { category: "appearance", aliases: ["full screen"], inheritable: true },
+    is_maximized: { category: "appearance", aliases: ["maximized", "maximize"], inheritable: true },
     is_fake_fullscreen: {
       category: "appearance",
       aliases: ["fake full screen", "borderless"],
@@ -339,6 +345,11 @@ export const RULE_FIELD_META: Record<RuleKey, Record<string, RuleFieldMeta>> = {
     offset_x: { category: "geometry", unit: "%" },
     offset_y: { category: "geometry", unit: "%" },
     no_focus: { category: "behaviour", inheritable: true },
+    stay_focused: {
+      category: "behaviour",
+      aliases: ["keep focus", "prevent focus steal"],
+      inheritable: true,
+    },
     no_fade_in: { category: "behaviour", inheritable: true },
     no_fade_out: { category: "behaviour", inheritable: true },
     no_force_center: { category: "behaviour", inheritable: true },
@@ -452,6 +463,7 @@ export const RULE_FIELD_META: Record<RuleKey, Record<string, RuleFieldMeta>> = {
     no_blur: { category: "behaviour", aliases: ["disable blur"], inheritable: true },
     scroller_proportion: { category: "appearance", step: 0.05 },
     is_fullscreen: { category: "appearance", aliases: ["full screen"], inheritable: true },
+    is_maximized: { category: "appearance", aliases: ["maximized", "maximize"], inheritable: true },
     is_fake_fullscreen: {
       category: "appearance",
       aliases: ["fake full screen", "borderless"],

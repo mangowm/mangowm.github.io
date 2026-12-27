@@ -37,7 +37,7 @@ export const DISPATCHER_DESCRIPTIONS: Record<DispatcherName, string> = {
   sleep_toggle_monitor: "Toggle sleep / standby state on a monitor by monitor spec",
   togglehdr: "Enable, disable, or toggle HDR on a monitor by monitor spec",
   focusdir: "Focus the nearest window in a direction (left/right/up/down)",
-  focusstack: "Cycle focus within the stacking order (next/prev)",
+  focusstack: "Cycle focus within the stacking order (next/prev/stack_next/stack_prev)",
   focuslast: "Focus the previously active window",
   focusid: "Focus a specific window by its client ID",
   exchange_client: "Swap the focused window with its neighbour in a direction (left/right/up/down)",
@@ -47,7 +47,8 @@ export const DISPATCHER_DESCRIPTIONS: Record<DispatcherName, string> = {
   groupfocus: "Cycle focus within a window group (next/prev)",
   groupjoin: "Join the adjacent window's group in a direction (left/right/up/down)",
   groupleave: "Leave the current window group",
-  togglejump: "Toggle the jump-label overlay for quick window selection",
+  togglejump:
+    "Toggle the jump-label overlay for quick window selection (optional 1 = tab/only-current mode)",
   move_client: "Move the focused window in a direction",
   overcircle: "Cycle focus in the overview grid",
   minimized: "Minimize window to scratchpad",
@@ -62,6 +63,8 @@ export const DISPATCHER_DESCRIPTIONS: Record<DispatcherName, string> = {
   quit: "Exit mangowm",
   load_config_file: "Load and apply a config file by absolute path",
   toggleoverview: "Toggle the overview/tab mode for window switching",
+  toggleworkspaceoverview:
+    "Toggle workspace overview (all/occupied, grid or scroll_all/scroll_occupied)",
   create_virtual_output: "Create a headless virtual monitor (for VNC or Sunshine streaming)",
   destroy_all_virtual_output: "Destroy all headless virtual monitors",
   toggle_trackpad_enable: "Toggle the trackpad on and off",
@@ -71,7 +74,10 @@ export const DISPATCHER_DESCRIPTIONS: Record<DispatcherName, string> = {
   setoption: "Temporarily set a configuration option at runtime (key, value)",
   chvt: "Switch to a virtual terminal by number",
   enteroverview: "Enter overview mode",
+  enterworkspaceoverview:
+    "Enter workspace overview (all/occupied, grid or scroll_all/scroll_occupied)",
   leaveoverview: "Leave overview mode",
+  leaveworkspaceoverview: "Leave workspace overview",
   switcher: "Switch between windows using the switcher",
   tag: "Move the focused window to a tag (1-9). Optional synctag flag (0/1) syncs across monitors",
   tagsilent: "Move the focused window to a tag (1-9) without switching focus to it",
@@ -180,6 +186,15 @@ export const DISPATCHER_ARG_META: Record<DispatcherName, readonly DispatcherArgM
     },
   ],
   enteroverview: [],
+  enterworkspaceoverview: [
+    {
+      kind: "workspace-overview",
+      name: "mode",
+      label: "Mode",
+      description: "all (default), occupied, scroll_all, or scroll_occupied",
+      required: false,
+    },
+  ],
   exchange_client: [
     {
       kind: "direction",
@@ -221,10 +236,10 @@ export const DISPATCHER_ARG_META: Record<DispatcherName, readonly DispatcherArgM
   ],
   focusstack: [
     {
-      kind: "circle",
+      kind: "focus-stack",
       name: "circle-dir",
       label: "Direction",
-      description: "Cycle focus in stacking order",
+      description: "Cycle focus in stacking order (stack_* skips master windows)",
       required: false,
     },
   ],
@@ -286,6 +301,7 @@ export const DISPATCHER_ARG_META: Record<DispatcherName, readonly DispatcherArgM
     },
   ],
   leaveoverview: [],
+  leaveworkspaceoverview: [],
   load_config_file: [
     {
       kind: "string",
@@ -646,7 +662,15 @@ export const DISPATCHER_ARG_META: Record<DispatcherName, readonly DispatcherArgM
       required: false,
     },
   ],
-  togglejump: [],
+  togglejump: [
+    {
+      kind: "bool",
+      name: "tabmode",
+      label: "Tab Mode",
+      description: "1 = only current-tag/tab mode, 0 = grid (default)",
+      required: false,
+    },
+  ],
   togglemaximizescreen: [],
   toggle_monitor: [
     {
@@ -691,6 +715,16 @@ export const DISPATCHER_ARG_META: Record<DispatcherName, readonly DispatcherArgM
       name: "tabmode",
       label: "Tab Mode",
       description: "1 = tab overview, 0 = grid overview",
+      required: false,
+    },
+  ],
+
+  toggleworkspaceoverview: [
+    {
+      kind: "workspace-overview",
+      name: "mode",
+      label: "Mode",
+      description: "all (default), occupied, scroll_all, or scroll_occupied",
       required: false,
     },
   ],
@@ -862,7 +896,7 @@ export const DISPATCHER_ALIASES: Partial<Record<DispatcherName, readonly string[
 
 export const DISPATCHER_EXAMPLES: Partial<Record<DispatcherName, readonly string[]>> = {
   focusdir: ["left", "right", "up", "down", "alldir"],
-  focusstack: ["next", "prev"],
+  focusstack: ["next", "prev", "stack_next"],
   focusmon: ["left", "next", "eDP-1"],
   spawn: ["foot", "kitty"],
   spawn_shell: ["sh -c 'echo hello'"],
@@ -887,6 +921,8 @@ export const DISPATCHER_EXAMPLES: Partial<Record<DispatcherName, readonly string
   switch_keyboard_layout: ["0", "2"],
   toggle_named_scratchpad: ["term,^term$,foot"],
   toggleoverview: ["1"],
+  toggleworkspaceoverview: ["all", "occupied", "scroll_all", "scroll_occupied"],
+  enterworkspaceoverview: ["occupied"],
   switcher: ["all_next", "next"],
   focus_window_or_workspace: ["left", "right"],
 };

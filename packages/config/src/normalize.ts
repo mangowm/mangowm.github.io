@@ -386,6 +386,7 @@ export function normalizeToml(document: ConfigDocument): NormalizedConfig {
       release: false,
       pass: false,
       conflict: false,
+      norepeat: false,
     };
 
     for (const segment of node.path.slice(2, -1)) {

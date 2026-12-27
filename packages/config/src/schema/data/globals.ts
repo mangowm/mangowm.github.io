@@ -230,6 +230,15 @@ export const GLOBALS: readonly GlobalDef[] = [
     max: 50000,
   },
   {
+    key: "animation_duration_overview",
+    type: "int",
+    default: 300,
+    label: "Overview Duration",
+    description: "Duration of overview enter/exit animations in milliseconds (0-50000).",
+    min: 0,
+    max: 50000,
+  },
+  {
     key: "animation_duration_close",
     type: "int",
     default: 300,
@@ -245,6 +254,33 @@ export const GLOBALS: readonly GlobalDef[] = [
     label: "Focus Duration",
     description: "Opacity transition duration when focus changes, in milliseconds (0-50000).",
     min: 0,
+    max: 50000,
+  },
+  {
+    key: "animation_duration_workspace_overview_open",
+    type: "int",
+    default: 260,
+    label: "Workspace Overview Open Duration",
+    description: "Duration of workspace overview enter animations in milliseconds (1-50000).",
+    min: 1,
+    max: 50000,
+  },
+  {
+    key: "animation_duration_workspace_overview_close",
+    type: "int",
+    default: 260,
+    label: "Workspace Overview Close Duration",
+    description: "Duration of workspace overview exit animations in milliseconds (1-50000).",
+    min: 1,
+    max: 50000,
+  },
+  {
+    key: "animation_duration_workspace_overview_move",
+    type: "int",
+    default: 382,
+    label: "Workspace Overview Move Duration",
+    description: "Duration of workspace overview move/scroll animations in milliseconds (1-50000).",
+    min: 1,
     max: 50000,
   },
   {
@@ -268,6 +304,13 @@ export const GLOBALS: readonly GlobalDef[] = [
     default: [0.46, 1, 0.29, 0.99],
     label: "Tag Switch Curve",
     description: "Cubic bezier curve for tag-switch animations (x1,y1,x2,y2).",
+  },
+  {
+    key: "animation_curve_overview",
+    type: "curve",
+    default: [0.46, 1, 0.29, 0.99],
+    label: "Overview Curve",
+    description: "Cubic bezier curve for overview enter/exit animations (x1,y1,x2,y2).",
   },
   {
     key: "animation_curve_close",
@@ -296,6 +339,28 @@ export const GLOBALS: readonly GlobalDef[] = [
     default: [0.5, 0.5, 0.5, 0.5],
     label: "Fade Out Curve",
     description: "Cubic bezier curve for fade-out opacity animations (x1,y1,x2,y2).",
+  },
+  {
+    key: "animation_curve_workspace_overview_open",
+    type: "curve",
+    default: [0.333333, 1, 0.666667, 1],
+    label: "Workspace Overview Open Curve",
+    description: "Cubic bezier curve for workspace overview enter animations (x1,y1,x2,y2).",
+  },
+  {
+    key: "animation_curve_workspace_overview_close",
+    type: "curve",
+    default: [0.333333, 1, 0.666667, 1],
+    label: "Workspace Overview Close Curve",
+    description: "Cubic bezier curve for workspace overview exit animations (x1,y1,x2,y2).",
+  },
+  {
+    key: "animation_curve_workspace_overview_move",
+    type: "curve",
+    default: [0.26, 0.99, 0.26, 1],
+    label: "Workspace Overview Move Curve",
+    description:
+      "Cubic bezier curve for workspace overview scroll/layout-change animations (x1,y1,x2,y2).",
   },
   {
     key: "scroller_structs",
@@ -737,13 +802,6 @@ export const GLOBALS: readonly GlobalDef[] = [
     description: "Reorder tiled windows by dragging.",
   },
   {
-    key: "drag_tile_small",
-    type: "bool",
-    default: true,
-    label: "Small Tile Preview",
-    description: "Shrink dragged tile to a small thumbnail.",
-  },
-  {
     key: "swipe_min_threshold",
     type: "int",
     default: 1,
@@ -975,14 +1033,6 @@ export const GLOBALS: readonly GlobalDef[] = [
     description: "Choose the split direction from the cursor position inside the focused window.",
   },
   {
-    key: "dwindle_smart_resize",
-    type: "bool",
-    default: false,
-    label: "Smart Resize",
-    description:
-      "When dragging a split, move it toward the cursor regardless of which side was grabbed.",
-  },
-  {
     key: "dwindle_drop_simple_split",
     type: "bool",
     default: true,
@@ -1075,6 +1125,116 @@ export const GLOBALS: readonly GlobalDef[] = [
     max: 1000,
   },
   {
+    key: "workspace_overview_focused_dim_opacity",
+    type: "float",
+    default: 0,
+    label: "Workspace Overview Focused Dim Opacity",
+    description: "Black overlay opacity on the selected workspace preview (0-1).",
+    min: 0,
+    max: 1,
+  },
+  {
+    key: "workspace_overview_unfocused_dim_opacity",
+    type: "float",
+    default: 0.2,
+    label: "Workspace Overview Unfocused Dim Opacity",
+    description: "Black overlay opacity on unselected workspace previews (0-1).",
+    min: 0,
+    max: 1,
+  },
+  {
+    key: "workspace_overview_border_width",
+    type: "int",
+    default: 2,
+    label: "Workspace Overview Border Width",
+    description: "Border width for workspace overview previews in pixels (0-100).",
+    min: 0,
+    max: 100,
+  },
+  {
+    key: "workspace_overview_gap",
+    type: "int",
+    default: 5,
+    label: "Workspace Overview Gap",
+    description: "Gap between workspace overview preview cards (0-1000).",
+    min: 0,
+    max: 1000,
+  },
+  {
+    key: "workspace_overview_drag_threshold",
+    type: "int",
+    default: 5,
+    label: "Workspace Overview Drag Threshold",
+    description:
+      "Pointer distance before a click becomes a workspace overview window drag (0-1000).",
+    min: 0,
+    max: 1000,
+  },
+  {
+    key: "workspace_overview_occupied_keep_seen_tags",
+    type: "bool",
+    default: true,
+    label: "Keep Seen Tags in Occupied Overview",
+    description: "Keep tags seen at open or through view_* while workspace overview is open.",
+  },
+  {
+    key: "workspace_overview_scroll_direction",
+    type: "enum",
+    default: "vertical",
+    label: "Workspace Overview Scroll Direction",
+    description: "Scroll direction for workspace overview strip layout.",
+    options: [
+      {
+        value: "vertical",
+        label: "Vertical",
+      },
+      {
+        value: "horizontal",
+        label: "Horizontal",
+      },
+    ],
+  },
+  {
+    key: "workspace_overview_scroll_ratio",
+    type: "float",
+    default: 0.8,
+    label: "Workspace Overview Scroll Ratio",
+    description:
+      "Maximum workspace preview size relative to the monitor in scrolling mode (0.1-1.0).",
+    min: 0.1,
+    max: 1,
+  },
+  {
+    key: "workspace_overview_drag_scroll_speed",
+    type: "float",
+    default: 1.5,
+    label: "Workspace Overview Drag Scroll Speed",
+    description:
+      "Auto-scroll speed while dragging a window at the edge, in workspace strides per second (0.1-10.0).",
+    min: 0.1,
+    max: 10,
+  },
+  {
+    key: "workspace_overview_scroll_decel_start_interval",
+    type: "int",
+    default: 50,
+    label: "Workspace Overview Scroll Decel Start Interval",
+    description:
+      "Scroll events faster than this interval are decelerated, in milliseconds (1-1000).",
+    min: 1,
+    max: 1000,
+  },
+  {
+    key: "workspace_overview_scroll_decel_gain",
+    type: "float",
+    default: 0.5,
+    label: "Workspace Overview Scroll Decel Gain",
+    description:
+      "Workspace overview scroll deceleration strength (0.0-1.0). Lower is slower; 1.0 disables deceleration.",
+    min: 0,
+    max: 1,
+  },
+  {
     key: "overcircle_center_ratio",
     type: "float",
     default: 0.5,
@@ -1158,6 +1318,14 @@ export const GLOBALS: readonly GlobalDef[] = [
     label: "Warp Cursor",
     description:
       "Warp the pointer to the center of the focused window when focus changes by keybinding.",
+  },
+  {
+    key: "cursor_open_warp",
+    type: "bool",
+    default: false,
+    label: "Warp Cursor on Window Open",
+    description:
+      "Warp the cursor to the center of a newly opened window when it receives initial focus. Requires warp_cursor.",
   },
   {
     key: "drag_corner",

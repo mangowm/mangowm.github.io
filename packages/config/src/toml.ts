@@ -430,7 +430,7 @@ export function serializeToml(config: CanonicalConfig, order?: OrderMap): string
         [section, mode],
         kind,
         mode,
-        { sym: false, lock: false, release: false, pass: false, conflict: false },
+        { sym: false, lock: false, release: false, pass: false, conflict: false, norepeat: false },
         order,
         lines,
       );

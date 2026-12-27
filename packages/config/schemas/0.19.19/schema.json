@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://mangowm.github.io/config/0.18.6/schema.json",
+  "$id": "https://mangowm.github.io/config/0.19.19/schema.json",
   "$defs": {
     "Action": {
       "title": "Action",
@@ -36,6 +36,7 @@
             "dwindle_toggle_split_direction",
             "enable_monitor",
             "enteroverview",
+            "enterworkspaceoverview",
             "exchange_client",
             "exchange_stack_client",
             "focusdir",
@@ -51,6 +52,7 @@
             "incnmaster",
             "killclient",
             "leaveoverview",
+            "leaveworkspaceoverview",
             "load_config_file",
             "minimized",
             "move_client",
@@ -101,6 +103,7 @@
             "toggle_named_scratchpad",
             "toggleoverlay",
             "toggleoverview",
+            "toggleworkspaceoverview",
             "toggle_render_border",
             "toggle_scratchpad",
             "toggle_special_tag",
@@ -306,6 +309,20 @@
         {
           "properties": {
             "dispatcher": {
+              "const": "enterworkspaceoverview"
+            },
+            "args": {
+              "type": "string",
+              "pattern": "^\\s*(?:(?:(?:all|occupied|scroll_all|scroll_occupied)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
+            }
+          },
+          "required": [
+            "dispatcher"
+          ]
+        },
+        {
+          "properties": {
+            "dispatcher": {
               "const": "exchange_client"
             },
             "args": {
@@ -394,7 +411,7 @@
             },
             "args": {
               "type": "string",
-              "pattern": "^\\s*(?:(?:(?:[nN][eE][xX][tT]|[pP][rR][eE][vV])|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
+              "pattern": "^\\s*(?:(?:(?:[nN][eE][xX][tT]|[pP][rR][eE][vV]|[sS][tT][aA][cC][kK]_[nN][eE][xX][tT]|[sS][tT][aA][cC][kK]_[pP][rR][eE][vV])|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
             }
           },
           "required": [
@@ -503,6 +520,20 @@
           "properties": {
             "dispatcher": {
               "const": "leaveoverview"
+            },
+            "args": {
+              "type": "string",
+              "pattern": "^\\s*(?:0)?\\s*$"
+            }
+          },
+          "required": [
+            "dispatcher"
+          ]
+        },
+        {
+          "properties": {
+            "dispatcher": {
+              "const": "leaveworkspaceoverview"
             },
             "args": {
               "type": "string",
@@ -716,7 +747,7 @@
             },
             "args": {
               "type": "string",
-              "pattern": "^\\s*(?:(?:(?:title_message_bar_decorate_focus_fg_color|title_message_bar_decorate_focus_bg_color|title_message_bar_decorate_corner_radius|title_message_bar_decorate_border_color|title_message_bar_decorate_border_width|title_message_bar_decorate_font_desc|title_message_bar_decorate_padding_x|title_message_bar_decorate_padding_y|title_message_bar_decorate_fg_color|title_message_bar_decorate_bg_color|scroller_default_proportion_single|jump_label_decorate_focus_fg_color|jump_label_decorate_focus_bg_color|scroller_ignore_proportion_single|focus_direction_only_zone_overlap|group_bar_decorate_focus_fg_color|group_bar_decorate_focus_bg_color|jump_label_decorate_corner_radius|animation_curve_opacity_fade_out|gesture_swipe_min_speed_to_force|group_bar_decorate_corner_radius|jump_label_decorate_border_color|jump_label_decorate_border_width|trackpad_middle_button_emulation|animation_curve_opacity_fade_in|edge_scroller_focus_allow_speed|group_bar_decorate_border_color|group_bar_decorate_border_width|tab_bar_decorate_focus_fg_color|tab_bar_decorate_focus_bg_color|tab_bar_decorate_corner_radius|hotarea_disable_on_fullscreen|tab_bar_decorate_border_color|tab_bar_decorate_border_width|jump_label_decorate_font_desc|jump_label_decorate_padding_x|jump_label_decorate_padding_y|mouse_middle_button_emulation|trackpad_disable_while_typing|group_bar_close_button_enable|idle_inhibit_when_fullscreen|touch_enable_mouse_emulation|group_bar_decorate_font_desc|group_bar_decorate_padding_x|group_bar_decorate_padding_y|jump_label_decorate_fg_color|jump_label_decorate_bg_color|special_gap_inner_horizontal|special_gap_outer_horizontal|scroller_default_proportion|edge_scroller_pointer_focus|idle_inhibit_ignore_visible|group_bar_decorate_fg_color|group_bar_decorate_bg_color|layer_animation_type_close|scroller_prefer_overspread|gesture_swipe_cancel_ratio|scroller_proportion_preset|monocle_right_button_close|trackpad_natural_scrolling|tab_bar_decorate_font_desc|tab_bar_decorate_padding_x|tab_bar_decorate_padding_y|special_gap_inner_vertical|special_gap_outer_vertical|layer_animation_type_open|special_tag_cross_monitor|dwindle_drop_simple_split|tab_bar_decorate_fg_color|tab_bar_decorate_bg_color|trackpad_send_events_mode|animation_duration_close|animation_duration_focus|scratchpad_cross_monitor|center_master_overspread|center_when_single_stack|dwindle_horizontal_split|title_message_bar_height|tag_animation_direction|animation_duration_move|animation_duration_open|allow_shortcuts_inhibit|overcircle_center_ratio|cursor_hide_on_keypress|axis_bind_apply_timeout|mouse_natural_scrolling|scratchpad_height_ratio|group_bar_button_margin|fade_out_begin_opacity|animation_duration_tag|scroller_prefer_center|exchange_cross_monitor|blur_params_num_passes|blur_params_brightness|blur_params_saturation|allow_lock_transparent|gesture_swipe_distance|dwindle_vertical_split|dwindle_preserve_split|trackpad_accel_profile|mouse_send_events_mode|trackpad_scroll_method|trackpad_scroll_button|trackpad_scroll_factor|scratchpad_width_ratio|group_bar_button_color|maximized_screen_color|fade_in_begin_opacity|animation_curve_close|animation_curve_focus|scroller_focus_center|xwayland_ignore_scale|no_border_when_single|no_radius_when_single|default_master_factor|trackpad_click_method|title_message_bar_gap|always_show_group_bar|group_bar_button_size|animation_type_close|animation_curve_move|animation_curve_open|view_current_to_back|blur_params_contrast|shadow_only_floating|xwayland_persistence|disable_middle_paste|enable_floating_snap|default_master_count|dwindle_smart_resize|dwindle_manual_split|enable_border_resize|trackpad_accel_speed|trackpad_left_handed|gap_inner_horizontal|gap_outer_horizontal|animation_type_open|animation_curve_tag|focus_cross_monitor|swipe_min_threshold|dwindle_smart_split|dwindle_split_ratio|cursor_hide_timeout|mouse_accel_profile|mouse_scroll_method|mouse_scroll_button|dim_unfocused_color|animation_fade_out|zoom_initial_ratio|blur_params_radius|shadows_position_x|shadows_position_y|auto_reload_config|overview_gap_inner|overview_gap_outer|border_resize_size|mouse_click_method|axis_scroll_factor|gap_inner_vertical|gap_outer_vertical|animation_fade_in|blur_params_noise|single_scratchpad|monocle_no_border|monocle_no_radius|float_full_to_top|drag_tile_to_tile|unfocused_opacity|xkb_rules_variant|xkb_rules_options|focus_on_activate|mouse_accel_speed|mouse_left_handed|dim_focused_color|layer_animations|scroller_structs|xkb_rules_layout|drag_warp_cursor|monocle_tab_mode|disable_trackpad|send_events_mode|group_bar_height|scratchpad_color|window_rule_once|bind(?:[slrpc]*)|focus_cross_tag|sync_obj_enable|drag_tile_small|focused_opacity|xkb_rules_rules|xkb_rules_model|source_optional|zoom_end_ratio|blur_optimized|monocle_no_gap|hotarea_corner|enable_hotarea|tab_bar_height|border_radius|layer_shadows|allow_tearing|snap_distance|circle_layout|new_is_master|deck_tab_mode|shadows_color|overlay_color|shadows_size|shadows_blur|tag_carousel|gesture_live|hotarea_size|sloppy_focus|repeat_delay|touch_enable|tap_to_click|tap_and_drag|cursor_theme|border_color|urgent_color|global_color|monitor_rule|jump_labels|warp_cursor|drag_corner|repeat_rate|cursor_size|special_dim|split_color|focus_color|window_rule|device_rule|gesturebind|animations|blur_layer|tag_gather|numlock_on|smart_gaps|button_map|root_color|dim_enable|drop_color|layer_rule|switchbind|hdr_depth|drag_lock|border_px|exec_once|mousebind|key_mode|tag_rule|axisbind|shadows|tag_num|source|blur|exec|env|var)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))(?:\\s*,\\s*(?:.*)?)?)?\\s*$"
+              "pattern": "^\\s*(?:(?:(?:workspace_overview_scroll_decel_start_interval|animation_duration_workspace_overview_close|animation_duration_workspace_overview_open|animation_duration_workspace_overview_move|workspace_overview_occupied_keep_seen_tags|title_message_bar_decorate_focus_fg_color|title_message_bar_decorate_focus_bg_color|animation_curve_workspace_overview_close|workspace_overview_unfocused_dim_opacity|title_message_bar_decorate_corner_radius|animation_curve_workspace_overview_open|animation_curve_workspace_overview_move|title_message_bar_decorate_border_color|title_message_bar_decorate_border_width|workspace_overview_focused_dim_opacity|workspace_overview_drag_scroll_speed|workspace_overview_scroll_decel_gain|title_message_bar_decorate_font_desc|title_message_bar_decorate_padding_x|title_message_bar_decorate_padding_y|workspace_overview_scroll_direction|title_message_bar_decorate_fg_color|title_message_bar_decorate_bg_color|scroller_default_proportion_single|jump_label_decorate_focus_fg_color|jump_label_decorate_focus_bg_color|scroller_ignore_proportion_single|focus_direction_only_zone_overlap|workspace_overview_drag_threshold|group_bar_decorate_focus_fg_color|group_bar_decorate_focus_bg_color|jump_label_decorate_corner_radius|animation_curve_opacity_fade_out|gesture_swipe_min_speed_to_force|group_bar_decorate_corner_radius|jump_label_decorate_border_color|jump_label_decorate_border_width|trackpad_middle_button_emulation|animation_curve_opacity_fade_in|edge_scroller_focus_allow_speed|workspace_overview_border_width|workspace_overview_scroll_ratio|group_bar_decorate_border_color|group_bar_decorate_border_width|tab_bar_decorate_focus_fg_color|tab_bar_decorate_focus_bg_color|tab_bar_decorate_corner_radius|hotarea_disable_on_fullscreen|tab_bar_decorate_border_color|tab_bar_decorate_border_width|jump_label_decorate_font_desc|jump_label_decorate_padding_x|jump_label_decorate_padding_y|mouse_middle_button_emulation|trackpad_disable_while_typing|group_bar_close_button_enable|idle_inhibit_when_fullscreen|touch_enable_mouse_emulation|group_bar_decorate_font_desc|group_bar_decorate_padding_x|group_bar_decorate_padding_y|jump_label_decorate_fg_color|jump_label_decorate_bg_color|special_gap_inner_horizontal|special_gap_outer_horizontal|animation_duration_overview|scroller_default_proportion|edge_scroller_pointer_focus|idle_inhibit_ignore_visible|group_bar_decorate_fg_color|group_bar_decorate_bg_color|layer_animation_type_close|scroller_prefer_overspread|gesture_swipe_cancel_ratio|scroller_proportion_preset|monocle_right_button_close|trackpad_natural_scrolling|tab_bar_decorate_font_desc|tab_bar_decorate_padding_x|tab_bar_decorate_padding_y|special_gap_inner_vertical|special_gap_outer_vertical|layer_animation_type_open|special_tag_cross_monitor|dwindle_drop_simple_split|tab_bar_decorate_fg_color|tab_bar_decorate_bg_color|trackpad_send_events_mode|animation_duration_close|animation_duration_focus|animation_curve_overview|scratchpad_cross_monitor|center_master_overspread|center_when_single_stack|dwindle_horizontal_split|title_message_bar_height|tag_animation_direction|animation_duration_move|animation_duration_open|allow_shortcuts_inhibit|overcircle_center_ratio|cursor_hide_on_keypress|axis_bind_apply_timeout|mouse_natural_scrolling|scratchpad_height_ratio|group_bar_button_margin|fade_out_begin_opacity|animation_duration_tag|scroller_prefer_center|exchange_cross_monitor|blur_params_num_passes|blur_params_brightness|blur_params_saturation|allow_lock_transparent|gesture_swipe_distance|dwindle_vertical_split|dwindle_preserve_split|workspace_overview_gap|trackpad_accel_profile|mouse_send_events_mode|trackpad_scroll_method|trackpad_scroll_button|trackpad_scroll_factor|scratchpad_width_ratio|group_bar_button_color|maximized_screen_color|fade_in_begin_opacity|animation_curve_close|animation_curve_focus|scroller_focus_center|xwayland_ignore_scale|no_border_when_single|no_radius_when_single|default_master_factor|trackpad_click_method|title_message_bar_gap|always_show_group_bar|group_bar_button_size|animation_type_close|animation_curve_move|animation_curve_open|view_current_to_back|blur_params_contrast|shadow_only_floating|xwayland_persistence|disable_middle_paste|enable_floating_snap|default_master_count|dwindle_manual_split|enable_border_resize|trackpad_accel_speed|trackpad_left_handed|gap_inner_horizontal|gap_outer_horizontal|animation_type_open|animation_curve_tag|focus_cross_monitor|swipe_min_threshold|dwindle_smart_split|dwindle_split_ratio|cursor_hide_timeout|mouse_accel_profile|mouse_scroll_method|mouse_scroll_button|dim_unfocused_color|animation_fade_out|zoom_initial_ratio|blur_params_radius|shadows_position_x|shadows_position_y|auto_reload_config|overview_gap_inner|overview_gap_outer|border_resize_size|mouse_click_method|axis_scroll_factor|gap_inner_vertical|gap_outer_vertical|animation_fade_in|blur_params_noise|single_scratchpad|monocle_no_border|monocle_no_radius|float_full_to_top|drag_tile_to_tile|unfocused_opacity|xkb_rules_variant|xkb_rules_options|focus_on_activate|mouse_accel_speed|mouse_left_handed|dim_focused_color|layer_animations|scroller_structs|xkb_rules_layout|cursor_open_warp|drag_warp_cursor|monocle_tab_mode|disable_trackpad|send_events_mode|group_bar_height|scratchpad_color|window_rule_once|bind(?:[slrpc]*)|focus_cross_tag|sync_obj_enable|focused_opacity|xkb_rules_rules|xkb_rules_model|source_optional|zoom_end_ratio|blur_optimized|monocle_no_gap|hotarea_corner|enable_hotarea|tab_bar_height|border_radius|layer_shadows|allow_tearing|snap_distance|circle_layout|new_is_master|deck_tab_mode|shadows_color|overlay_color|shadows_size|shadows_blur|tag_carousel|gesture_live|hotarea_size|sloppy_focus|repeat_delay|touch_enable|tap_to_click|tap_and_drag|cursor_theme|border_color|urgent_color|global_color|monitor_rule|jump_labels|warp_cursor|drag_corner|repeat_rate|cursor_size|special_dim|split_color|focus_color|window_rule|device_rule|gesturebind|animations|blur_layer|tag_gather|numlock_on|smart_gaps|button_map|root_color|dim_enable|drop_color|layer_rule|switchbind|hdr_depth|drag_lock|border_px|exec_once|mousebind|key_mode|tag_rule|axisbind|shadows|tag_num|source|blur|exec|env|var)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))(?:\\s*,\\s*(?:.*)?)?)?\\s*$"
             }
           },
           "required": [
@@ -1136,7 +1167,7 @@
             },
             "args": {
               "type": "string",
-              "pattern": "^\\s*(?:0)?\\s*$"
+              "pattern": "^\\s*(?:(?:[01]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
             }
           },
           "required": [
@@ -1207,6 +1238,20 @@
             "args": {
               "type": "string",
               "pattern": "^\\s*(?:(?:[01]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
+            }
+          },
+          "required": [
+            "dispatcher"
+          ]
+        },
+        {
+          "properties": {
+            "dispatcher": {
+              "const": "toggleworkspaceoverview"
+            },
+            "args": {
+              "type": "string",
+              "pattern": "^\\s*(?:(?:(?:all|occupied|scroll_all|scroll_occupied)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
             }
           },
           "required": [
@@ -1507,6 +1552,7 @@
               "dwindle_toggle_split_direction",
               "enable_monitor",
               "enteroverview",
+              "enterworkspaceoverview",
               "exchange_client",
               "exchange_stack_client",
               "focusdir",
@@ -1522,6 +1568,7 @@
               "incnmaster",
               "killclient",
               "leaveoverview",
+              "leaveworkspaceoverview",
               "load_config_file",
               "minimized",
               "move_client",
@@ -1572,6 +1619,7 @@
               "toggle_named_scratchpad",
               "toggleoverlay",
               "toggleoverview",
+              "toggleworkspaceoverview",
               "toggle_render_border",
               "toggle_scratchpad",
               "toggle_special_tag",
@@ -1777,6 +1825,20 @@
           {
             "properties": {
               "dispatcher": {
+                "const": "enterworkspaceoverview"
+              },
+              "args": {
+                "type": "string",
+                "pattern": "^\\s*(?:(?:(?:all|occupied|scroll_all|scroll_occupied)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
+              }
+            },
+            "required": [
+              "dispatcher"
+            ]
+          },
+          {
+            "properties": {
+              "dispatcher": {
                 "const": "exchange_client"
               },
               "args": {
@@ -1865,7 +1927,7 @@
               },
               "args": {
                 "type": "string",
-                "pattern": "^\\s*(?:(?:(?:[nN][eE][xX][tT]|[pP][rR][eE][vV])|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
+                "pattern": "^\\s*(?:(?:(?:[nN][eE][xX][tT]|[pP][rR][eE][vV]|[sS][tT][aA][cC][kK]_[nN][eE][xX][tT]|[sS][tT][aA][cC][kK]_[pP][rR][eE][vV])|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
               }
             },
             "required": [
@@ -1974,6 +2036,20 @@
             "properties": {
               "dispatcher": {
                 "const": "leaveoverview"
+              },
+              "args": {
+                "type": "string",
+                "pattern": "^\\s*(?:0)?\\s*$"
+              }
+            },
+            "required": [
+              "dispatcher"
+            ]
+          },
+          {
+            "properties": {
+              "dispatcher": {
+                "const": "leaveworkspaceoverview"
               },
               "args": {
                 "type": "string",
@@ -2187,7 +2263,7 @@
               },
               "args": {
                 "type": "string",
-                "pattern": "^\\s*(?:(?:(?:title_message_bar_decorate_focus_fg_color|title_message_bar_decorate_focus_bg_color|title_message_bar_decorate_corner_radius|title_message_bar_decorate_border_color|title_message_bar_decorate_border_width|title_message_bar_decorate_font_desc|title_message_bar_decorate_padding_x|title_message_bar_decorate_padding_y|title_message_bar_decorate_fg_color|title_message_bar_decorate_bg_color|scroller_default_proportion_single|jump_label_decorate_focus_fg_color|jump_label_decorate_focus_bg_color|scroller_ignore_proportion_single|focus_direction_only_zone_overlap|group_bar_decorate_focus_fg_color|group_bar_decorate_focus_bg_color|jump_label_decorate_corner_radius|animation_curve_opacity_fade_out|gesture_swipe_min_speed_to_force|group_bar_decorate_corner_radius|jump_label_decorate_border_color|jump_label_decorate_border_width|trackpad_middle_button_emulation|animation_curve_opacity_fade_in|edge_scroller_focus_allow_speed|group_bar_decorate_border_color|group_bar_decorate_border_width|tab_bar_decorate_focus_fg_color|tab_bar_decorate_focus_bg_color|tab_bar_decorate_corner_radius|hotarea_disable_on_fullscreen|tab_bar_decorate_border_color|tab_bar_decorate_border_width|jump_label_decorate_font_desc|jump_label_decorate_padding_x|jump_label_decorate_padding_y|mouse_middle_button_emulation|trackpad_disable_while_typing|group_bar_close_button_enable|idle_inhibit_when_fullscreen|touch_enable_mouse_emulation|group_bar_decorate_font_desc|group_bar_decorate_padding_x|group_bar_decorate_padding_y|jump_label_decorate_fg_color|jump_label_decorate_bg_color|special_gap_inner_horizontal|special_gap_outer_horizontal|scroller_default_proportion|edge_scroller_pointer_focus|idle_inhibit_ignore_visible|group_bar_decorate_fg_color|group_bar_decorate_bg_color|layer_animation_type_close|scroller_prefer_overspread|gesture_swipe_cancel_ratio|scroller_proportion_preset|monocle_right_button_close|trackpad_natural_scrolling|tab_bar_decorate_font_desc|tab_bar_decorate_padding_x|tab_bar_decorate_padding_y|special_gap_inner_vertical|special_gap_outer_vertical|layer_animation_type_open|special_tag_cross_monitor|dwindle_drop_simple_split|tab_bar_decorate_fg_color|tab_bar_decorate_bg_color|trackpad_send_events_mode|animation_duration_close|animation_duration_focus|scratchpad_cross_monitor|center_master_overspread|center_when_single_stack|dwindle_horizontal_split|title_message_bar_height|tag_animation_direction|animation_duration_move|animation_duration_open|allow_shortcuts_inhibit|overcircle_center_ratio|cursor_hide_on_keypress|axis_bind_apply_timeout|mouse_natural_scrolling|scratchpad_height_ratio|group_bar_button_margin|fade_out_begin_opacity|animation_duration_tag|scroller_prefer_center|exchange_cross_monitor|blur_params_num_passes|blur_params_brightness|blur_params_saturation|allow_lock_transparent|gesture_swipe_distance|dwindle_vertical_split|dwindle_preserve_split|trackpad_accel_profile|mouse_send_events_mode|trackpad_scroll_method|trackpad_scroll_button|trackpad_scroll_factor|scratchpad_width_ratio|group_bar_button_color|maximized_screen_color|fade_in_begin_opacity|animation_curve_close|animation_curve_focus|scroller_focus_center|xwayland_ignore_scale|no_border_when_single|no_radius_when_single|default_master_factor|trackpad_click_method|title_message_bar_gap|always_show_group_bar|group_bar_button_size|animation_type_close|animation_curve_move|animation_curve_open|view_current_to_back|blur_params_contrast|shadow_only_floating|xwayland_persistence|disable_middle_paste|enable_floating_snap|default_master_count|dwindle_smart_resize|dwindle_manual_split|enable_border_resize|trackpad_accel_speed|trackpad_left_handed|gap_inner_horizontal|gap_outer_horizontal|animation_type_open|animation_curve_tag|focus_cross_monitor|swipe_min_threshold|dwindle_smart_split|dwindle_split_ratio|cursor_hide_timeout|mouse_accel_profile|mouse_scroll_method|mouse_scroll_button|dim_unfocused_color|animation_fade_out|zoom_initial_ratio|blur_params_radius|shadows_position_x|shadows_position_y|auto_reload_config|overview_gap_inner|overview_gap_outer|border_resize_size|mouse_click_method|axis_scroll_factor|gap_inner_vertical|gap_outer_vertical|animation_fade_in|blur_params_noise|single_scratchpad|monocle_no_border|monocle_no_radius|float_full_to_top|drag_tile_to_tile|unfocused_opacity|xkb_rules_variant|xkb_rules_options|focus_on_activate|mouse_accel_speed|mouse_left_handed|dim_focused_color|layer_animations|scroller_structs|xkb_rules_layout|drag_warp_cursor|monocle_tab_mode|disable_trackpad|send_events_mode|group_bar_height|scratchpad_color|window_rule_once|bind(?:[slrpc]*)|focus_cross_tag|sync_obj_enable|drag_tile_small|focused_opacity|xkb_rules_rules|xkb_rules_model|source_optional|zoom_end_ratio|blur_optimized|monocle_no_gap|hotarea_corner|enable_hotarea|tab_bar_height|border_radius|layer_shadows|allow_tearing|snap_distance|circle_layout|new_is_master|deck_tab_mode|shadows_color|overlay_color|shadows_size|shadows_blur|tag_carousel|gesture_live|hotarea_size|sloppy_focus|repeat_delay|touch_enable|tap_to_click|tap_and_drag|cursor_theme|border_color|urgent_color|global_color|monitor_rule|jump_labels|warp_cursor|drag_corner|repeat_rate|cursor_size|special_dim|split_color|focus_color|window_rule|device_rule|gesturebind|animations|blur_layer|tag_gather|numlock_on|smart_gaps|button_map|root_color|dim_enable|drop_color|layer_rule|switchbind|hdr_depth|drag_lock|border_px|exec_once|mousebind|key_mode|tag_rule|axisbind|shadows|tag_num|source|blur|exec|env|var)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))(?:\\s*,\\s*(?:.*)?)?)?\\s*$"
+                "pattern": "^\\s*(?:(?:(?:workspace_overview_scroll_decel_start_interval|animation_duration_workspace_overview_close|animation_duration_workspace_overview_open|animation_duration_workspace_overview_move|workspace_overview_occupied_keep_seen_tags|title_message_bar_decorate_focus_fg_color|title_message_bar_decorate_focus_bg_color|animation_curve_workspace_overview_close|workspace_overview_unfocused_dim_opacity|title_message_bar_decorate_corner_radius|animation_curve_workspace_overview_open|animation_curve_workspace_overview_move|title_message_bar_decorate_border_color|title_message_bar_decorate_border_width|workspace_overview_focused_dim_opacity|workspace_overview_drag_scroll_speed|workspace_overview_scroll_decel_gain|title_message_bar_decorate_font_desc|title_message_bar_decorate_padding_x|title_message_bar_decorate_padding_y|workspace_overview_scroll_direction|title_message_bar_decorate_fg_color|title_message_bar_decorate_bg_color|scroller_default_proportion_single|jump_label_decorate_focus_fg_color|jump_label_decorate_focus_bg_color|scroller_ignore_proportion_single|focus_direction_only_zone_overlap|workspace_overview_drag_threshold|group_bar_decorate_focus_fg_color|group_bar_decorate_focus_bg_color|jump_label_decorate_corner_radius|animation_curve_opacity_fade_out|gesture_swipe_min_speed_to_force|group_bar_decorate_corner_radius|jump_label_decorate_border_color|jump_label_decorate_border_width|trackpad_middle_button_emulation|animation_curve_opacity_fade_in|edge_scroller_focus_allow_speed|workspace_overview_border_width|workspace_overview_scroll_ratio|group_bar_decorate_border_color|group_bar_decorate_border_width|tab_bar_decorate_focus_fg_color|tab_bar_decorate_focus_bg_color|tab_bar_decorate_corner_radius|hotarea_disable_on_fullscreen|tab_bar_decorate_border_color|tab_bar_decorate_border_width|jump_label_decorate_font_desc|jump_label_decorate_padding_x|jump_label_decorate_padding_y|mouse_middle_button_emulation|trackpad_disable_while_typing|group_bar_close_button_enable|idle_inhibit_when_fullscreen|touch_enable_mouse_emulation|group_bar_decorate_font_desc|group_bar_decorate_padding_x|group_bar_decorate_padding_y|jump_label_decorate_fg_color|jump_label_decorate_bg_color|special_gap_inner_horizontal|special_gap_outer_horizontal|animation_duration_overview|scroller_default_proportion|edge_scroller_pointer_focus|idle_inhibit_ignore_visible|group_bar_decorate_fg_color|group_bar_decorate_bg_color|layer_animation_type_close|scroller_prefer_overspread|gesture_swipe_cancel_ratio|scroller_proportion_preset|monocle_right_button_close|trackpad_natural_scrolling|tab_bar_decorate_font_desc|tab_bar_decorate_padding_x|tab_bar_decorate_padding_y|special_gap_inner_vertical|special_gap_outer_vertical|layer_animation_type_open|special_tag_cross_monitor|dwindle_drop_simple_split|tab_bar_decorate_fg_color|tab_bar_decorate_bg_color|trackpad_send_events_mode|animation_duration_close|animation_duration_focus|animation_curve_overview|scratchpad_cross_monitor|center_master_overspread|center_when_single_stack|dwindle_horizontal_split|title_message_bar_height|tag_animation_direction|animation_duration_move|animation_duration_open|allow_shortcuts_inhibit|overcircle_center_ratio|cursor_hide_on_keypress|axis_bind_apply_timeout|mouse_natural_scrolling|scratchpad_height_ratio|group_bar_button_margin|fade_out_begin_opacity|animation_duration_tag|scroller_prefer_center|exchange_cross_monitor|blur_params_num_passes|blur_params_brightness|blur_params_saturation|allow_lock_transparent|gesture_swipe_distance|dwindle_vertical_split|dwindle_preserve_split|workspace_overview_gap|trackpad_accel_profile|mouse_send_events_mode|trackpad_scroll_method|trackpad_scroll_button|trackpad_scroll_factor|scratchpad_width_ratio|group_bar_button_color|maximized_screen_color|fade_in_begin_opacity|animation_curve_close|animation_curve_focus|scroller_focus_center|xwayland_ignore_scale|no_border_when_single|no_radius_when_single|default_master_factor|trackpad_click_method|title_message_bar_gap|always_show_group_bar|group_bar_button_size|animation_type_close|animation_curve_move|animation_curve_open|view_current_to_back|blur_params_contrast|shadow_only_floating|xwayland_persistence|disable_middle_paste|enable_floating_snap|default_master_count|dwindle_manual_split|enable_border_resize|trackpad_accel_speed|trackpad_left_handed|gap_inner_horizontal|gap_outer_horizontal|animation_type_open|animation_curve_tag|focus_cross_monitor|swipe_min_threshold|dwindle_smart_split|dwindle_split_ratio|cursor_hide_timeout|mouse_accel_profile|mouse_scroll_method|mouse_scroll_button|dim_unfocused_color|animation_fade_out|zoom_initial_ratio|blur_params_radius|shadows_position_x|shadows_position_y|auto_reload_config|overview_gap_inner|overview_gap_outer|border_resize_size|mouse_click_method|axis_scroll_factor|gap_inner_vertical|gap_outer_vertical|animation_fade_in|blur_params_noise|single_scratchpad|monocle_no_border|monocle_no_radius|float_full_to_top|drag_tile_to_tile|unfocused_opacity|xkb_rules_variant|xkb_rules_options|focus_on_activate|mouse_accel_speed|mouse_left_handed|dim_focused_color|layer_animations|scroller_structs|xkb_rules_layout|cursor_open_warp|drag_warp_cursor|monocle_tab_mode|disable_trackpad|send_events_mode|group_bar_height|scratchpad_color|window_rule_once|bind(?:[slrpc]*)|focus_cross_tag|sync_obj_enable|focused_opacity|xkb_rules_rules|xkb_rules_model|source_optional|zoom_end_ratio|blur_optimized|monocle_no_gap|hotarea_corner|enable_hotarea|tab_bar_height|border_radius|layer_shadows|allow_tearing|snap_distance|circle_layout|new_is_master|deck_tab_mode|shadows_color|overlay_color|shadows_size|shadows_blur|tag_carousel|gesture_live|hotarea_size|sloppy_focus|repeat_delay|touch_enable|tap_to_click|tap_and_drag|cursor_theme|border_color|urgent_color|global_color|monitor_rule|jump_labels|warp_cursor|drag_corner|repeat_rate|cursor_size|special_dim|split_color|focus_color|window_rule|device_rule|gesturebind|animations|blur_layer|tag_gather|numlock_on|smart_gaps|button_map|root_color|dim_enable|drop_color|layer_rule|switchbind|hdr_depth|drag_lock|border_px|exec_once|mousebind|key_mode|tag_rule|axisbind|shadows|tag_num|source|blur|exec|env|var)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))(?:\\s*,\\s*(?:.*)?)?)?\\s*$"
               }
             },
             "required": [
@@ -2607,7 +2683,7 @@
               },
               "args": {
                 "type": "string",
-                "pattern": "^\\s*(?:0)?\\s*$"
+                "pattern": "^\\s*(?:(?:[01]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
               }
             },
             "required": [
@@ -2678,6 +2754,20 @@
               "args": {
                 "type": "string",
                 "pattern": "^\\s*(?:(?:[01]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
+              }
+            },
+            "required": [
+              "dispatcher"
+            ]
+          },
+          {
+            "properties": {
+              "dispatcher": {
+                "const": "toggleworkspaceoverview"
+              },
+              "args": {
+                "type": "string",
+                "pattern": "^\\s*(?:(?:(?:all|occupied|scroll_all|scroll_occupied)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
               }
             },
             "required": [
@@ -2983,6 +3073,7 @@
               "dwindle_toggle_split_direction",
               "enable_monitor",
               "enteroverview",
+              "enterworkspaceoverview",
               "exchange_client",
               "exchange_stack_client",
               "focusdir",
@@ -2998,6 +3089,7 @@
               "incnmaster",
               "killclient",
               "leaveoverview",
+              "leaveworkspaceoverview",
               "load_config_file",
               "minimized",
               "move_client",
@@ -3048,6 +3140,7 @@
               "toggle_named_scratchpad",
               "toggleoverlay",
               "toggleoverview",
+              "toggleworkspaceoverview",
               "toggle_render_border",
               "toggle_scratchpad",
               "toggle_special_tag",
@@ -3253,6 +3346,20 @@
           {
             "properties": {
               "dispatcher": {
+                "const": "enterworkspaceoverview"
+              },
+              "args": {
+                "type": "string",
+                "pattern": "^\\s*(?:(?:(?:all|occupied|scroll_all|scroll_occupied)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
+              }
+            },
+            "required": [
+              "dispatcher"
+            ]
+          },
+          {
+            "properties": {
+              "dispatcher": {
                 "const": "exchange_client"
               },
               "args": {
@@ -3341,7 +3448,7 @@
               },
               "args": {
                 "type": "string",
-                "pattern": "^\\s*(?:(?:(?:[nN][eE][xX][tT]|[pP][rR][eE][vV])|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
+                "pattern": "^\\s*(?:(?:(?:[nN][eE][xX][tT]|[pP][rR][eE][vV]|[sS][tT][aA][cC][kK]_[nN][eE][xX][tT]|[sS][tT][aA][cC][kK]_[pP][rR][eE][vV])|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
               }
             },
             "required": [
@@ -3450,6 +3557,20 @@
             "properties": {
               "dispatcher": {
                 "const": "leaveoverview"
+              },
+              "args": {
+                "type": "string",
+                "pattern": "^\\s*(?:0)?\\s*$"
+              }
+            },
+            "required": [
+              "dispatcher"
+            ]
+          },
+          {
+            "properties": {
+              "dispatcher": {
+                "const": "leaveworkspaceoverview"
               },
               "args": {
                 "type": "string",
@@ -3663,7 +3784,7 @@
               },
               "args": {
                 "type": "string",
-                "pattern": "^\\s*(?:(?:(?:title_message_bar_decorate_focus_fg_color|title_message_bar_decorate_focus_bg_color|title_message_bar_decorate_corner_radius|title_message_bar_decorate_border_color|title_message_bar_decorate_border_width|title_message_bar_decorate_font_desc|title_message_bar_decorate_padding_x|title_message_bar_decorate_padding_y|title_message_bar_decorate_fg_color|title_message_bar_decorate_bg_color|scroller_default_proportion_single|jump_label_decorate_focus_fg_color|jump_label_decorate_focus_bg_color|scroller_ignore_proportion_single|focus_direction_only_zone_overlap|group_bar_decorate_focus_fg_color|group_bar_decorate_focus_bg_color|jump_label_decorate_corner_radius|animation_curve_opacity_fade_out|gesture_swipe_min_speed_to_force|group_bar_decorate_corner_radius|jump_label_decorate_border_color|jump_label_decorate_border_width|trackpad_middle_button_emulation|animation_curve_opacity_fade_in|edge_scroller_focus_allow_speed|group_bar_decorate_border_color|group_bar_decorate_border_width|tab_bar_decorate_focus_fg_color|tab_bar_decorate_focus_bg_color|tab_bar_decorate_corner_radius|hotarea_disable_on_fullscreen|tab_bar_decorate_border_color|tab_bar_decorate_border_width|jump_label_decorate_font_desc|jump_label_decorate_padding_x|jump_label_decorate_padding_y|mouse_middle_button_emulation|trackpad_disable_while_typing|group_bar_close_button_enable|idle_inhibit_when_fullscreen|touch_enable_mouse_emulation|group_bar_decorate_font_desc|group_bar_decorate_padding_x|group_bar_decorate_padding_y|jump_label_decorate_fg_color|jump_label_decorate_bg_color|special_gap_inner_horizontal|special_gap_outer_horizontal|scroller_default_proportion|edge_scroller_pointer_focus|idle_inhibit_ignore_visible|group_bar_decorate_fg_color|group_bar_decorate_bg_color|layer_animation_type_close|scroller_prefer_overspread|gesture_swipe_cancel_ratio|scroller_proportion_preset|monocle_right_button_close|trackpad_natural_scrolling|tab_bar_decorate_font_desc|tab_bar_decorate_padding_x|tab_bar_decorate_padding_y|special_gap_inner_vertical|special_gap_outer_vertical|layer_animation_type_open|special_tag_cross_monitor|dwindle_drop_simple_split|tab_bar_decorate_fg_color|tab_bar_decorate_bg_color|trackpad_send_events_mode|animation_duration_close|animation_duration_focus|scratchpad_cross_monitor|center_master_overspread|center_when_single_stack|dwindle_horizontal_split|title_message_bar_height|tag_animation_direction|animation_duration_move|animation_duration_open|allow_shortcuts_inhibit|overcircle_center_ratio|cursor_hide_on_keypress|axis_bind_apply_timeout|mouse_natural_scrolling|scratchpad_height_ratio|group_bar_button_margin|fade_out_begin_opacity|animation_duration_tag|scroller_prefer_center|exchange_cross_monitor|blur_params_num_passes|blur_params_brightness|blur_params_saturation|allow_lock_transparent|gesture_swipe_distance|dwindle_vertical_split|dwindle_preserve_split|trackpad_accel_profile|mouse_send_events_mode|trackpad_scroll_method|trackpad_scroll_button|trackpad_scroll_factor|scratchpad_width_ratio|group_bar_button_color|maximized_screen_color|fade_in_begin_opacity|animation_curve_close|animation_curve_focus|scroller_focus_center|xwayland_ignore_scale|no_border_when_single|no_radius_when_single|default_master_factor|trackpad_click_method|title_message_bar_gap|always_show_group_bar|group_bar_button_size|animation_type_close|animation_curve_move|animation_curve_open|view_current_to_back|blur_params_contrast|shadow_only_floating|xwayland_persistence|disable_middle_paste|enable_floating_snap|default_master_count|dwindle_smart_resize|dwindle_manual_split|enable_border_resize|trackpad_accel_speed|trackpad_left_handed|gap_inner_horizontal|gap_outer_horizontal|animation_type_open|animation_curve_tag|focus_cross_monitor|swipe_min_threshold|dwindle_smart_split|dwindle_split_ratio|cursor_hide_timeout|mouse_accel_profile|mouse_scroll_method|mouse_scroll_button|dim_unfocused_color|animation_fade_out|zoom_initial_ratio|blur_params_radius|shadows_position_x|shadows_position_y|auto_reload_config|overview_gap_inner|overview_gap_outer|border_resize_size|mouse_click_method|axis_scroll_factor|gap_inner_vertical|gap_outer_vertical|animation_fade_in|blur_params_noise|single_scratchpad|monocle_no_border|monocle_no_radius|float_full_to_top|drag_tile_to_tile|unfocused_opacity|xkb_rules_variant|xkb_rules_options|focus_on_activate|mouse_accel_speed|mouse_left_handed|dim_focused_color|layer_animations|scroller_structs|xkb_rules_layout|drag_warp_cursor|monocle_tab_mode|disable_trackpad|send_events_mode|group_bar_height|scratchpad_color|window_rule_once|bind(?:[slrpc]*)|focus_cross_tag|sync_obj_enable|drag_tile_small|focused_opacity|xkb_rules_rules|xkb_rules_model|source_optional|zoom_end_ratio|blur_optimized|monocle_no_gap|hotarea_corner|enable_hotarea|tab_bar_height|border_radius|layer_shadows|allow_tearing|snap_distance|circle_layout|new_is_master|deck_tab_mode|shadows_color|overlay_color|shadows_size|shadows_blur|tag_carousel|gesture_live|hotarea_size|sloppy_focus|repeat_delay|touch_enable|tap_to_click|tap_and_drag|cursor_theme|border_color|urgent_color|global_color|monitor_rule|jump_labels|warp_cursor|drag_corner|repeat_rate|cursor_size|special_dim|split_color|focus_color|window_rule|device_rule|gesturebind|animations|blur_layer|tag_gather|numlock_on|smart_gaps|button_map|root_color|dim_enable|drop_color|layer_rule|switchbind|hdr_depth|drag_lock|border_px|exec_once|mousebind|key_mode|tag_rule|axisbind|shadows|tag_num|source|blur|exec|env|var)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))(?:\\s*,\\s*(?:.*)?)?)?\\s*$"
+                "pattern": "^\\s*(?:(?:(?:workspace_overview_scroll_decel_start_interval|animation_duration_workspace_overview_close|animation_duration_workspace_overview_open|animation_duration_workspace_overview_move|workspace_overview_occupied_keep_seen_tags|title_message_bar_decorate_focus_fg_color|title_message_bar_decorate_focus_bg_color|animation_curve_workspace_overview_close|workspace_overview_unfocused_dim_opacity|title_message_bar_decorate_corner_radius|animation_curve_workspace_overview_open|animation_curve_workspace_overview_move|title_message_bar_decorate_border_color|title_message_bar_decorate_border_width|workspace_overview_focused_dim_opacity|workspace_overview_drag_scroll_speed|workspace_overview_scroll_decel_gain|title_message_bar_decorate_font_desc|title_message_bar_decorate_padding_x|title_message_bar_decorate_padding_y|workspace_overview_scroll_direction|title_message_bar_decorate_fg_color|title_message_bar_decorate_bg_color|scroller_default_proportion_single|jump_label_decorate_focus_fg_color|jump_label_decorate_focus_bg_color|scroller_ignore_proportion_single|focus_direction_only_zone_overlap|workspace_overview_drag_threshold|group_bar_decorate_focus_fg_color|group_bar_decorate_focus_bg_color|jump_label_decorate_corner_radius|animation_curve_opacity_fade_out|gesture_swipe_min_speed_to_force|group_bar_decorate_corner_radius|jump_label_decorate_border_color|jump_label_decorate_border_width|trackpad_middle_button_emulation|animation_curve_opacity_fade_in|edge_scroller_focus_allow_speed|workspace_overview_border_width|workspace_overview_scroll_ratio|group_bar_decorate_border_color|group_bar_decorate_border_width|tab_bar_decorate_focus_fg_color|tab_bar_decorate_focus_bg_color|tab_bar_decorate_corner_radius|hotarea_disable_on_fullscreen|tab_bar_decorate_border_color|tab_bar_decorate_border_width|jump_label_decorate_font_desc|jump_label_decorate_padding_x|jump_label_decorate_padding_y|mouse_middle_button_emulation|trackpad_disable_while_typing|group_bar_close_button_enable|idle_inhibit_when_fullscreen|touch_enable_mouse_emulation|group_bar_decorate_font_desc|group_bar_decorate_padding_x|group_bar_decorate_padding_y|jump_label_decorate_fg_color|jump_label_decorate_bg_color|special_gap_inner_horizontal|special_gap_outer_horizontal|animation_duration_overview|scroller_default_proportion|edge_scroller_pointer_focus|idle_inhibit_ignore_visible|group_bar_decorate_fg_color|group_bar_decorate_bg_color|layer_animation_type_close|scroller_prefer_overspread|gesture_swipe_cancel_ratio|scroller_proportion_preset|monocle_right_button_close|trackpad_natural_scrolling|tab_bar_decorate_font_desc|tab_bar_decorate_padding_x|tab_bar_decorate_padding_y|special_gap_inner_vertical|special_gap_outer_vertical|layer_animation_type_open|special_tag_cross_monitor|dwindle_drop_simple_split|tab_bar_decorate_fg_color|tab_bar_decorate_bg_color|trackpad_send_events_mode|animation_duration_close|animation_duration_focus|animation_curve_overview|scratchpad_cross_monitor|center_master_overspread|center_when_single_stack|dwindle_horizontal_split|title_message_bar_height|tag_animation_direction|animation_duration_move|animation_duration_open|allow_shortcuts_inhibit|overcircle_center_ratio|cursor_hide_on_keypress|axis_bind_apply_timeout|mouse_natural_scrolling|scratchpad_height_ratio|group_bar_button_margin|fade_out_begin_opacity|animation_duration_tag|scroller_prefer_center|exchange_cross_monitor|blur_params_num_passes|blur_params_brightness|blur_params_saturation|allow_lock_transparent|gesture_swipe_distance|dwindle_vertical_split|dwindle_preserve_split|workspace_overview_gap|trackpad_accel_profile|mouse_send_events_mode|trackpad_scroll_method|trackpad_scroll_button|trackpad_scroll_factor|scratchpad_width_ratio|group_bar_button_color|maximized_screen_color|fade_in_begin_opacity|animation_curve_close|animation_curve_focus|scroller_focus_center|xwayland_ignore_scale|no_border_when_single|no_radius_when_single|default_master_factor|trackpad_click_method|title_message_bar_gap|always_show_group_bar|group_bar_button_size|animation_type_close|animation_curve_move|animation_curve_open|view_current_to_back|blur_params_contrast|shadow_only_floating|xwayland_persistence|disable_middle_paste|enable_floating_snap|default_master_count|dwindle_manual_split|enable_border_resize|trackpad_accel_speed|trackpad_left_handed|gap_inner_horizontal|gap_outer_horizontal|animation_type_open|animation_curve_tag|focus_cross_monitor|swipe_min_threshold|dwindle_smart_split|dwindle_split_ratio|cursor_hide_timeout|mouse_accel_profile|mouse_scroll_method|mouse_scroll_button|dim_unfocused_color|animation_fade_out|zoom_initial_ratio|blur_params_radius|shadows_position_x|shadows_position_y|auto_reload_config|overview_gap_inner|overview_gap_outer|border_resize_size|mouse_click_method|axis_scroll_factor|gap_inner_vertical|gap_outer_vertical|animation_fade_in|blur_params_noise|single_scratchpad|monocle_no_border|monocle_no_radius|float_full_to_top|drag_tile_to_tile|unfocused_opacity|xkb_rules_variant|xkb_rules_options|focus_on_activate|mouse_accel_speed|mouse_left_handed|dim_focused_color|layer_animations|scroller_structs|xkb_rules_layout|cursor_open_warp|drag_warp_cursor|monocle_tab_mode|disable_trackpad|send_events_mode|group_bar_height|scratchpad_color|window_rule_once|bind(?:[slrpc]*)|focus_cross_tag|sync_obj_enable|focused_opacity|xkb_rules_rules|xkb_rules_model|source_optional|zoom_end_ratio|blur_optimized|monocle_no_gap|hotarea_corner|enable_hotarea|tab_bar_height|border_radius|layer_shadows|allow_tearing|snap_distance|circle_layout|new_is_master|deck_tab_mode|shadows_color|overlay_color|shadows_size|shadows_blur|tag_carousel|gesture_live|hotarea_size|sloppy_focus|repeat_delay|touch_enable|tap_to_click|tap_and_drag|cursor_theme|border_color|urgent_color|global_color|monitor_rule|jump_labels|warp_cursor|drag_corner|repeat_rate|cursor_size|special_dim|split_color|focus_color|window_rule|device_rule|gesturebind|animations|blur_layer|tag_gather|numlock_on|smart_gaps|button_map|root_color|dim_enable|drop_color|layer_rule|switchbind|hdr_depth|drag_lock|border_px|exec_once|mousebind|key_mode|tag_rule|axisbind|shadows|tag_num|source|blur|exec|env|var)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))(?:\\s*,\\s*(?:.*)?)?)?\\s*$"
               }
             },
             "required": [
@@ -4083,7 +4204,7 @@
               },
               "args": {
                 "type": "string",
-                "pattern": "^\\s*(?:0)?\\s*$"
+                "pattern": "^\\s*(?:(?:[01]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
               }
             },
             "required": [
@@ -4154,6 +4275,20 @@
               "args": {
                 "type": "string",
                 "pattern": "^\\s*(?:(?:[01]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
+              }
+            },
+            "required": [
+              "dispatcher"
+            ]
+          },
+          {
+            "properties": {
+              "dispatcher": {
+                "const": "toggleworkspaceoverview"
+              },
+              "args": {
+                "type": "string",
+                "pattern": "^\\s*(?:(?:(?:all|occupied|scroll_all|scroll_occupied)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\})))?\\s*$"
               }
             },
             "required": [
@@ -4441,10 +4576,13 @@
         },
         "conflict": {
           "$ref": "#/$defs/KeyConflictBindingNode"
+        },
+        "norepeat": {
+          "$ref": "#/$defs/KeyNorepeatBindingNode"
         }
       },
       "patternProperties": {
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/SingleAction"
         }
       },
@@ -4467,7 +4605,10 @@
         "^conflict$": {
           "$ref": "#/$defs/KeyConflictBindingNode"
         },
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^norepeat$": {
+          "$ref": "#/$defs/KeyNorepeatBindingNode"
+        },
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/SingleAction"
         }
       },
@@ -4487,7 +4628,10 @@
         "^conflict$": {
           "$ref": "#/$defs/KeyConflictBindingNode"
         },
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^norepeat$": {
+          "$ref": "#/$defs/KeyNorepeatBindingNode"
+        },
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/SingleAction"
         }
       },
@@ -4504,7 +4648,10 @@
         "^conflict$": {
           "$ref": "#/$defs/KeyConflictBindingNode"
         },
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^norepeat$": {
+          "$ref": "#/$defs/KeyNorepeatBindingNode"
+        },
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/SingleAction"
         }
       },
@@ -4518,7 +4665,10 @@
         "^conflict$": {
           "$ref": "#/$defs/KeyConflictBindingNode"
         },
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^norepeat$": {
+          "$ref": "#/$defs/KeyNorepeatBindingNode"
+        },
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/SingleAction"
         }
       },
@@ -4529,8 +4679,22 @@
       "description": "Maps key combinations to actions. Flag sub-tables are optional.",
       "type": "object",
       "patternProperties": {
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^norepeat$": {
+          "$ref": "#/$defs/KeyNorepeatBindingNode"
+        },
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/ConflictActions"
+        }
+      },
+      "additionalProperties": false
+    },
+    "KeyNorepeatBindingNode": {
+      "title": "Binding node after norepeat",
+      "description": "Maps key combinations to actions. Flag sub-tables are optional.",
+      "type": "object",
+      "patternProperties": {
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?!(?:[sS][uU][pP][eE][rR]|[cC][tT][rR][lL]|[sS][hH][iI][fF][tT]|[aA][lL][tT]|[hH][yY][pP][eE][rR]|[nN][oO][nN][eE])\\s*$)(?:[A-Za-z0-9_]+|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+          "$ref": "#/$defs/SingleAction"
         }
       },
       "additionalProperties": false
@@ -4540,7 +4704,7 @@
       "description": "Maps input combinations to actions.",
       "type": "object",
       "patternProperties": {
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?:[bB][tT][nN]_[lL][eE][fF][tT]|[bB][tT][nN]_[rR][iI][gG][hH][tT]|[bB][tT][nN]_[mM][iI][dD][dD][lL][eE]|[bB][tT][nN]_[sS][iI][dD][eE]|[bB][tT][nN]_[eE][xX][tT][rR][aA]|[bB][tT][nN]_[fF][oO][rR][wW][aA][rR][dD]|[bB][tT][nN]_[bB][aA][cC][kK]|[bB][tT][nN]_[tT][aA][sS][kK]|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?:[bB][tT][nN]_[lL][eE][fF][tT]|[bB][tT][nN]_[rR][iI][gG][hH][tT]|[bB][tT][nN]_[mM][iI][dD][dD][lL][eE]|[bB][tT][nN]_[sS][iI][dD][eE]|[bB][tT][nN]_[eE][xX][tT][rR][aA]|[bB][tT][nN]_[fF][oO][rR][wW][aA][rR][dD]|[bB][tT][nN]_[bB][aA][cC][kK]|[bB][tT][nN]_[tT][aA][sS][kK]|code:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/SingleAction"
         }
       },
@@ -4551,7 +4715,7 @@
       "description": "Maps input combinations to actions.",
       "type": "object",
       "patternProperties": {
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?:[lL][eE][fF][tT]|[rR][iI][gG][hH][tT]|[uU][pP]|[dD][oO][wW][nN]|[aA][lL][lL][dD][iI][rR]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*)*(?:[lL][eE][fF][tT]|[rR][iI][gG][hH][tT]|[uU][pP]|[dD][oO][wW][nN]|[aA][lL][lL][dD][iI][rR]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/SingleAction"
         }
       },
@@ -4562,7 +4726,7 @@
       "description": "Maps input combinations to actions.",
       "type": "object",
       "patternProperties": {
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*(?:[lL][eE][fF][tT]|[rR][iI][gG][hH][tT]|[uU][pP]|[dD][oO][wW][nN]|[aA][lL][lL][dD][iI][rR]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*(?:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:[sS][uU][pP][eE][rR]|[sS][uU][pP][eE][rR]_[lL]|[sS][uU][pP][eE][rR]_[rR]|[cC][tT][rR][lL]|[cC][tT][rR][lL]_[lL]|[cC][tT][rR][lL]_[rR]|[sS][hH][iI][fF][tT]|[sS][hH][iI][fF][tT]_[lL]|[sS][hH][iI][fF][tT]_[rR]|[aA][lL][tT]|[aA][lL][tT]_[lL]|[aA][lL][tT]_[rR]|[hH][yY][pP][eE][rR]|[hH][yY][pP][eE][rR]_[lL]|[hH][yY][pP][eE][rR]_[rR]|[nN][oO][nN][eE]|code:(?:133|134|37|105|50|62|64|108)|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*(?:[lL][eE][fF][tT]|[rR][iI][gG][hH][tT]|[uU][pP]|[dD][oO][wW][nN]|[aA][lL][lL][dD][iI][rR]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))\\s*\\+\\s*(?:[0-9]+|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/SingleAction"
         }
       },
@@ -4573,7 +4737,7 @@
       "description": "Maps input combinations to actions.",
       "type": "object",
       "patternProperties": {
-        "^(?!(?:sym|lock|release|pass|conflict)$)(?:[lL][iI][dD]_[oO][nN]|[lL][iI][dD]_[oO][fF][fF]|[tT][aA][bB][lL][eE][tT]_[oO][nN]|[tT][aA][bB][lL][eE][tT]_[oO][fF][fF]|[kK][eE][yY][pP][aA][dD]_[sS][lL][iI][dD][eE]_[oO][nN]|[kK][eE][yY][pP][aA][dD]_[sS][lL][iI][dD][eE]_[oO][fF][fF]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
+        "^(?!(?:sym|lock|release|pass|conflict|norepeat)$)(?:[lL][iI][dD]_[oO][nN]|[lL][iI][dD]_[oO][fF][fF]|[tT][aA][bB][lL][eE][tT]_[oO][nN]|[tT][aA][bB][lL][eE][tT]_[oO][fF][fF]|[kK][eE][yY][pP][aA][dD]_[sS][lL][iI][dD][eE]_[oO][nN]|[kK][eE][yY][pP][aA][dD]_[sS][lL][iI][dD][eE]_[oO][fF][fF]|\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$": {
           "$ref": "#/$defs/SingleAction"
         }
       },
@@ -4978,6 +5142,22 @@
           "description": "Duration of tag-switch animations in milliseconds (0-50000).",
           "default": 300
         },
+        "animation_duration_overview": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50000
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Overview Duration",
+          "description": "Duration of overview enter/exit animations in milliseconds (0-50000).",
+          "default": 300
+        },
         "animation_duration_close": {
           "anyOf": [
             {
@@ -5009,6 +5189,54 @@
           "title": "Focus Duration",
           "description": "Opacity transition duration when focus changes, in milliseconds (0-50000).",
           "default": 0
+        },
+        "animation_duration_workspace_overview_open": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50000
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Open Duration",
+          "description": "Duration of workspace overview enter animations in milliseconds (1-50000).",
+          "default": 260
+        },
+        "animation_duration_workspace_overview_close": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50000
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Close Duration",
+          "description": "Duration of workspace overview exit animations in milliseconds (1-50000).",
+          "default": 260
+        },
+        "animation_duration_workspace_overview_move": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50000
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Move Duration",
+          "description": "Duration of workspace overview move/scroll animations in milliseconds (1-50000).",
+          "default": 382
         },
         "animation_curve_move": {
           "anyOf": [
@@ -5086,6 +5314,31 @@
           ],
           "title": "Tag Switch Curve",
           "description": "Cubic bezier curve for tag-switch animations (x1,y1,x2,y2).",
+          "default": [
+            0.46,
+            1,
+            0.29,
+            0.99
+          ]
+        },
+        "animation_curve_overview": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Overview Curve",
+          "description": "Cubic bezier curve for overview enter/exit animations (x1,y1,x2,y2).",
           "default": [
             0.46,
             1,
@@ -5191,6 +5444,81 @@
             0.5,
             0.5,
             0.5
+          ]
+        },
+        "animation_curve_workspace_overview_open": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Open Curve",
+          "description": "Cubic bezier curve for workspace overview enter animations (x1,y1,x2,y2).",
+          "default": [
+            0.333333,
+            1,
+            0.666667,
+            1
+          ]
+        },
+        "animation_curve_workspace_overview_close": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Close Curve",
+          "description": "Cubic bezier curve for workspace overview exit animations (x1,y1,x2,y2).",
+          "default": [
+            0.333333,
+            1,
+            0.666667,
+            1
+          ]
+        },
+        "animation_curve_workspace_overview_move": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Move Curve",
+          "description": "Cubic bezier curve for workspace overview scroll/layout-change animations (x1,y1,x2,y2).",
+          "default": [
+            0.26,
+            0.99,
+            0.26,
+            1
           ]
         },
         "scroller_structs": {
@@ -6014,20 +6342,6 @@
           "description": "Reorder tiled windows by dragging.",
           "default": true
         },
-        "drag_tile_small": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "string",
-              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
-            }
-          ],
-          "title": "Small Tile Preview",
-          "description": "Shrink dragged tile to a small thumbnail.",
-          "default": true
-        },
         "swipe_min_threshold": {
           "anyOf": [
             {
@@ -6438,20 +6752,6 @@
           "description": "Choose the split direction from the cursor position inside the focused window.",
           "default": false
         },
-        "dwindle_smart_resize": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "string",
-              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
-            }
-          ],
-          "title": "Smart Resize",
-          "description": "When dragging a split, move it toward the cursor regardless of which side was grabbed.",
-          "default": false
-        },
         "dwindle_drop_simple_split": {
           "anyOf": [
             {
@@ -6614,6 +6914,194 @@
           "description": "Gap around the overview layout (0-1000).",
           "default": 30
         },
+        "workspace_overview_focused_dim_opacity": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Focused Dim Opacity",
+          "description": "Black overlay opacity on the selected workspace preview (0-1).",
+          "default": 0
+        },
+        "workspace_overview_unfocused_dim_opacity": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Unfocused Dim Opacity",
+          "description": "Black overlay opacity on unselected workspace previews (0-1).",
+          "default": 0.2
+        },
+        "workspace_overview_border_width": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Border Width",
+          "description": "Border width for workspace overview previews in pixels (0-100).",
+          "default": 2
+        },
+        "workspace_overview_gap": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Gap",
+          "description": "Gap between workspace overview preview cards (0-1000).",
+          "default": 5
+        },
+        "workspace_overview_drag_threshold": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Drag Threshold",
+          "description": "Pointer distance before a click becomes a workspace overview window drag (0-1000).",
+          "default": 5
+        },
+        "workspace_overview_occupied_keep_seen_tags": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Keep Seen Tags in Occupied Overview",
+          "description": "Keep tags seen at open or through view_* while workspace overview is open.",
+          "default": true
+        },
+        "workspace_overview_scroll_direction": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "vertical",
+                "horizontal"
+              ],
+              "oneOf": [
+                {
+                  "type": "string",
+                  "const": "vertical",
+                  "title": "Vertical"
+                },
+                {
+                  "type": "string",
+                  "const": "horizontal",
+                  "title": "Horizontal"
+                }
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Scroll Direction",
+          "description": "Scroll direction for workspace overview strip layout.",
+          "default": "vertical"
+        },
+        "workspace_overview_scroll_ratio": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 1
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Scroll Ratio",
+          "description": "Maximum workspace preview size relative to the monitor in scrolling mode (0.1-1.0).",
+          "default": 0.8
+        },
+        "workspace_overview_drag_scroll_speed": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 10
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Drag Scroll Speed",
+          "description": "Auto-scroll speed while dragging a window at the edge, in workspace strides per second (0.1-10.0).",
+          "default": 1.5
+        },
+        "workspace_overview_scroll_decel_start_interval": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Scroll Decel Start Interval",
+          "description": "Scroll events faster than this interval are decelerated, in milliseconds (1-1000).",
+          "default": 50
+        },
+        "workspace_overview_scroll_decel_gain": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Workspace Overview Scroll Decel Gain",
+          "description": "Workspace overview scroll deceleration strength (0.0-1.0). Lower is slower; 1.0 disables deceleration.",
+          "default": 0.5
+        },
         "overcircle_center_ratio": {
           "anyOf": [
             {
@@ -6765,6 +7253,20 @@
           "title": "Warp Cursor",
           "description": "Warp the pointer to the center of the focused window when focus changes by keybinding.",
           "default": true
+        },
+        "cursor_open_warp": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+            }
+          ],
+          "title": "Warp Cursor on Window Open",
+          "description": "Warp the cursor to the center of a newly opened window when it receives initial focus. Requires warp_cursor.",
+          "default": false
         },
         "drag_corner": {
           "anyOf": [
@@ -9916,6 +10418,19 @@
                 "title": "No Focus",
                 "description": "Never give this window keyboard focus."
               },
+              "stay_focused": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+                  }
+                ],
+                "title": "Stay Focused",
+                "description": "Prevent other windows from stealing focus while this window is focused."
+              },
               "no_fade_in": {
                 "anyOf": [
                   {
@@ -10441,6 +10956,19 @@
                 ],
                 "title": "Fullscreen",
                 "description": "Force fullscreen state."
+              },
+              "is_maximized": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+                  }
+                ],
+                "title": "Maximized",
+                "description": "Force maximized state."
               },
               "is_fake_fullscreen": {
                 "anyOf": [
@@ -10694,6 +11222,19 @@
                 "title": "No Focus",
                 "description": "Never give this window keyboard focus."
               },
+              "stay_focused": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+                  }
+                ],
+                "title": "Stay Focused",
+                "description": "Prevent other windows from stealing focus while this window is focused."
+              },
               "no_fade_in": {
                 "anyOf": [
                   {
@@ -11219,6 +11760,19 @@
                 ],
                 "title": "Fullscreen",
                 "description": "Force fullscreen state."
+              },
+              "is_maximized": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?:\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[A-Za-z_][A-Za-z0-9_]*\\}))$"
+                  }
+                ],
+                "title": "Maximized",
+                "description": "Force maximized state."
               },
               "is_fake_fullscreen": {
                 "anyOf": [

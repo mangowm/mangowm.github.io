@@ -1,6 +1,6 @@
 {
-  "mangoVersion": "0.18.6",
-  "schema": "https://mangowm.github.io/config/0.18.6/schema.json",
+  "mangoVersion": "0.19.19",
+  "schema": "https://mangowm.github.io/config/0.19.19/schema.json",
   "categories": {
     "window": {
       "label": "Window Management"
@@ -432,6 +432,21 @@
         "tag switch"
       ]
     },
+    "animation_duration_overview": {
+      "key": "animation_duration_overview",
+      "type": "int",
+      "default": 300,
+      "label": "Overview Duration",
+      "description": "Duration of overview enter/exit animations in milliseconds (0-50000).",
+      "min": 0,
+      "max": 50000,
+      "category": "animation",
+      "aliases": [
+        "overview speed",
+        "overview time",
+        "overview ms"
+      ]
+    },
     "animation_duration_close": {
       "key": "animation_duration_close",
       "type": "int",
@@ -460,6 +475,48 @@
         "focus speed",
         "focus time",
         "focus ms"
+      ]
+    },
+    "animation_duration_workspace_overview_open": {
+      "key": "animation_duration_workspace_overview_open",
+      "type": "int",
+      "default": 260,
+      "label": "Workspace Overview Open Duration",
+      "description": "Duration of workspace overview enter animations in milliseconds (1-50000).",
+      "min": 1,
+      "max": 50000,
+      "category": "animation",
+      "aliases": [
+        "workspace overview open speed",
+        "ws overview enter time"
+      ]
+    },
+    "animation_duration_workspace_overview_close": {
+      "key": "animation_duration_workspace_overview_close",
+      "type": "int",
+      "default": 260,
+      "label": "Workspace Overview Close Duration",
+      "description": "Duration of workspace overview exit animations in milliseconds (1-50000).",
+      "min": 1,
+      "max": 50000,
+      "category": "animation",
+      "aliases": [
+        "workspace overview close speed",
+        "ws overview exit time"
+      ]
+    },
+    "animation_duration_workspace_overview_move": {
+      "key": "animation_duration_workspace_overview_move",
+      "type": "int",
+      "default": 382,
+      "label": "Workspace Overview Move Duration",
+      "description": "Duration of workspace overview move/scroll animations in milliseconds (1-50000).",
+      "min": 1,
+      "max": 50000,
+      "category": "animation",
+      "aliases": [
+        "workspace overview move speed",
+        "ws overview scroll time"
       ]
     },
     "animation_curve_move": {
@@ -523,6 +580,23 @@
         "tag bezier",
         "tag control points",
         "tag curve"
+      ]
+    },
+    "animation_curve_overview": {
+      "key": "animation_curve_overview",
+      "type": "curve",
+      "default": [
+        0.46,
+        1,
+        0.29,
+        0.99
+      ],
+      "label": "Overview Curve",
+      "description": "Cubic bezier curve for overview enter/exit animations (x1,y1,x2,y2).",
+      "category": "animation",
+      "aliases": [
+        "overview easing",
+        "overview bezier"
       ]
     },
     "animation_curve_close": {
@@ -595,6 +669,57 @@
         "fade out easing",
         "fade out bezier",
         "fade out control points"
+      ]
+    },
+    "animation_curve_workspace_overview_open": {
+      "key": "animation_curve_workspace_overview_open",
+      "type": "curve",
+      "default": [
+        0.333333,
+        1,
+        0.666667,
+        1
+      ],
+      "label": "Workspace Overview Open Curve",
+      "description": "Cubic bezier curve for workspace overview enter animations (x1,y1,x2,y2).",
+      "category": "animation",
+      "aliases": [
+        "workspace overview open easing",
+        "ws overview enter bezier"
+      ]
+    },
+    "animation_curve_workspace_overview_close": {
+      "key": "animation_curve_workspace_overview_close",
+      "type": "curve",
+      "default": [
+        0.333333,
+        1,
+        0.666667,
+        1
+      ],
+      "label": "Workspace Overview Close Curve",
+      "description": "Cubic bezier curve for workspace overview exit animations (x1,y1,x2,y2).",
+      "category": "animation",
+      "aliases": [
+        "workspace overview close easing",
+        "ws overview exit bezier"
+      ]
+    },
+    "animation_curve_workspace_overview_move": {
+      "key": "animation_curve_workspace_overview_move",
+      "type": "curve",
+      "default": [
+        0.26,
+        0.99,
+        0.26,
+        1
+      ],
+      "label": "Workspace Overview Move Curve",
+      "description": "Cubic bezier curve for workspace overview scroll/layout-change animations (x1,y1,x2,y2).",
+      "category": "animation",
+      "aliases": [
+        "workspace overview move easing",
+        "ws overview scroll bezier"
       ]
     },
     "scroller_structs": {
@@ -1191,19 +1316,6 @@
         "swap tiles"
       ]
     },
-    "drag_tile_small": {
-      "key": "drag_tile_small",
-      "type": "bool",
-      "default": true,
-      "label": "Small Tile Preview",
-      "description": "Shrink dragged tile to a small thumbnail.",
-      "category": "behaviour",
-      "aliases": [
-        "tile thumbnail",
-        "drag preview",
-        "mini tile"
-      ]
-    },
     "swipe_min_threshold": {
       "key": "swipe_min_threshold",
       "type": "int",
@@ -1494,14 +1606,6 @@
       "description": "Choose the split direction from the cursor position inside the focused window.",
       "category": "layout"
     },
-    "dwindle_smart_resize": {
-      "key": "dwindle_smart_resize",
-      "type": "bool",
-      "default": false,
-      "label": "Smart Resize",
-      "description": "When dragging a split, move it toward the cursor regardless of which side was grabbed.",
-      "category": "layout"
-    },
     "dwindle_drop_simple_split": {
       "key": "dwindle_drop_simple_split",
       "type": "bool",
@@ -1624,6 +1728,166 @@
         "overview outer gap",
         "grid margin",
         "overview margin"
+      ]
+    },
+    "workspace_overview_focused_dim_opacity": {
+      "key": "workspace_overview_focused_dim_opacity",
+      "type": "float",
+      "default": 0,
+      "label": "Workspace Overview Focused Dim Opacity",
+      "description": "Black overlay opacity on the selected workspace preview (0-1).",
+      "min": 0,
+      "max": 1,
+      "category": "layout",
+      "aliases": [
+        "workspace overview focused dim",
+        "ws overview selected dim"
+      ]
+    },
+    "workspace_overview_unfocused_dim_opacity": {
+      "key": "workspace_overview_unfocused_dim_opacity",
+      "type": "float",
+      "default": 0.2,
+      "label": "Workspace Overview Unfocused Dim Opacity",
+      "description": "Black overlay opacity on unselected workspace previews (0-1).",
+      "min": 0,
+      "max": 1,
+      "category": "layout",
+      "aliases": [
+        "workspace overview unfocused dim",
+        "ws overview dim"
+      ]
+    },
+    "workspace_overview_border_width": {
+      "key": "workspace_overview_border_width",
+      "type": "int",
+      "default": 2,
+      "label": "Workspace Overview Border Width",
+      "description": "Border width for workspace overview previews in pixels (0-100).",
+      "min": 0,
+      "max": 100,
+      "category": "layout",
+      "aliases": [
+        "workspace overview border",
+        "ws overview border width"
+      ]
+    },
+    "workspace_overview_gap": {
+      "key": "workspace_overview_gap",
+      "type": "int",
+      "default": 5,
+      "label": "Workspace Overview Gap",
+      "description": "Gap between workspace overview preview cards (0-1000).",
+      "min": 0,
+      "max": 1000,
+      "category": "layout",
+      "aliases": [
+        "workspace overview gap",
+        "ws overview spacing"
+      ]
+    },
+    "workspace_overview_drag_threshold": {
+      "key": "workspace_overview_drag_threshold",
+      "type": "int",
+      "default": 5,
+      "label": "Workspace Overview Drag Threshold",
+      "description": "Pointer distance before a click becomes a workspace overview window drag (0-1000).",
+      "min": 0,
+      "max": 1000,
+      "category": "layout",
+      "aliases": [
+        "workspace overview drag threshold",
+        "ws overview drag distance"
+      ]
+    },
+    "workspace_overview_occupied_keep_seen_tags": {
+      "key": "workspace_overview_occupied_keep_seen_tags",
+      "type": "bool",
+      "default": true,
+      "label": "Keep Seen Tags in Occupied Overview",
+      "description": "Keep tags seen at open or through view_* while workspace overview is open.",
+      "category": "layout",
+      "aliases": [
+        "workspace overview keep seen tags",
+        "ws overview keep seen"
+      ]
+    },
+    "workspace_overview_scroll_direction": {
+      "key": "workspace_overview_scroll_direction",
+      "type": "enum",
+      "default": "vertical",
+      "label": "Workspace Overview Scroll Direction",
+      "description": "Scroll direction for workspace overview strip layout.",
+      "options": [
+        {
+          "value": "vertical",
+          "label": "Vertical"
+        },
+        {
+          "value": "horizontal",
+          "label": "Horizontal"
+        }
+      ],
+      "category": "layout",
+      "aliases": [
+        "workspace overview scroll direction",
+        "ws overview direction"
+      ]
+    },
+    "workspace_overview_scroll_ratio": {
+      "key": "workspace_overview_scroll_ratio",
+      "type": "float",
+      "default": 0.8,
+      "label": "Workspace Overview Scroll Ratio",
+      "description": "Maximum workspace preview size relative to the monitor in scrolling mode (0.1-1.0).",
+      "min": 0.1,
+      "max": 1,
+      "category": "layout",
+      "aliases": [
+        "workspace overview scroll ratio",
+        "ws overview preview size"
+      ]
+    },
+    "workspace_overview_drag_scroll_speed": {
+      "key": "workspace_overview_drag_scroll_speed",
+      "type": "float",
+      "default": 1.5,
+      "label": "Workspace Overview Drag Scroll Speed",
+      "description": "Auto-scroll speed while dragging a window at the edge, in workspace strides per second (0.1-10.0).",
+      "min": 0.1,
+      "max": 10,
+      "category": "layout",
+      "aliases": [
+        "workspace overview drag scroll speed",
+        "ws overview edge scroll speed"
+      ]
+    },
+    "workspace_overview_scroll_decel_start_interval": {
+      "key": "workspace_overview_scroll_decel_start_interval",
+      "type": "int",
+      "default": 50,
+      "label": "Workspace Overview Scroll Decel Start Interval",
+      "description": "Scroll events faster than this interval are decelerated, in milliseconds (1-1000).",
+      "min": 1,
+      "max": 1000,
+      "category": "input",
+      "aliases": [
+        "workspace overview scroll decel interval",
+        "ws overview scroll deceleration start"
+      ]
+    },
+    "workspace_overview_scroll_decel_gain": {
+      "key": "workspace_overview_scroll_decel_gain",
+      "type": "float",
+      "default": 0.5,
+      "label": "Workspace Overview Scroll Decel Gain",
+      "description": "Workspace overview scroll deceleration strength (0.0-1.0). Lower is slower; 1.0 disables deceleration.",
+      "min": 0,
+      "max": 1,
+      "category": "input",
+      "aliases": [
+        "workspace overview scroll decel gain",
+        "ws overview scroll deceleration"
       ]
     },
     "overcircle_center_ratio": {
@@ -1759,6 +2023,19 @@
       "aliases": [
         "cursor warp",
         "jump cursor"
+      ]
+    },
+    "cursor_open_warp": {
+      "key": "cursor_open_warp",
+      "type": "bool",
+      "default": false,
+      "label": "Warp Cursor on Window Open",
+      "description": "Warp the cursor to the center of a newly opened window when it receives initial focus. Requires warp_cursor.",
+      "category": "behaviour",
+      "aliases": [
+        "open warp",
+        "warp on open",
+        "warp cursor on open"
       ]
     },
     "drag_corner": {
@@ -4093,6 +4370,12 @@
           "description": "Never give this window keyboard focus."
         },
         {
+          "key": "stay_focused",
+          "type": "bool",
+          "label": "Stay Focused",
+          "description": "Prevent other windows from stealing focus while this window is focused."
+        },
+        {
           "key": "no_fade_in",
           "type": "bool",
           "label": "No Fade In",
@@ -4353,6 +4636,12 @@
           "description": "Force fullscreen state."
         },
         {
+          "key": "is_maximized",
+          "type": "bool",
+          "label": "Maximized",
+          "description": "Force maximized state."
+        },
+        {
           "key": "is_fake_fullscreen",
           "type": "bool",
           "label": "Fake Fullscreen",
@@ -4428,6 +4717,14 @@
         },
         "no_focus": {
           "category": "behaviour",
+          "inheritable": true
+        },
+        "stay_focused": {
+          "category": "behaviour",
+          "aliases": [
+            "keep focus",
+            "prevent focus steal"
+          ],
           "inheritable": true
         },
         "no_fade_in": {
@@ -4687,6 +4984,14 @@
           "category": "appearance",
           "aliases": [
             "full screen"
+          ],
+          "inheritable": true
+        },
+        "is_maximized": {
+          "category": "appearance",
+          "aliases": [
+            "maximized",
+            "maximize"
           ],
           "inheritable": true
         },
@@ -4845,6 +5150,12 @@
           "description": "Never give this window keyboard focus."
         },
         {
+          "key": "stay_focused",
+          "type": "bool",
+          "label": "Stay Focused",
+          "description": "Prevent other windows from stealing focus while this window is focused."
+        },
+        {
           "key": "no_fade_in",
           "type": "bool",
           "label": "No Fade In",
@@ -5105,6 +5416,12 @@
           "description": "Force fullscreen state."
         },
         {
+          "key": "is_maximized",
+          "type": "bool",
+          "label": "Maximized",
+          "description": "Force maximized state."
+        },
+        {
           "key": "is_fake_fullscreen",
           "type": "bool",
           "label": "Fake Fullscreen",
@@ -5180,6 +5497,14 @@
         },
         "no_focus": {
           "category": "behaviour",
+          "inheritable": true
+        },
+        "stay_focused": {
+          "category": "behaviour",
+          "aliases": [
+            "keep focus",
+            "prevent focus steal"
+          ],
           "inheritable": true
         },
         "no_fade_in": {
@@ -5439,6 +5764,14 @@
           "category": "appearance",
           "aliases": [
             "full screen"
+          ],
+          "inheritable": true
+        },
+        "is_maximized": {
+          "category": "appearance",
+          "aliases": [
+            "maximized",
+            "maximize"
           ],
           "inheritable": true
         },
@@ -5989,6 +6322,23 @@
       "examples": [],
       "args": []
     },
+    "enterworkspaceoverview": {
+      "category": "layout",
+      "description": "Enter workspace overview (all/occupied, grid or scroll_all/scroll_occupied)",
+      "aliases": [],
+      "examples": [
+        "occupied"
+      ],
+      "args": [
+        {
+          "kind": "workspace-overview",
+          "name": "mode",
+          "label": "Mode",
+          "description": "all (default), occupied, scroll_all, or scroll_occupied",
+          "required": false
+        }
+      ]
+    },
     "exchange_client": {
       "category": "focus",
       "description": "Swap the focused window with its neighbour in a direction (left/right/up/down)",
@@ -6083,20 +6433,21 @@
     },
     "focusstack": {
       "category": "focus",
-      "description": "Cycle focus within the stacking order (next/prev)",
+      "description": "Cycle focus within the stacking order (next/prev/stack_next/stack_prev)",
       "aliases": [
         "cycle focus"
       ],
       "examples": [
         "next",
-        "prev"
+        "prev",
+        "stack_next"
       ],
       "args": [
         {
-          "kind": "circle",
+          "kind": "focus-stack",
           "name": "circle-dir",
           "label": "Direction",
-          "description": "Cycle focus in stacking order",
+          "description": "Cycle focus in stacking order (stack_* skips master windows)",
           "required": false
         }
       ]
@@ -6215,6 +6566,13 @@
     "leaveoverview": {
       "category": "layout",
       "description": "Leave overview mode",
+      "aliases": [],
+      "examples": [],
+      "args": []
+    },
+    "leaveworkspaceoverview": {
+      "category": "layout",
+      "description": "Leave workspace overview",
       "aliases": [],
       "examples": [],
       "args": []
@@ -6940,10 +7298,18 @@
     },
     "togglejump": {
       "category": "layout",
-      "description": "Toggle the jump-label overlay for quick window selection",
+      "description": "Toggle the jump-label overlay for quick window selection (optional 1 = tab/only-current mode)",
       "aliases": [],
       "examples": [],
-      "args": []
+      "args": [
+        {
+          "kind": "bool",
+          "name": "tabmode",
+          "label": "Tab Mode",
+          "description": "1 = only current-tag/tab mode, 0 = grid (default)",
+          "required": false
+        }
+      ]
     },
     "togglemaximizescreen": {
       "category": "window",
@@ -7024,6 +7390,26 @@
           "name": "tabmode",
           "label": "Tab Mode",
           "description": "1 = tab overview, 0 = grid overview",
+          "required": false
+        }
+      ]
+    },
+    "toggleworkspaceoverview": {
+      "category": "layout",
+      "description": "Toggle workspace overview (all/occupied, grid or scroll_all/scroll_occupied)",
+      "aliases": [],
+      "examples": [
+        "all",
+        "occupied",
+        "scroll_all",
+        "scroll_occupied"
+      ],
+      "args": [
+        {
+          "kind": "workspace-overview",
+          "name": "mode",
+          "label": "Mode",
+          "description": "all (default), occupied, scroll_all, or scroll_occupied",
           "required": false
         }
       ]
@@ -7295,6 +7681,12 @@
       "next",
       "prev"
     ],
+    "focus-stack": [
+      "next",
+      "prev",
+      "stack_next",
+      "stack_prev"
+    ],
     "overcircle": [
       "next",
       "prev",
@@ -7380,6 +7772,12 @@
       "dwindle",
       "fair",
       "vertical_fair"
+    ],
+    "workspace-overview": [
+      "all",
+      "occupied",
+      "scroll_all",
+      "scroll_occupied"
     ]
   },
   "layouts": [
@@ -7440,14 +7838,16 @@
       "lock",
       "release",
       "pass",
-      "conflict"
+      "conflict",
+      "norepeat"
     ],
     "flagLetters": {
       "sym": "s",
       "lock": "l",
       "release": "r",
       "pass": "p",
-      "conflict": "c"
+      "conflict": "c",
+      "norepeat": "n"
     },
     "mouseButtons": [
       "btn_left",

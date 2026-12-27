@@ -91,7 +91,14 @@ describe("applyChange toml", () => {
 });
 
 describe("applyChange bindings", () => {
-  const flags = { sym: false, lock: false, release: false, pass: false, conflict: false };
+  const flags = {
+    sym: false,
+    lock: false,
+    release: false,
+    pass: false,
+    conflict: false,
+    norepeat: false,
+  };
 
   it("updates a conf binding", () => {
     const document = parseConf("key_mode = default\nbind = SUPER,r,reload_config\n");

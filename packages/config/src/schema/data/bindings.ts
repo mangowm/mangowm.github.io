@@ -10,7 +10,7 @@ export const BINDING_KEYWORDS: Record<BindingKind, string> = {
   switch: "switchbind",
 };
 
-export const BINDING_FLAGS = ["sym", "lock", "release", "pass", "conflict"] as const;
+export const BINDING_FLAGS = ["sym", "lock", "release", "pass", "conflict", "norepeat"] as const;
 
 export type BindingFlag = (typeof BINDING_FLAGS)[number];
 
@@ -20,6 +20,7 @@ export const BINDING_FLAG_LETTERS: Record<BindingFlag, string> = {
   release: "r",
   pass: "p",
   conflict: "c",
+  norepeat: "n",
 };
 
 export const MOUSE_BUTTONS = [
