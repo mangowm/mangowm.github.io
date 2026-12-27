@@ -51,7 +51,11 @@ import { CATEGORIES, DISPATCHER_CATEGORY_ORDER } from "@mangowm.github.io/config
 
 Dispatcher catalog arguments carry `kind`, `name`, `label`, `description`,
 `placeholder`, `required`, and range/step overrides. Their permitted values come
-from `dispatcherArgOptions[kind]`.
+from `dispatcherArgOptions[kind]`, and the kind display labels live in
+`dispatcherArgKindLabels`.
+
+Binding metadata includes `flagDescriptions` and a canonical `example` under
+`bindings`.
 
 Rule metadata adds categories, matchers, and field UI overrides. Global metadata
 adds categories and aliases. Validation types, defaults, ranges, and enums stay

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildCatalog } from "./catalog";
-import { DISPATCHER_ARGS, DISPATCHERS } from "./data/dispatcherArgs";
+import { BINDING_FLAGS } from "./data/bindings";
+import { DISPATCHER_ARGS, DISPATCHER_ARG_KIND_LABELS, DISPATCHERS } from "./data/dispatcherArgs";
 import {
   DISPATCHER_ALIASES,
   DISPATCHER_DESCRIPTIONS,
@@ -61,6 +62,24 @@ describe("catalog consistency", () => {
       expect(catalog.dispatchers[dispatcher].examples).toEqual(
         DISPATCHER_EXAMPLES[dispatcher] ?? [],
       );
+    }
+  });
+
+  it("describes every binding flag and provides an example", () => {
+    expect(Object.keys(catalog.bindings.flagDescriptions)).toEqual([...BINDING_FLAGS]);
+
+    for (const flag of BINDING_FLAGS) {
+      expect(catalog.bindings.flagDescriptions[flag].length).toBeGreaterThan(0);
+    }
+
+    expect(catalog.bindings.example).toHaveProperty("bind.default");
+  });
+
+  it("labels every dispatcher argument kind", () => {
+    for (const dispatcher of Object.values(catalog.dispatchers)) {
+      for (const arg of dispatcher.args) {
+        expect(DISPATCHER_ARG_KIND_LABELS[arg.kind]).toBeTruthy();
+      }
     }
   });
 

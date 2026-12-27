@@ -23,6 +23,30 @@ export const BINDING_FLAG_LETTERS: Record<BindingFlag, string> = {
   norepeat: "n",
 };
 
+export const BINDING_FLAG_DESCRIPTIONS: Record<BindingFlag, string> = {
+  sym: "Uses keysym instead of keycode to bind.",
+  lock: "Works even when the screen is locked.",
+  release: "Triggers on key release instead of press.",
+  pass: "Passes the key event to the client.",
+  conflict: "Allows keybind conflicts (must be set on all conflicting bindings).",
+  norepeat: "Fires once per press and ignores key repeat while held.",
+};
+
+export const BINDING_EXAMPLE = {
+  bind: {
+    default: {
+      "SUPER+Return": [{ dispatcher: "spawn", args: "foot" }],
+      "SUPER+r": [{ dispatcher: "reload_config" }],
+      lock: {
+        "CTRL+comma": [{ dispatcher: "spawn", args: "brightnessctl set 10%+" }],
+      },
+      norepeat: {
+        "SUPER+space": [{ dispatcher: "toggleoverview" }],
+      },
+    },
+  },
+} as const;
+
 export const MOUSE_BUTTONS = [
   "btn_left",
   "btn_right",

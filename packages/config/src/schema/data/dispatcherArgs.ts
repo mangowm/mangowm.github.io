@@ -27,6 +27,30 @@ export type DispatcherArgKind =
   | "unit-float"
   | "workspace-overview";
 
+export const DISPATCHER_ARG_KIND_LABELS: Record<DispatcherArgKind, string> = {
+  direction: "direction",
+  circle: "next/prev",
+  "focus-stack": "next/prev/stack",
+  overcircle: "next/prev/current",
+  int: "integer",
+  float: "number",
+  bool: "0/1",
+  "tag-mask": "tag mask",
+  layout: "layout",
+  monitor: "monitor",
+  option: "option",
+  string: "text",
+  free: "free text",
+  "mouse-action": "mouse action",
+  force: "force/unforce",
+  switcher: "switcher",
+  "on-off": "on/off",
+  "prev-next": "prev/next",
+  index100: "0 to 100",
+  "unit-float": "0 to 1",
+  "workspace-overview": "all/occupied/scroll",
+};
+
 export const DISPATCHER_ARG_OPTIONS = {
   direction: ["left", "right", "up", "down", "alldir"],
   circle: ["next", "prev"],
@@ -225,14 +249,16 @@ export const DISPATCHERS = Object.keys(DISPATCHER_ARGS) as DispatcherName[];
 export function argSequencePattern(args: readonly DispatcherArgKind[]): string {
   let tail = "";
   for (let index = args.length - 1; index >= 0; index -= 1) {
-    const pattern = ARG_PATTERNS[args[index]];
+    const kind = args[index];
+    if (!kind) continue;
+    const pattern = ARG_PATTERNS[kind];
     tail = `(?:\\s*,\\s*(?:${pattern})?${tail})?`;
   }
   return tail;
 }
 
 export function argsPattern(name: DispatcherName): string {
-  const args = DISPATCHER_ARGS[name];
-  if (args.length === 0) return "^\\s*(?:0)?\\s*$";
-  return `^\\s*(?:${ARG_PATTERNS[args[0]]}${argSequencePattern(args.slice(1))})?\\s*$`;
+  const [first, ...rest] = DISPATCHER_ARGS[name];
+  if (!first) return "^\\s*(?:0)?\\s*$";
+  return `^\\s*(?:${ARG_PATTERNS[first]}${argSequencePattern(rest)})?\\s*$`;
 }

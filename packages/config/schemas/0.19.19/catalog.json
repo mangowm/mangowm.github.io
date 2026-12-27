@@ -7669,6 +7669,29 @@
       "args": []
     }
   },
+  "dispatcherArgKindLabels": {
+    "direction": "direction",
+    "circle": "next/prev",
+    "focus-stack": "next/prev/stack",
+    "overcircle": "next/prev/current",
+    "int": "integer",
+    "float": "number",
+    "bool": "0/1",
+    "tag-mask": "tag mask",
+    "layout": "layout",
+    "monitor": "monitor",
+    "option": "option",
+    "string": "text",
+    "free": "free text",
+    "mouse-action": "mouse action",
+    "force": "force/unforce",
+    "switcher": "switcher",
+    "on-off": "on/off",
+    "prev-next": "prev/next",
+    "index100": "0 to 100",
+    "unit-float": "0 to 1",
+    "workspace-overview": "all/occupied/scroll"
+  },
   "dispatcherArgOptions": {
     "direction": [
       "left",
@@ -7848,6 +7871,46 @@
       "pass": "p",
       "conflict": "c",
       "norepeat": "n"
+    },
+    "flagDescriptions": {
+      "sym": "Uses keysym instead of keycode to bind.",
+      "lock": "Works even when the screen is locked.",
+      "release": "Triggers on key release instead of press.",
+      "pass": "Passes the key event to the client.",
+      "conflict": "Allows keybind conflicts (must be set on all conflicting bindings).",
+      "norepeat": "Fires once per press and ignores key repeat while held."
+    },
+    "example": {
+      "bind": {
+        "default": {
+          "SUPER+Return": [
+            {
+              "dispatcher": "spawn",
+              "args": "foot"
+            }
+          ],
+          "SUPER+r": [
+            {
+              "dispatcher": "reload_config"
+            }
+          ],
+          "lock": {
+            "CTRL+comma": [
+              {
+                "dispatcher": "spawn",
+                "args": "brightnessctl set 10%+"
+              }
+            ]
+          },
+          "norepeat": {
+            "SUPER+space": [
+              {
+                "dispatcher": "toggleoverview"
+              }
+            ]
+          }
+        }
+      }
     },
     "mouseButtons": [
       "btn_left",
