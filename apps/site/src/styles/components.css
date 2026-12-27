@@ -209,10 +209,17 @@
 
   .site-footer-wordmark {
     position: relative;
-    width: fit-content;
+    display: flex;
+    justify-content: center;
+    width: 100%;
     max-width: 100%;
+    container-type: inline-size;
     pointer-events: none;
     user-select: none;
+
+    @media (width >= 1024px) {
+      justify-content: flex-start;
+    }
   }
 
   .site-footer-signature-word,
@@ -243,7 +250,7 @@
     text-decoration: none;
     transform: translateY(-0.09em);
     font-family: var(--font-display);
-    font-size: clamp(3.5rem, 9.5vw, 9rem);
+    font-size: clamp(3.5rem, 21cqw, 9rem);
     font-weight: 700;
     line-height: 1;
     letter-spacing: -0.02em;

@@ -56,7 +56,11 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className="scrollbar-thin scrollbar-thumb-foreground/15 scrollbar-track-transparent"
+    >
       <head>
         <HeadContent />
       </head>

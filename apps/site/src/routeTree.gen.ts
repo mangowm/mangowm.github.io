@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BrandRouteImport } from './routes/brand'
+import { Route as ReferenceRouteImport } from './routes/reference'
 import { Route as ShowcaseRouteImport } from './routes/showcase'
 import { Route as SponsorRouteImport } from './routes/sponsor'
 
@@ -22,6 +23,11 @@ const IndexRoute = IndexRouteImport.update({
 const BrandRoute = BrandRouteImport.update({
   id: '/brand',
   path: '/brand',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReferenceRoute = ReferenceRouteImport.update({
+  id: '/reference',
+  path: '/reference',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShowcaseRoute = ShowcaseRouteImport.update({
@@ -38,12 +44,14 @@ const SponsorRoute = SponsorRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/brand': typeof BrandRoute
+  '/reference': typeof ReferenceRoute
   '/showcase': typeof ShowcaseRoute
   '/sponsor': typeof SponsorRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/brand': typeof BrandRoute
+  '/reference': typeof ReferenceRoute
   '/showcase': typeof ShowcaseRoute
   '/sponsor': typeof SponsorRoute
 }
@@ -51,20 +59,22 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/brand': typeof BrandRoute
+  '/reference': typeof ReferenceRoute
   '/showcase': typeof ShowcaseRoute
   '/sponsor': typeof SponsorRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/brand' | '/showcase' | '/sponsor'
+  fullPaths: '/' | '/brand' | '/reference' | '/showcase' | '/sponsor'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/brand' | '/showcase' | '/sponsor'
-  id: '__root__' | '/' | '/brand' | '/showcase' | '/sponsor'
+  to: '/' | '/brand' | '/reference' | '/showcase' | '/sponsor'
+  id: '__root__' | '/' | '/brand' | '/reference' | '/showcase' | '/sponsor'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BrandRoute: typeof BrandRoute
+  ReferenceRoute: typeof ReferenceRoute
   ShowcaseRoute: typeof ShowcaseRoute
   SponsorRoute: typeof SponsorRoute
 }
@@ -83,6 +93,13 @@ declare module '@tanstack/react-router' {
       path: '/brand'
       fullPath: '/brand'
       preLoaderRoute: typeof BrandRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reference': {
+      id: '/reference'
+      path: '/reference'
+      fullPath: '/reference'
+      preLoaderRoute: typeof ReferenceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/showcase': {
@@ -105,6 +122,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BrandRoute: BrandRoute,
+  ReferenceRoute: ReferenceRoute,
   ShowcaseRoute: ShowcaseRoute,
   SponsorRoute: SponsorRoute,
 }

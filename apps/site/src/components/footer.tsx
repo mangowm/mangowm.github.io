@@ -9,7 +9,7 @@ const SIGNATURE_LOGO_STYLE = {
 
 type FooterLink = { label: string; title?: string } & (
   | { href: string; to?: undefined }
-  | { to: "/showcase" | "/brand" | "/sponsor"; href?: undefined }
+  | { to: "/reference" | "/showcase" | "/brand" | "/sponsor"; href?: undefined }
 );
 
 const FOOTER_LINK_GROUPS: readonly { label: string; links: readonly FooterLink[] }[] = [
@@ -21,6 +21,7 @@ const FOOTER_LINK_GROUPS: readonly { label: string; links: readonly FooterLink[]
       { label: "Brand", to: "/brand" },
       { label: "Sponsor", to: "/sponsor" },
       { label: "Settings", href: "/settings/" },
+      { label: "Reference", to: "/reference" },
     ],
   },
   {
@@ -101,7 +102,7 @@ export function Footer() {
   return (
     <footer className="site-footer">
       <div className="mx-auto w-full max-w-[var(--container)] px-5 sm:px-8">
-        <div className="grid gap-10 py-10 sm:py-12 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-center lg:gap-16 lg:py-14">
+        <div className="grid gap-10 py-10 sm:py-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-center lg:gap-16 lg:py-14">
           <div ref={signatureRef} className="site-footer-wordmark mx-auto lg:mx-0">
             <Link
               to="/"
@@ -124,7 +125,7 @@ export function Footer() {
                   <h2 className="font-mono text-[0.6875rem] font-medium tracking-[0.14em] text-muted-foreground uppercase">
                     {group.label}
                   </h2>
-                  <ul className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5">
+                  <ul className="flex flex-wrap items-baseline gap-x-2 gap-y-1.5 lg:flex-nowrap">
                     {group.links.map((link) => (
                       <li key={link.label}>
                         <FooterNavLink link={link} />

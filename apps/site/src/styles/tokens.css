@@ -3,6 +3,15 @@
   --color-leaf: oklch(0.72 0.16 145);
   --color-mango-soft: oklch(0.94 0.055 84);
 
+  --text-meta: 0.6875rem;
+  --text-meta--line-height: 1rem;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1.25rem;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.25rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.5rem;
+
   --color-primary-text: oklch(0.55 0.18 80);
   --color-primary-hover: oklch(0.75 0.17 74);
 

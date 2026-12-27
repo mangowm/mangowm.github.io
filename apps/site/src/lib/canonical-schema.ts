@@ -1,6 +1,7 @@
 import {
   BINDING_EXAMPLE,
   BINDING_FLAG_DESCRIPTIONS,
+  BINDING_FLAG_LETTERS,
   BINDING_KEYWORDS,
   CATEGORIES,
   DIRECTIVES,
@@ -131,6 +132,7 @@ export interface RuleSection {
 
 export interface BindingInfo {
   flags: string[];
+  flagLetters: Record<string, string>;
   actionDescription: string;
   actionCountDescription: string;
 }
@@ -160,14 +162,6 @@ export interface DispatcherGroup {
   id: CategoryId;
   label: string;
   entries: DispatcherArgInfo[];
-}
-
-export interface TopLevelKey {
-  key: string;
-  label: string;
-  description: string;
-  typeLabel: string;
-  sectionId: string;
 }
 
 const root = schema as unknown as RootSchema;
@@ -616,22 +610,6 @@ function makeRuleConstraints(rule: RuleDef, node: JsonNode | undefined): string[
   return constraints;
 }
 
-function topLevelSectionId(key: string): string {
-  if (key === "global") return "group-appearance";
-  if (key === "env" || key === "var") return "env-var";
-  if (key === "rule") return "rule-monitor_rule";
-  return "bindings";
-}
-
-function topLevelTypeLabel(key: string): string {
-  if (key === "global") {
-    return `object (${Object.keys(globalProperties).length} fields)`;
-  }
-  if (key === "env" || key === "var") return "string map";
-  if (key === "rule") return `object (${RULES.length} arrays)`;
-  return "binding map";
-}
-
 const globalEntries = GLOBALS.map((option) =>
   makeGlobalEntry(option, globalProperties[option.key]),
 );
@@ -688,21 +666,12 @@ const baseEntries: SchemaEntry[] = [
 ];
 
 const sectionIds = [
-  "overview",
+  ...groups.map((group) => `group-${group.id}`),
+  ...ruleSections.map((rule) => `rule-${rule.key}`),
   "bindings",
   "dispatchers",
   "env-var",
-  ...groups.map((group) => `group-${group.id}`),
-  ...ruleSections.map((rule) => `rule-${rule.key}`),
 ];
-
-const topLevelKeys: TopLevelKey[] = Object.entries(rootProperties).map(([key, node]) => ({
-  key,
-  label: node.title ?? key,
-  description: node.description ?? "",
-  typeLabel: topLevelTypeLabel(key),
-  sectionId: topLevelSectionId(key),
-}));
 
 const dispatcherArgs: DispatcherArgInfo[] = DISPATCHERS.map((name) => {
   const category = DISPATCHER_CATEGORIES[name];
@@ -758,6 +727,7 @@ const allEntries: SchemaEntry[] = [...baseEntries, ...dispatcherEntries];
 
 const bindingInfo: BindingInfo = {
   flags: bindingNode?.properties ? Object.keys(bindingNode.properties) : [],
+  flagLetters: BINDING_FLAG_LETTERS,
   actionDescription: actionNode?.description ?? "",
   actionCountDescription: "A trigger holds one action, or several under a conflict node.",
 };
@@ -777,7 +747,6 @@ export const canonicalSchema = {
   bindingExample: formatBindingExample(BINDING_EXAMPLE),
   dispatcherArgs,
   dispatcherGroups,
-  topLevelKeys,
   sectionIds,
   allEntries,
 };

@@ -1,6 +1,6 @@
 import { siteConfig } from "../constants.ts";
 
-export type OgPageId = "home" | "showcase" | "brand" | "sponsor";
+export type OgPageId = "home" | "reference" | "showcase" | "brand" | "sponsor";
 
 export interface OgPage {
   id: OgPageId;
@@ -27,6 +27,16 @@ export const ogPages: Record<OgPageId, OgPage> = {
     heading: "mangowm",
     imageAlt: "mangowm — a lightweight Wayland compositor",
     image: "og/home.webp",
+  },
+  reference: {
+    id: "reference",
+    path: "/reference",
+    title: pageTitle("Reference"),
+    description: "Every option, rule, and binding in the canonical mangowm configuration model.",
+    eyebrow: "Reference",
+    heading: "Configuration reference",
+    imageAlt: "The mangowm configuration reference",
+    image: "og/reference.webp",
   },
   showcase: {
     id: "showcase",

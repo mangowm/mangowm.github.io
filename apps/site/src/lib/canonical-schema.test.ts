@@ -80,13 +80,11 @@ describe("canonical schema model", () => {
     }
   });
 
-  it("maps every entry and top-level key to a section", () => {
+  it("maps every entry to a section", () => {
     const sections = new Set(canonicalSchema.sectionIds);
+    expect(canonicalSchema.sectionIds).not.toContain("overview");
     for (const entry of canonicalSchema.allEntries) {
       expect(sections.has(entry.sectionId)).toBe(true);
-    }
-    for (const item of canonicalSchema.topLevelKeys) {
-      expect(sections.has(item.sectionId)).toBe(true);
     }
   });
 
