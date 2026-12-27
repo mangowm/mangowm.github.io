@@ -23,6 +23,7 @@ export const Route = createFileRoute("/reference")({
 
     return { section, entry: entryItem?.id };
   },
+  staticData: { layout: "reference" },
   head: () => ({ meta: pageMeta(ogPages.reference) }),
   component: SchemaRoute,
 });

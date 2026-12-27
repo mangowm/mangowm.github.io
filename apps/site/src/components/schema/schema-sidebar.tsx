@@ -179,8 +179,8 @@ function SidebarNav({
 
 export function SchemaSidebar(props: SchemaSidebarProps) {
   return (
-    <aside className="hidden lg:block">
-      <div className="sticky top-[calc(var(--nav-height)+2rem)] max-h-[calc(100dvh-var(--nav-height)-4rem)] scrollbar-thin scrollbar-thumb-foreground/15 scrollbar-track-transparent overflow-y-auto">
+    <aside className="hidden min-h-0 lg:block">
+      <div className="h-full scrollbar-thin scrollbar-thumb-foreground/15 scrollbar-track-transparent overflow-y-auto pb-24">
         <div className="px-2 pb-4">
           <SearchInput
             id="reference-search-desktop"
@@ -203,7 +203,7 @@ export function SchemaMobileNav(props: SchemaSidebarProps) {
   };
 
   return (
-    <div className="mb-8 space-y-2 lg:hidden">
+    <div className="mb-4 shrink-0 space-y-2 lg:hidden">
       <SearchInput
         id="reference-search-mobile"
         query={props.query}

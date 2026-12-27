@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { BINDING_SWITCH_STATES } from "@mangowm.github.io/config/catalog";
 import { ChevronDown, ExternalLink } from "lucide-react";
@@ -37,7 +37,7 @@ function InlineText({ text }: { text: string }) {
 
 function PageHeader() {
   return (
-    <header className="border-b border-border/70 pt-8 pb-5">
+    <header className="shrink-0 border-b border-border/70 pt-8 pb-5">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="max-w-[42rem]">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -485,6 +485,7 @@ interface SchemaPageProps {
 }
 
 export function SchemaPage({ section, entry }: SchemaPageProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const hits = searchEntries(deferredQuery);
@@ -515,12 +516,12 @@ export function SchemaPage({ section, entry }: SchemaPageProps) {
       return;
     }
 
-    window.scrollTo({ top: 0, behavior: "instant" });
+    scrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
   }, [activeEntry, activeSection]);
 
   const resetView = () => {
     setQuery("");
-    window.scrollTo({ top: 0, behavior: "instant" });
+    scrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
   };
 
   const activeGroup = canonicalSchema.groups.find((group) => `group-${group.id}` === activeSection);
@@ -541,16 +542,22 @@ export function SchemaPage({ section, entry }: SchemaPageProps) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[var(--container)] px-5 pb-24 sm:px-8">
+    <div className="mx-auto flex min-h-0 w-full max-w-[var(--container)] flex-1 flex-col px-5 sm:px-8">
       <PageHeader />
 
-      <div className="mt-8">
+      <div className="mt-8 flex min-h-0 flex-1 flex-col">
         <SchemaMobileNav {...sidebarProps} />
 
-        <div className="grid gap-12 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-12 lg:grid-cols-[15rem_minmax(0,1fr)]">
           <SchemaSidebar {...sidebarProps} />
 
-          <div className="min-w-0">
+          <div
+            ref={scrollRef}
+            role="region"
+            aria-label="Reference content"
+            tabIndex={0}
+            className="min-h-0 min-w-0 scrollbar-thin scrollbar-thumb-foreground/15 scrollbar-track-transparent overflow-y-auto overscroll-contain pb-24"
+          >
             {isSearching ? (
               <SearchResults query={deferredQuery} hits={hits} onSelect={() => setQuery("")} />
             ) : activeSection === "bindings" ? (

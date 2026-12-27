@@ -1,4 +1,4 @@
-import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { createRootRoute, HeadContent, Outlet, Scripts, useMatches } from "@tanstack/react-router";
 import { Toaster } from "@mangowm/ui/components/toast";
 import appleTouchIcon from "@mangowm/assets/favicons/apple-touch-icon.png";
 import faviconIco from "@mangowm/assets/favicons/favicon.ico";
@@ -11,6 +11,12 @@ import { Header } from "@/components/header";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ogPages } from "@/lib/og-pages";
 import { pageMeta } from "@/lib/seo";
+
+declare module "@tanstack/react-router" {
+  interface StaticDataRouteOption {
+    layout?: "reference";
+  }
+}
 
 export const Route = createRootRoute({
   head: () => ({
@@ -55,6 +61,10 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
+  const isReferenceLayout = useMatches({
+    select: (matches) => matches.some((match) => match.staticData?.layout === "reference"),
+  });
+
   return (
     <html
       lang="en"
@@ -64,16 +74,16 @@ function RootComponent() {
       <head>
         <HeadContent />
       </head>
-      <body>
+      <body className={isReferenceLayout ? "h-[100dvh] overflow-hidden" : undefined}>
         <a href="#main-content" className="skip-link">
           Skip to content
         </a>
         <ThemeProvider defaultTheme="system" storageKey="theme">
           <Header />
-          <main id="main-content">
+          <main id="main-content" className={isReferenceLayout ? "overflow-hidden" : undefined}>
             <Outlet />
           </main>
-          <Footer />
+          {!isReferenceLayout && <Footer />}
         </ThemeProvider>
         <Toaster />
         <Scripts />
