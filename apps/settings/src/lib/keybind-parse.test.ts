@@ -25,6 +25,7 @@ describe("keybind parsing", () => {
       onRelease: false,
       pass: false,
       allowConflict: false,
+      norepeat: false,
     });
   });
 
@@ -55,8 +56,9 @@ describe("keybind parsing", () => {
   });
 
   it("generates the bind variants and keywords", () => {
-    expect(ALL_BIND_VARIANTS).toHaveLength(32);
+    expect(ALL_BIND_VARIANTS).toHaveLength(64);
     expect(ALL_BIND_VARIANTS).toContain("bindslrpc");
+    expect(ALL_BIND_VARIANTS).toContain("bindn");
     expect(TYPE_TO_KEYWORD).toEqual({
       keyboard: "bind",
       mouse: "mousebind",
