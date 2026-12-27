@@ -16,6 +16,7 @@ export function FocusPanel({ focusKey }: PanelProps) {
 
   const sloppy_focus = useConfigBool("sloppy_focus");
   const warp_cursor = useConfigBool("warp_cursor");
+  const cursor_open_warp = useConfigBool("cursor_open_warp");
   const focusOnActivate = useConfigBool("focus_on_activate");
   const focusCrossMon = useConfigBool("focus_cross_monitor");
   const focusCrossTag = useConfigBool("focus_cross_tag");
@@ -40,6 +41,14 @@ export function FocusPanel({ focusKey }: PanelProps) {
           </div>
           <div ref={fieldRef("warp_cursor")}>
             <ToggleRow configKey="warp_cursor" value={warp_cursor} onChange={tb("warp_cursor")} />
+          </div>
+          <div ref={fieldRef("cursor_open_warp")}>
+            <ToggleRow
+              configKey="cursor_open_warp"
+              value={cursor_open_warp}
+              enabled={warp_cursor}
+              onChange={tb("cursor_open_warp")}
+            />
           </div>
           <div ref={fieldRef("focus_on_activate")}>
             <ToggleRow

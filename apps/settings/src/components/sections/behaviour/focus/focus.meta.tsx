@@ -12,6 +12,7 @@ export const focusMeta: SectionMeta = {
     "sloppy",
     "warp",
     "cursor",
+    "open",
     "activate",
     "urgency",
     "monitor",
@@ -26,6 +27,9 @@ export const focusMeta: SectionMeta = {
     },
     {
       configKey: "warp_cursor",
+    },
+    {
+      configKey: "cursor_open_warp",
     },
     {
       configKey: "focus_on_activate",
