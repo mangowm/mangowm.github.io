@@ -3665,19 +3665,19 @@
       "matcherMeta": {
         "name": {
           "label": "Monitor Name",
-          "placeholder": "e.g. DP-1, eDP-1"
+          "placeholder": "Example: DP-1, eDP-1"
         },
         "make": {
           "label": "Monitor Make",
-          "placeholder": "e.g. Dell Inc."
+          "placeholder": "Example: Dell Inc."
         },
         "model": {
           "label": "Monitor Model",
-          "placeholder": "e.g. DELL U2723QE"
+          "placeholder": "Example: DELL U2723QE"
         },
         "serial": {
           "label": "Monitor Serial",
-          "placeholder": "e.g. ABC123"
+          "placeholder": "Example: ABC123"
         }
       }
     },
@@ -4030,7 +4030,7 @@
         },
         "layout_name": {
           "label": "Layout Name",
-          "placeholder": "e.g. dwindle, scroller",
+          "placeholder": "Example: dwindle, scroller",
           "options": [
             {
               "value": "tile",
@@ -4092,19 +4092,19 @@
         },
         "monitor_name": {
           "label": "Monitor Name",
-          "placeholder": "e.g. DP-1"
+          "placeholder": "Example: DP-1"
         },
         "monitor_make": {
           "label": "Monitor Make",
-          "placeholder": "e.g. Dell Inc."
+          "placeholder": "Example: Dell Inc."
         },
         "monitor_model": {
           "label": "Monitor Model",
-          "placeholder": "e.g. DELL U2723QE"
+          "placeholder": "Example: DELL U2723QE"
         },
         "monitor_serial": {
           "label": "Monitor Serial",
-          "placeholder": "e.g. ABC123"
+          "placeholder": "Example: ABC123"
         }
       }
     },
@@ -4241,7 +4241,7 @@
       "matcherMeta": {
         "layer_name": {
           "label": "Layer Name",
-          "placeholder": "e.g. gtk-layer-shell, wlr-wallpaper"
+          "placeholder": "Example: gtk-layer-shell, wlr-wallpaper"
         }
       }
     },
@@ -5011,17 +5011,17 @@
             "global bind"
           ],
           "pattern": "^[A-Za-z0-9_+]+-[a-zA-Z]+$",
-          "patternError": "Must match format Modifier-Keysym (e.g. Super_L-Escape). Keysym must be alpha-only (no digits)."
+          "patternError": "Must match format Modifier-Keysym (for example Super_L-Escape). Keysym must be alpha-only (no digits)."
         }
       },
       "matcherMeta": {
         "app_id": {
           "label": "App ID",
-          "placeholder": "e.g. foot, firefox, kitty"
+          "placeholder": "Example: foot, firefox, kitty"
         },
         "title": {
           "label": "Window Title",
-          "placeholder": "e.g. Mozilla Firefox"
+          "placeholder": "Example: Mozilla Firefox"
         }
       }
     },
@@ -5791,17 +5791,17 @@
             "global bind"
           ],
           "pattern": "^[A-Za-z0-9_+]+-[a-zA-Z]+$",
-          "patternError": "Must match format Modifier-Keysym (e.g. Super_L-Escape). Keysym must be alpha-only (no digits)."
+          "patternError": "Must match format Modifier-Keysym (for example Super_L-Escape). Keysym must be alpha-only (no digits)."
         }
       },
       "matcherMeta": {
         "app_id": {
           "label": "App ID",
-          "placeholder": "e.g. foot, firefox, kitty"
+          "placeholder": "Example: foot, firefox, kitty"
         },
         "title": {
           "label": "Window Title",
-          "placeholder": "e.g. Mozilla Firefox"
+          "placeholder": "Example: Mozilla Firefox"
         }
       }
     },
@@ -5894,7 +5894,7 @@
           "key": "kb_layout",
           "type": "string",
           "label": "Keyboard Layout",
-          "description": "Keyboard layout code, e.g. us or ru.",
+          "description": "Keyboard layout code, for example us or ru.",
           "examples": [
             "us"
           ]
@@ -5903,13 +5903,13 @@
           "key": "kb_variant",
           "type": "string",
           "label": "Keyboard Variant",
-          "description": "Keyboard layout variant, e.g. dvorak or colemak."
+          "description": "Keyboard layout variant, for example dvorak or colemak."
         },
         {
           "key": "kb_options",
           "type": "string",
           "label": "Keyboard Options",
-          "description": "XKB options, e.g. caps:escape."
+          "description": "XKB options, for example caps:escape."
         },
         {
           "key": "natural_scrolling",
@@ -6176,7 +6176,7 @@
       "matcherMeta": {
         "name": {
           "label": "Monitor Name",
-          "placeholder": "e.g. DP-1, eDP-1"
+          "placeholder": "Example: DP-1, eDP-1"
         },
         "type": {
           "label": "Device Type"
@@ -6243,7 +6243,7 @@
           "name": "name",
           "label": "Name",
           "description": "Virtual output name",
-          "placeholder": "e.g. HEADLESS-1",
+          "placeholder": "Example: HEADLESS-1",
           "required": true
         }
       ]
@@ -6265,8 +6265,8 @@
           "kind": "monitor",
           "name": "monitor",
           "label": "Monitor",
-          "description": "Monitor name (e.g. DP-1)",
-          "placeholder": "e.g. DP-1",
+          "description": "Monitor name (for example DP-1)",
+          "placeholder": "Example: DP-1",
           "required": true
         }
       ]
@@ -6309,8 +6309,8 @@
           "kind": "monitor",
           "name": "monitor",
           "label": "Monitor",
-          "description": "Monitor name (e.g. DP-1)",
-          "placeholder": "e.g. DP-1",
+          "description": "Monitor name (for example DP-1)",
+          "placeholder": "Example: DP-1",
           "required": true
         }
       ]
@@ -6425,7 +6425,7 @@
           "kind": "monitor",
           "name": "target",
           "label": "Monitor",
-          "description": "Direction (left/right/up/down) or monitor name (e.g. DP-1)",
+          "description": "Direction (left/right/up/down) or monitor name (for example DP-1)",
           "placeholder": "left or DP-1",
           "required": false
         }
@@ -6784,7 +6784,7 @@
     },
     "setmfact": {
       "category": "layout",
-      "description": "Increase or decrease the master area size ratio (e.g. +0.05)",
+      "description": "Increase or decrease the master area ratio (for example +0.05)",
       "aliases": [
         "master factor"
       ],
@@ -6837,7 +6837,7 @@
     },
     "set_proportion": {
       "category": "layout",
-      "description": "Set the scroller layout window proportion (0.0–1.0)",
+      "description": "Set the scroller layout window proportion (0.0 to 1.0)",
       "aliases": [
         "window proportion",
         "scroller proportion"
@@ -6851,7 +6851,7 @@
           "kind": "unit-float",
           "name": "proportion",
           "label": "Proportion",
-          "description": "Window proportion (0.0–1.0)",
+          "description": "Window proportion (0.0 to 1.0)",
           "placeholder": "0.5",
           "required": true,
           "min": 0,
@@ -6870,8 +6870,8 @@
           "kind": "monitor",
           "name": "monitor",
           "label": "Monitor",
-          "description": "Monitor name (e.g. DP-1)",
-          "placeholder": "e.g. DP-1",
+          "description": "Monitor name (for example DP-1)",
+          "placeholder": "Example: DP-1",
           "required": true
         }
       ]
@@ -6886,8 +6886,8 @@
           "kind": "monitor",
           "name": "monitor",
           "label": "Monitor",
-          "description": "Monitor name (e.g. DP-1)",
-          "placeholder": "e.g. DP-1",
+          "description": "Monitor name (for example DP-1)",
+          "placeholder": "Example: DP-1",
           "required": true
         }
       ]
@@ -7117,7 +7117,7 @@
           "kind": "monitor",
           "name": "monitor",
           "label": "Monitor",
-          "description": "Monitor name (e.g. DP-1)",
+          "description": "Monitor name (for example DP-1)",
           "placeholder": "Monitor name",
           "required": false
         }
@@ -7138,7 +7138,7 @@
           "kind": "monitor",
           "name": "target",
           "label": "Target Monitor",
-          "description": "Direction (left/right/up/down) or monitor name (e.g. DP-1)",
+          "description": "Direction (left/right/up/down) or monitor name (for example DP-1)",
           "placeholder": "left or DP-1",
           "required": false
         },
@@ -7290,8 +7290,8 @@
           "kind": "monitor",
           "name": "monitor",
           "label": "Monitor",
-          "description": "Monitor name (e.g. DP-1). Applies to all monitors when empty",
-          "placeholder": "e.g. DP-1",
+          "description": "Monitor name (for example DP-1). Applies to all monitors when empty.",
+          "placeholder": "Example: DP-1",
           "required": false
         }
       ]
@@ -7328,15 +7328,15 @@
           "kind": "monitor",
           "name": "monitor",
           "label": "Monitor",
-          "description": "Monitor name (e.g. DP-1)",
-          "placeholder": "e.g. DP-1",
+          "description": "Monitor name (for example DP-1)",
+          "placeholder": "Example: DP-1",
           "required": true
         }
       ]
     },
     "toggle_named_scratchpad": {
       "category": "scratchpad",
-      "description": "Toggle a named scratchpad — launches app if not running, otherwise shows/hides it",
+      "description": "Toggle a named scratchpad. Launches the command if no matching window exists, otherwise shows or hides the window.",
       "aliases": [
         "named scratchpad"
       ],
@@ -7346,18 +7346,18 @@
       "args": [
         {
           "kind": "string",
-          "name": "id",
-          "label": "Identifier",
-          "description": "Unique scratchpad ID",
-          "placeholder": "e.g. term-scratch",
+          "name": "app_id",
+          "label": "App ID",
+          "description": "Match window by app ID (supports regex; none to skip)",
+          "placeholder": "Example: st-yazi",
           "required": true
         },
         {
           "kind": "string",
           "name": "title",
           "label": "Window Title",
-          "description": "Match window by title (optional)",
-          "placeholder": "e.g. Terminal",
+          "description": "Match window by title (supports regex; none to skip)",
+          "placeholder": "Example: ^term$",
           "required": false
         },
         {
@@ -7365,7 +7365,7 @@
           "name": "spawn",
           "label": "Command",
           "description": "Launch this command if no window matches",
-          "placeholder": "e.g. foot",
+          "placeholder": "Example: foot",
           "required": false
         }
       ]
@@ -7484,7 +7484,7 @@
     },
     "view": {
       "category": "tag",
-      "description": "Switch to a tag by number (1-9), mask (e.g. 1|3|5), or special values (-1=previous, 0=all). Optional synctag flag",
+      "description": "Switch to a tag by number (1-9), mask (for example 1|3|5), or special value (-1 for previous, 0 for all). Optional synctag flag.",
       "aliases": [
         "switch tag",
         "change tag",
@@ -7501,7 +7501,7 @@
           "name": "tag",
           "label": "Tag(s)",
           "description": "Tag number (1-9), mask (1|3|5), -1 = previous, 0 = all",
-          "placeholder": "e.g. 1 or 1|3|5",
+          "placeholder": "Example: 1 or 1|3|5",
           "required": true
         },
         {
@@ -7534,7 +7534,7 @@
           "kind": "monitor",
           "name": "monitor",
           "label": "Monitor",
-          "description": "Monitor name (e.g. DP-1)",
+          "description": "Monitor name (for example DP-1)",
           "placeholder": "Monitor name",
           "required": false
         }
@@ -7655,8 +7655,8 @@
           "kind": "monitor",
           "name": "monitor",
           "label": "Monitor",
-          "description": "Monitor name (e.g. DP-1)",
-          "placeholder": "e.g. DP-1",
+          "description": "Monitor name (for example DP-1)",
+          "placeholder": "Example: DP-1",
           "required": true
         }
       ]

@@ -45,18 +45,18 @@ export interface RuleMatcherMeta {
 
 export const RULE_MATCHER_META: Record<RuleKey, Record<string, RuleMatcherMeta>> = {
   window_rule: {
-    app_id: { label: "App ID", placeholder: "e.g. foot, firefox, kitty" },
-    title: { label: "Window Title", placeholder: "e.g. Mozilla Firefox" },
+    app_id: { label: "App ID", placeholder: "Example: foot, firefox, kitty" },
+    title: { label: "Window Title", placeholder: "Example: Mozilla Firefox" },
   },
   window_rule_once: {
-    app_id: { label: "App ID", placeholder: "e.g. foot, firefox, kitty" },
-    title: { label: "Window Title", placeholder: "e.g. Mozilla Firefox" },
+    app_id: { label: "App ID", placeholder: "Example: foot, firefox, kitty" },
+    title: { label: "Window Title", placeholder: "Example: Mozilla Firefox" },
   },
   monitor_rule: {
-    name: { label: "Monitor Name", placeholder: "e.g. DP-1, eDP-1" },
-    make: { label: "Monitor Make", placeholder: "e.g. Dell Inc." },
-    model: { label: "Monitor Model", placeholder: "e.g. DELL U2723QE" },
-    serial: { label: "Monitor Serial", placeholder: "e.g. ABC123" },
+    name: { label: "Monitor Name", placeholder: "Example: DP-1, eDP-1" },
+    make: { label: "Monitor Make", placeholder: "Example: Dell Inc." },
+    model: { label: "Monitor Model", placeholder: "Example: DELL U2723QE" },
+    serial: { label: "Monitor Serial", placeholder: "Example: ABC123" },
   },
   tag_rule: {
     id: {
@@ -99,7 +99,7 @@ export const RULE_MATCHER_META: Record<RuleKey, Record<string, RuleMatcherMeta>>
     },
     layout_name: {
       label: "Layout Name",
-      placeholder: "e.g. dwindle, scroller",
+      placeholder: "Example: dwindle, scroller",
       options: [
         { value: "tile", label: "tile" },
         { value: "scroller", label: "scroller" },
@@ -117,16 +117,16 @@ export const RULE_MATCHER_META: Record<RuleKey, Record<string, RuleMatcherMeta>>
         { value: "vertical_fair", label: "vertical_fair" },
       ],
     },
-    monitor_name: { label: "Monitor Name", placeholder: "e.g. DP-1" },
-    monitor_make: { label: "Monitor Make", placeholder: "e.g. Dell Inc." },
-    monitor_model: { label: "Monitor Model", placeholder: "e.g. DELL U2723QE" },
-    monitor_serial: { label: "Monitor Serial", placeholder: "e.g. ABC123" },
+    monitor_name: { label: "Monitor Name", placeholder: "Example: DP-1" },
+    monitor_make: { label: "Monitor Make", placeholder: "Example: Dell Inc." },
+    monitor_model: { label: "Monitor Model", placeholder: "Example: DELL U2723QE" },
+    monitor_serial: { label: "Monitor Serial", placeholder: "Example: ABC123" },
   },
   layer_rule: {
-    layer_name: { label: "Layer Name", placeholder: "e.g. gtk-layer-shell, wlr-wallpaper" },
+    layer_name: { label: "Layer Name", placeholder: "Example: gtk-layer-shell, wlr-wallpaper" },
   },
   device_rule: {
-    name: { label: "Monitor Name", placeholder: "e.g. DP-1, eDP-1" },
+    name: { label: "Monitor Name", placeholder: "Example: DP-1, eDP-1" },
     type: { label: "Device Type" },
   },
 };
@@ -329,7 +329,7 @@ export const RULE_FIELD_META: Record<RuleKey, Record<string, RuleFieldMeta>> = {
       aliases: ["global shortcut", "keyboard shortcut", "global bind"],
       pattern: "^[A-Za-z0-9_+]+-[a-zA-Z]+$",
       patternError:
-        "Must match format Modifier-Keysym (e.g. Super_L-Escape). Keysym must be alpha-only (no digits).",
+        "Must match format Modifier-Keysym (for example Super_L-Escape). Keysym must be alpha-only (no digits).",
     },
   },
   window_rule_once: {
@@ -474,7 +474,7 @@ export const RULE_FIELD_META: Record<RuleKey, Record<string, RuleFieldMeta>> = {
       aliases: ["global shortcut", "keyboard shortcut", "global bind"],
       pattern: "^[A-Za-z0-9_+]+-[a-zA-Z]+$",
       patternError:
-        "Must match format Modifier-Keysym (e.g. Super_L-Escape). Keysym must be alpha-only (no digits).",
+        "Must match format Modifier-Keysym (for example Super_L-Escape). Keysym must be alpha-only (no digits).",
     },
   },
   device_rule: {

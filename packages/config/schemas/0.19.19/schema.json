@@ -11944,7 +11944,7 @@
               "kb_layout": {
                 "type": "string",
                 "title": "Keyboard Layout",
-                "description": "Keyboard layout code, e.g. us or ru.",
+                "description": "Keyboard layout code, for example us or ru.",
                 "examples": [
                   "us"
                 ],
@@ -11953,13 +11953,13 @@
               "kb_variant": {
                 "type": "string",
                 "title": "Keyboard Variant",
-                "description": "Keyboard layout variant, e.g. dvorak or colemak.",
+                "description": "Keyboard layout variant, for example dvorak or colemak.",
                 "pattern": "^[^,]*$"
               },
               "kb_options": {
                 "type": "string",
                 "title": "Keyboard Options",
-                "description": "XKB options, e.g. caps:escape.",
+                "description": "XKB options, for example caps:escape.",
                 "pattern": "^[^,]*$"
               },
               "natural_scrolling": {

@@ -977,20 +977,20 @@ export const RULES: readonly RuleDef[] = [
         key: "kb_layout",
         type: "string",
         label: "Keyboard Layout",
-        description: "Keyboard layout code, e.g. us or ru.",
+        description: "Keyboard layout code, for example us or ru.",
         examples: ["us"],
       },
       {
         key: "kb_variant",
         type: "string",
         label: "Keyboard Variant",
-        description: "Keyboard layout variant, e.g. dvorak or colemak.",
+        description: "Keyboard layout variant, for example dvorak or colemak.",
       },
       {
         key: "kb_options",
         type: "string",
         label: "Keyboard Options",
-        description: "XKB options, e.g. caps:escape.",
+        description: "XKB options, for example caps:escape.",
       },
       {
         key: "natural_scrolling",
