@@ -16,6 +16,8 @@ import appleTouchIcon from "@mangowm/assets/favicons/apple-touch-icon.png";
 import faviconIco from "@mangowm/assets/favicons/favicon.ico";
 import faviconSvg from "@mangowm/assets/favicons/favicon.svg";
 import { NavTitle } from "./src/components/nav-title";
+import SearchDialog from "./src/components/search-dialog";
+import { getSearchScopes, getSearchTags } from "./src/search-filters";
 
 const ogFonts = googleFonts([{ name: "Geist", weight: [400, 600, 800] }]);
 
@@ -67,6 +69,24 @@ export default app.config({
   },
   preset: recommendedPreset({
     image: false,
+    search: {
+      async buildIndex(page) {
+        const structuredData = (await this.getPageStructuredData(page)) ?? {
+          headings: [],
+          contents: [],
+        };
+        const { title, description } = await this.getPageData(page);
+
+        return {
+          id: page.url,
+          title,
+          description,
+          url: page.url,
+          structuredData,
+          tag: getSearchTags(page.path),
+        };
+      },
+    },
     ogImage: {
       options: { fonts: ogFonts },
       getImage(page) {
@@ -111,6 +131,17 @@ export default app.config({
       slots: {
         navTitle: NavTitle,
       },
+    },
+    providerProps: async function ({ lang }) {
+      const tree = (await this.getLoader()).getPageTree(lang);
+      return {
+        search: {
+          SearchDialog,
+          options: {
+            scopes: getSearchScopes(tree),
+          },
+        },
+      };
     },
     renderPage(props) {
       return <Docs {...props} />;
