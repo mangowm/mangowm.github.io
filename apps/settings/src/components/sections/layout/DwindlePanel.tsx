@@ -23,7 +23,6 @@ export function DwindlePanel({ focusKey }: PanelProps) {
   const hsplit = useConfigStr("dwindle_horizontal_split");
   const preserveSplit = useConfigBool("dwindle_preserve_split");
   const smartSplit = useConfigBool("dwindle_smart_split");
-  const smartResize = useConfigBool("dwindle_smart_resize");
   const dropSimple = useConfigBool("dwindle_drop_simple_split");
   const manualSplit = useConfigBool("dwindle_manual_split");
   const splitRatio = useGlobalFloat("dwindle_split_ratio");
@@ -71,13 +70,6 @@ export function DwindlePanel({ focusKey }: PanelProps) {
               configKey="dwindle_smart_split"
               value={smartSplit}
               onChange={tb("dwindle_smart_split")}
-            />
-          </div>
-          <div ref={fieldRef("dwindle_smart_resize")}>
-            <ToggleRow
-              configKey="dwindle_smart_resize"
-              value={smartResize}
-              onChange={tb("dwindle_smart_resize")}
             />
           </div>
           <div ref={fieldRef("dwindle_drop_simple_split")}>

@@ -115,6 +115,7 @@ export function EditDialog({
     onRelease: false,
     pass: false,
     allowConflict: false,
+    norepeat: false,
   });
   const [fingers, setFingers] = useState("3");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -156,6 +157,7 @@ export function EditDialog({
         onRelease: false,
         pass: false,
         allowConflict: false,
+        norepeat: false,
       });
       setArgErrors({});
       setShowAdvanced(false);
@@ -212,7 +214,14 @@ export function EditDialog({
       mode,
       flags: isKeyboard
         ? flags
-        : { symOnly: false, onLock: false, onRelease: false, pass: false, allowConflict: false },
+        : {
+            symOnly: false,
+            onLock: false,
+            onRelease: false,
+            pass: false,
+            allowConflict: false,
+            norepeat: false,
+          },
       fingers: bindingType === "gesture" ? fingers || "3" : "",
     };
 

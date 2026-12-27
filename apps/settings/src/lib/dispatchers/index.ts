@@ -36,6 +36,7 @@ import type { ArgType, DispatcherArg, DispatcherCategory, DispatcherInfo } from 
 const CONTROL_BY_KIND: Record<DispatcherArgKind, ArgType> = {
   direction: "direction",
   circle: "circle-dir",
+  "focus-stack": "circle-dir",
   overcircle: "overcircle",
   switcher: "switcher",
   "prev-next": "prev-next",
@@ -53,6 +54,7 @@ const CONTROL_BY_KIND: Record<DispatcherArgKind, ArgType> = {
   "on-off": "on-off",
   index100: "int",
   "unit-float": "float",
+  "workspace-overview": "string",
 };
 
 const ARG_OPTIONS = DISPATCHER_ARG_OPTIONS as Partial<Record<DispatcherArgKind, readonly string[]>>;

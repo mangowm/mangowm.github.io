@@ -23,9 +23,6 @@ export const dwindleMeta: SectionMeta = {
       configKey: "dwindle_smart_split",
     },
     {
-      configKey: "dwindle_smart_resize",
-    },
-    {
       configKey: "dwindle_drop_simple_split",
     },
     {

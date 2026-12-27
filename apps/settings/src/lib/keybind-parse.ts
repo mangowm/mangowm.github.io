@@ -39,6 +39,7 @@ const EMPTY_FLAGS: BindingFlags = {
   release: false,
   pass: false,
   conflict: false,
+  norepeat: false,
 };
 
 const KIND_BY_TYPE: Record<BindingType, BindingKind> = {
@@ -72,8 +73,8 @@ export const NON_KEYBOARD_KEYS: readonly string[] = (
   ["mouse", "axis", "switch", "gesture"] as BindingKind[]
 ).map(keywordForKind);
 
-/** All 32 canonical bind key variants (s→l→r→p→c flag order). */
-export const ALL_BIND_VARIANTS: readonly string[] = Array.from({ length: 32 }, (_, mask) =>
+/** All 64 canonical bind key variants (s→l→r→p→c→n flag order). */
+export const ALL_BIND_VARIANTS: readonly string[] = Array.from({ length: 64 }, (_, mask) =>
   bindKeyword({
     kind: "key",
     flags: {
@@ -82,6 +83,7 @@ export const ALL_BIND_VARIANTS: readonly string[] = Array.from({ length: 32 }, (
       release: Boolean(mask & 4),
       pass: Boolean(mask & 8),
       conflict: Boolean(mask & 16),
+      norepeat: Boolean(mask & 32),
     },
     mods: "",
     trigger: "",
@@ -182,6 +184,7 @@ export function parseSingleBinding(
       onRelease: parsed.flags.release,
       pass: parsed.flags.pass,
       allowConflict: parsed.flags.conflict,
+      norepeat: parsed.flags.norepeat,
     },
     fingers: parsed.fingers,
   };
@@ -200,6 +203,7 @@ export function serializeBinding(b: Keybinding): string {
       release: b.flags.onRelease,
       pass: b.flags.pass,
       conflict: b.flags.allowConflict,
+      norepeat: b.flags.norepeat,
     },
     mods: b.mods,
     trigger: b.key,
@@ -268,6 +272,7 @@ export function bindKeyFromFlags(flags: KeybindFlags): string {
       release: flags.onRelease,
       pass: flags.pass,
       conflict: flags.allowConflict,
+      norepeat: flags.norepeat,
     },
     mods: "",
     trigger: "",
@@ -286,6 +291,7 @@ export function parseFlagsFromKey(key: string): KeybindFlags {
       onRelease: flags.release,
       pass: flags.pass,
       allowConflict: flags.conflict,
+      norepeat: flags.norepeat,
     };
   } catch {
     return {
@@ -294,6 +300,7 @@ export function parseFlagsFromKey(key: string): KeybindFlags {
       onRelease: false,
       pass: false,
       allowConflict: false,
+      norepeat: false,
     };
   }
 }

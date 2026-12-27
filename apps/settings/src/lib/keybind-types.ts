@@ -11,6 +11,7 @@ export interface KeybindFlags {
   onRelease: boolean;
   pass: boolean;
   allowConflict: boolean;
+  norepeat: boolean;
 }
 
 export type BindingType = "keyboard" | "mouse" | "axis" | "switch" | "gesture";

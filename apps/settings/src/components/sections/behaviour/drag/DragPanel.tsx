@@ -28,7 +28,6 @@ export function DragPanel({ focusKey }: PanelProps) {
   const dragCorner = useConfigStr("drag_corner");
   const dragWarpCursor = useConfigBool("drag_warp_cursor");
   const dragTileToTile = useConfigBool("drag_tile_to_tile");
-  const dragTileSmall = useConfigBool("drag_tile_small");
   const snapDist = useGlobalInt("snap_distance");
   const floatSnap = useConfigBool("enable_floating_snap");
 
@@ -67,13 +66,6 @@ export function DragPanel({ focusKey }: PanelProps) {
               configKey="drag_tile_to_tile"
               value={dragTileToTile}
               onChange={tb("drag_tile_to_tile")}
-            />
-          </div>
-          <div ref={fieldRef("drag_tile_small")}>
-            <ToggleRow
-              configKey="drag_tile_small"
-              value={dragTileSmall}
-              onChange={tb("drag_tile_small")}
             />
           </div>
         </SectionCard>

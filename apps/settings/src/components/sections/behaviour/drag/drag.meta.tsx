@@ -20,9 +20,6 @@ export const dragMeta: SectionMeta = {
       configKey: "drag_tile_to_tile",
     },
     {
-      configKey: "drag_tile_small",
-    },
-    {
       configKey: "snap_distance",
     },
     {
