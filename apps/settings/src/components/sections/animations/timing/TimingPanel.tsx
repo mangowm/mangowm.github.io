@@ -16,7 +16,11 @@ export function TimingPanel({ focusKey }: PanelProps) {
   const durOpen = useGlobalInt("animation_duration_open");
   const durClose = useGlobalInt("animation_duration_close");
   const durTag = useGlobalInt("animation_duration_tag");
+  const durOverview = useGlobalInt("animation_duration_overview");
   const durFocus = useGlobalInt("animation_duration_focus");
+  const durWsOverviewOpen = useGlobalInt("animation_duration_workspace_overview_open");
+  const durWsOverviewClose = useGlobalInt("animation_duration_workspace_overview_close");
+  const durWsOverviewMove = useGlobalInt("animation_duration_workspace_overview_move");
 
   return (
     <PanelShell>
@@ -64,6 +68,15 @@ export function TimingPanel({ focusKey }: PanelProps) {
               onChange={(v) => setValue("animation_duration_tag", String(v))}
             />
           </div>
+          <div ref={fieldRef("animation_duration_overview")}>
+            <SliderRow
+              configKey="animation_duration_overview"
+              value={durOverview}
+              step={10}
+              unit="ms"
+              onChange={(v) => setValue("animation_duration_overview", String(v))}
+            />
+          </div>
           <div ref={fieldRef("animation_duration_focus")}>
             <SliderRow
               configKey="animation_duration_focus"
@@ -71,6 +84,33 @@ export function TimingPanel({ focusKey }: PanelProps) {
               step={10}
               unit="ms"
               onChange={(v) => setValue("animation_duration_focus", String(v))}
+            />
+          </div>
+          <div ref={fieldRef("animation_duration_workspace_overview_open")}>
+            <SliderRow
+              configKey="animation_duration_workspace_overview_open"
+              value={durWsOverviewOpen}
+              step={10}
+              unit="ms"
+              onChange={(v) => setValue("animation_duration_workspace_overview_open", String(v))}
+            />
+          </div>
+          <div ref={fieldRef("animation_duration_workspace_overview_close")}>
+            <SliderRow
+              configKey="animation_duration_workspace_overview_close"
+              value={durWsOverviewClose}
+              step={10}
+              unit="ms"
+              onChange={(v) => setValue("animation_duration_workspace_overview_close", String(v))}
+            />
+          </div>
+          <div ref={fieldRef("animation_duration_workspace_overview_move")}>
+            <SliderRow
+              configKey="animation_duration_workspace_overview_move"
+              value={durWsOverviewMove}
+              step={10}
+              unit="ms"
+              onChange={(v) => setValue("animation_duration_workspace_overview_move", String(v))}
             />
           </div>
         </SectionCard>

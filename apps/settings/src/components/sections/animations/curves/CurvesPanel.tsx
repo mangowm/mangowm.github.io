@@ -34,6 +34,11 @@ const CURVE_FIELDS: { key: string; label: string; description: string }[] = [
     description: "Bezier curve for tag-switch animations.",
   },
   {
+    key: "animation_curve_overview",
+    label: "Overview",
+    description: "Bezier curve for overview enter/exit animations.",
+  },
+  {
     key: "animation_curve_focus",
     label: "Focus Change",
     description: "Bezier curve for focus-change animations.",
@@ -47,6 +52,21 @@ const CURVE_FIELDS: { key: string; label: string; description: string }[] = [
     key: "animation_curve_opacity_fade_out",
     label: "Fade Out Opacity",
     description: "Bezier curve for fade-out opacity transitions.",
+  },
+  {
+    key: "animation_curve_workspace_overview_open",
+    label: "Workspace Overview Open",
+    description: "Bezier curve for workspace overview enter animations.",
+  },
+  {
+    key: "animation_curve_workspace_overview_close",
+    label: "Workspace Overview Close",
+    description: "Bezier curve for workspace overview exit animations.",
+  },
+  {
+    key: "animation_curve_workspace_overview_move",
+    label: "Workspace Overview Move",
+    description: "Bezier curve for workspace overview scroll/layout-change animations.",
   },
 ];
 
@@ -126,18 +146,26 @@ export function CurvesPanel({ focusKey }: PanelProps) {
   const curveOpen = useConfigStr("animation_curve_open");
   const curveClose = useConfigStr("animation_curve_close");
   const curveTag = useConfigStr("animation_curve_tag");
+  const curveOverview = useConfigStr("animation_curve_overview");
   const curveFocus = useConfigStr("animation_curve_focus");
   const curveFadeIn = useConfigStr("animation_curve_opacity_fade_in");
   const curveFadeOut = useConfigStr("animation_curve_opacity_fade_out");
+  const curveWsOverviewOpen = useConfigStr("animation_curve_workspace_overview_open");
+  const curveWsOverviewClose = useConfigStr("animation_curve_workspace_overview_close");
+  const curveWsOverviewMove = useConfigStr("animation_curve_workspace_overview_move");
 
   const values: Record<string, string> = {
     animation_curve_move: curveMove,
     animation_curve_open: curveOpen,
     animation_curve_close: curveClose,
     animation_curve_tag: curveTag,
+    animation_curve_overview: curveOverview,
     animation_curve_focus: curveFocus,
     animation_curve_opacity_fade_in: curveFadeIn,
     animation_curve_opacity_fade_out: curveFadeOut,
+    animation_curve_workspace_overview_open: curveWsOverviewOpen,
+    animation_curve_workspace_overview_close: curveWsOverviewClose,
+    animation_curve_workspace_overview_move: curveWsOverviewMove,
   };
 
   const rawValue = values[selected];

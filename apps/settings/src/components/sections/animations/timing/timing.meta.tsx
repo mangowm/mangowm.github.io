@@ -17,6 +17,8 @@ export const timingMeta: SectionMeta = {
     "close",
     "tag",
     "focus",
+    "overview",
+    "workspace overview",
     "timing",
     "slow",
     "fast",
@@ -36,7 +38,19 @@ export const timingMeta: SectionMeta = {
       configKey: "animation_duration_tag",
     },
     {
+      configKey: "animation_duration_overview",
+    },
+    {
       configKey: "animation_duration_focus",
+    },
+    {
+      configKey: "animation_duration_workspace_overview_open",
+    },
+    {
+      configKey: "animation_duration_workspace_overview_close",
+    },
+    {
+      configKey: "animation_duration_workspace_overview_move",
     },
   ],
 };
