@@ -141,7 +141,8 @@ export function EditDialog({
             editingEntry.flags.onLock ||
             editingEntry.flags.onRelease ||
             editingEntry.flags.pass ||
-            editingEntry.flags.allowConflict),
+            editingEntry.flags.allowConflict ||
+            editingEntry.flags.norepeat),
       );
     } else {
       setBindingType("keyboard");
@@ -482,7 +483,7 @@ export function EditDialog({
                       />
                     </div>
 
-                    <div className="flex items-center justify-between px-4 py-3 transition-colors hover:bg-muted/10">
+                    <div className="flex items-center justify-between border-b border-border/20 px-4 py-3 transition-colors hover:bg-muted/10">
                       <div className="flex flex-col gap-1 pr-4">
                         <Label className="text-[13px] leading-none font-medium text-foreground">
                           Pass to Application
@@ -494,6 +495,21 @@ export function EditDialog({
                       <Switch
                         checked={flags.pass}
                         onCheckedChange={(c) => setFlags({ ...flags, pass: c })}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between border-b border-border/20 px-4 py-3 transition-colors hover:bg-muted/10">
+                      <div className="flex flex-col gap-1 pr-4">
+                        <Label className="text-[13px] leading-none font-medium text-foreground">
+                          No Repeat
+                        </Label>
+                        <span className="text-[11px] text-muted-foreground/70">
+                          Fire once per key press and ignore repeats while held.
+                        </span>
+                      </div>
+                      <Switch
+                        checked={flags.norepeat}
+                        onCheckedChange={(c) => setFlags({ ...flags, norepeat: c })}
                       />
                     </div>
 
