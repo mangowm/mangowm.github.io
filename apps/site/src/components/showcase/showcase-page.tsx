@@ -5,12 +5,11 @@ import { Card } from "./card";
 import { Filter } from "./filter";
 import { Lightbox } from "./lightbox";
 import { SubmitDialog } from "./submit-dialog";
-import { entryMedia, showcaseEntries } from "@/lib/showcase-data";
+import { showcaseEntries } from "@/lib/showcase-data";
 
 export function ShowcasePage() {
   const entries = showcaseEntries;
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const [mediaIndex, setMediaIndex] = useState(0);
   const [activeTags, setActiveTags] = useState<Set<string>>(new Set());
 
   const filteredEntries =
@@ -24,24 +23,9 @@ export function ShowcasePage() {
 
   const openLightbox = (index: number) => {
     setLightboxIndex(index);
-    setMediaIndex(0);
   };
 
   const closeLightbox = () => setLightboxIndex(null);
-
-  const prevLightbox = () => {
-    if (lightboxIndex === null || lightboxIndex === 0) return;
-    const target = lightboxIndex - 1;
-    const targetEntry = filteredEntries[target];
-    setMediaIndex(targetEntry ? Math.max(entryMedia(targetEntry).length - 1, 0) : 0);
-    setLightboxIndex(target);
-  };
-
-  const nextLightbox = () => {
-    if (lightboxIndex === null || lightboxIndex === filteredEntries.length - 1) return;
-    setMediaIndex(0);
-    setLightboxIndex(lightboxIndex + 1);
-  };
 
   return (
     <div className="mx-auto w-full max-w-[75rem] px-5 py-16 sm:px-8">
@@ -96,15 +80,7 @@ export function ShowcasePage() {
       )}
 
       {lightboxIndex !== null && filteredEntries.length > 0 && (
-        <Lightbox
-          entries={filteredEntries}
-          index={lightboxIndex}
-          mediaIndex={mediaIndex}
-          setMediaIndex={setMediaIndex}
-          onClose={closeLightbox}
-          onPrev={prevLightbox}
-          onNext={nextLightbox}
-        />
+        <Lightbox entries={filteredEntries} initialIndex={lightboxIndex} onClose={closeLightbox} />
       )}
     </div>
   );

@@ -14,7 +14,9 @@ export type ShowcaseEntry = {
   videos: string[];
 };
 
-type ShowcaseMedia = { type: "image"; image: ShowcaseImage } | { type: "video"; url: string };
+export type ShowcaseMedia =
+  | { type: "image"; image: ShowcaseImage }
+  | { type: "video"; url: string };
 
 const modules = import.meta.glob<ShowcaseEntry[]>("../data/showcase.json", {
   eager: true,

@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ExternalLink, Play } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Play, X } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@mangowm/ui/components/button";
-import { Dialog, DialogContent, DialogTitle } from "@mangowm/ui/components/dialog";
-import { Skeleton } from "@mangowm/ui/components/skeleton";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@mangowm/ui/components/dialog";
 import { useReducedMotion } from "@mangowm/ui/hooks/use-reduced-motion";
 import { formatDate } from "@/lib/date";
-import { entryMedia, imageSrc, type ShowcaseEntry, type ShowcaseImage } from "@/lib/showcase-data";
+import {
+  entryMedia,
+  imageSrc,
+  imageSrcSet,
+  type ShowcaseEntry,
+  type ShowcaseImage,
+  type ShowcaseMedia,
+} from "@/lib/showcase-data";
 import { videoMimeType } from "@/lib/showcase-media";
 import { ShowcasePicture } from "./showcase-picture";
 
-type MediaStatus = "loading" | "loaded" | "error";
+const LIGHTBOX_SIZES = "(min-width: 640px) calc(100vw - 3rem), calc(100vw - 1.5rem)";
 
 function MediaUnavailable() {
   return (
@@ -46,77 +52,136 @@ function VideoPlayer({ url, poster }: { url: string; poster?: string }) {
   );
 }
 
-function ImageView({ image, username }: { image: ShowcaseImage; username: string }) {
-  const [status, setStatus] = useState<MediaStatus>("loading");
-  const ref = useRef<HTMLImageElement>(null);
+function ImageMedia({ image, username }: { image: ShowcaseImage; username: string }) {
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    const element = ref.current;
-    if (element?.complete) setStatus(element.naturalWidth > 0 ? "loaded" : "error");
-  }, []);
-
-  if (status === "error") return <MediaUnavailable />;
+  if (failed) return <MediaUnavailable />;
 
   return (
-    <div className="flex h-full w-full items-center justify-center">
-      {status === "loading" && <Skeleton className="h-3/4 w-3/4 rounded-lg bg-white/[0.06]" />}
-      <ShowcasePicture
-        ref={ref}
-        image={image}
-        alt={`${username}'s setup`}
-        sizes="100vw"
-        loading="eager"
-        fetchPriority="high"
-        decoding="async"
-        onLoad={() => setStatus("loaded")}
-        onError={() => setStatus("error")}
-        className={cn(
-          "block max-h-full max-w-full rounded-lg object-contain shadow-[0_16px_50px_rgba(0,0,0,0.6)] transition-opacity duration-200",
-          status === "loaded" ? "opacity-100" : "opacity-0",
-        )}
-      />
-    </div>
+    <ShowcasePicture
+      image={image}
+      alt={`${username}'s setup`}
+      sizes={LIGHTBOX_SIZES}
+      loading="eager"
+      fetchPriority="high"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className="block max-h-full max-w-full rounded-lg object-contain"
+    />
   );
+}
+
+function firstMedia(entry: ShowcaseEntry | undefined): ShowcaseMedia | undefined {
+  return entry ? entryMedia(entry)[0] : undefined;
+}
+
+function lastMedia(entry: ShowcaseEntry | undefined): ShowcaseMedia | undefined {
+  if (!entry) return undefined;
+  const media = entryMedia(entry);
+  return media[media.length - 1];
 }
 
 export function Lightbox({
   entries,
-  index,
-  mediaIndex,
-  setMediaIndex,
+  initialIndex,
   onClose,
-  onPrev,
-  onNext,
 }: {
   entries: ShowcaseEntry[];
-  index: number;
-  mediaIndex: number;
-  setMediaIndex: (index: number) => void;
+  initialIndex: number;
   onClose: () => void;
-  onPrev: () => void;
-  onNext: () => void;
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
-  const entry = entries[index];
-  if (!entry) return null;
+  const preloadCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const [position, setPosition] = useState({ entryIndex: initialIndex, mediaIndex: 0 });
 
-  const media = entryMedia(entry);
-  const safeMediaIndex = Math.min(mediaIndex, media.length - 1);
+  const entry = entries[position.entryIndex];
+  const media = entry ? entryMedia(entry) : [];
+  const safeMediaIndex = Math.min(position.mediaIndex, Math.max(media.length - 1, 0));
   const current = media[safeMediaIndex];
 
-  const atFirstMedia = safeMediaIndex === 0;
-  const atLastMedia = safeMediaIndex === media.length - 1;
-  const prevDisabled = index === 0 && atFirstMedia;
-  const nextDisabled = index === entries.length - 1 && atLastMedia;
+  useEffect(() => {
+    if (!entry) return;
 
-  const goPrev = () => {
-    if (!atFirstMedia) setMediaIndex(safeMediaIndex - 1);
-    else if (index > 0) onPrev();
-  };
-  const goNext = () => {
-    if (!atLastMedia) setMediaIndex(safeMediaIndex + 1);
-    else if (index < entries.length - 1) onNext();
-  };
+    const media = entryMedia(entry);
+    const targets = new Map<string, ShowcaseImage>();
+    const addTarget = (item: ShowcaseMedia | undefined) => {
+      if (item?.type === "image" && !targets.has(item.image.base)) {
+        targets.set(item.image.base, item.image);
+      }
+    };
+
+    const prevItem =
+      safeMediaIndex > 0 ? media[safeMediaIndex - 1] : lastMedia(entries[position.entryIndex - 1]);
+    const nextItem =
+      safeMediaIndex < media.length - 1
+        ? media[safeMediaIndex + 1]
+        : firstMedia(entries[position.entryIndex + 1]);
+
+    addTarget(prevItem);
+    addTarget(nextItem);
+
+    const cache = preloadCacheRef.current;
+    for (const key of cache.keys()) {
+      if (!targets.has(key)) cache.delete(key);
+    }
+
+    for (const [key, image] of targets) {
+      if (cache.has(key)) continue;
+      const element = new Image();
+      element.decoding = "async";
+      element.fetchPriority = "low";
+      element.sizes = LIGHTBOX_SIZES;
+      element.srcset = imageSrcSet(image);
+      element.src = imageSrc(image);
+      cache.set(key, element);
+    }
+  }, [entries, entry, position.entryIndex, safeMediaIndex]);
+
+  if (!entry) return null;
+
+  const atFirst = position.entryIndex === 0 && safeMediaIndex === 0;
+  const atLast = position.entryIndex === entries.length - 1 && safeMediaIndex === media.length - 1;
+
+  const goPrev = () =>
+    setPosition((currentPosition) => {
+      const currentEntry = entries[currentPosition.entryIndex];
+      if (!currentEntry) return currentPosition;
+      const currentMedia = entryMedia(currentEntry);
+      const currentMediaIndex = Math.min(
+        currentPosition.mediaIndex,
+        Math.max(currentMedia.length - 1, 0),
+      );
+
+      if (currentMediaIndex > 0) {
+        return { ...currentPosition, mediaIndex: currentMediaIndex - 1 };
+      }
+      if (currentPosition.entryIndex === 0) return currentPosition;
+
+      const previousEntry = entries[currentPosition.entryIndex - 1];
+      const previousMedia = previousEntry ? entryMedia(previousEntry) : [];
+      return {
+        entryIndex: currentPosition.entryIndex - 1,
+        mediaIndex: Math.max(previousMedia.length - 1, 0),
+      };
+    });
+
+  const goNext = () =>
+    setPosition((currentPosition) => {
+      const currentEntry = entries[currentPosition.entryIndex];
+      if (!currentEntry) return currentPosition;
+      const currentMedia = entryMedia(currentEntry);
+      const currentMediaIndex = Math.min(
+        currentPosition.mediaIndex,
+        Math.max(currentMedia.length - 1, 0),
+      );
+
+      if (currentMediaIndex < currentMedia.length - 1) {
+        return { ...currentPosition, mediaIndex: currentMediaIndex + 1 };
+      }
+      if (currentPosition.entryIndex >= entries.length - 1) return currentPosition;
+
+      return { entryIndex: currentPosition.entryIndex + 1, mediaIndex: 0 };
+    });
 
   return (
     <Dialog
@@ -129,7 +194,12 @@ export function Lightbox({
       <DialogContent
         ref={popupRef}
         initialFocus={popupRef}
+        showCloseButton={false}
+        overlayClassName="bg-black/80 supports-backdrop-filter:backdrop-blur-none data-open:animate-none data-closed:animate-none"
         onKeyDown={(event) => {
+          if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.target instanceof HTMLElement && event.target.closest("video")) return;
+
           if (event.key === "ArrowLeft") {
             event.preventDefault();
             goPrev();
@@ -138,18 +208,18 @@ export function Lightbox({
             goNext();
           }
         }}
-        className="flex h-dvh w-screen max-w-none flex-col gap-0 rounded-none bg-black/95 p-0 text-white ring-0 focus-visible:outline-none sm:max-w-none"
+        className="fixed inset-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-black p-0 text-white ring-0 focus-visible:outline-none sm:max-w-none data-open:animate-none data-closed:animate-none"
       >
         <DialogTitle className="sr-only">
           {entry.username}&apos;s setup, item {safeMediaIndex + 1} of {media.length}
         </DialogTitle>
 
-        <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3 pr-14">
-          <div className="rounded-full border border-white/10 bg-black/60 px-3.5 py-2 font-mono text-xs text-white/70 tabular-nums backdrop-blur-md">
-            {index + 1} / {entries.length}
-          </div>
+        <header className="flex shrink-0 items-center gap-4 px-4 py-3 sm:px-6">
+          <span className="shrink-0 font-mono text-xs text-white/50 tabular-nums">
+            {position.entryIndex + 1} / {entries.length}
+          </span>
 
-          <div className="flex min-w-0 items-center gap-2.5 rounded-full border border-white/10 bg-black/60 px-3.5 py-2 text-xs backdrop-blur-md">
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-3 text-xs">
             <a
               href={`https://github.com/${entry.username}`}
               target="_blank"
@@ -171,21 +241,22 @@ export function Lightbox({
             >
               Dotfiles <ExternalLink size={8} strokeWidth={2.5} />
             </a>
+            <DialogClose
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0 rounded-full text-white/60 hover:bg-white/10 hover:text-white pointer-coarse:size-11"
+                />
+              }
+            >
+              <X size={14} />
+              <span className="sr-only">Close</span>
+            </DialogClose>
           </div>
-        </div>
+        </header>
 
-        <div className="relative flex min-h-0 flex-1 items-center justify-center px-6 py-4">
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            onClick={goPrev}
-            disabled={prevDisabled}
-            aria-label="Previous"
-            className="absolute inset-y-0 left-4 z-20 my-auto touch-manipulation rounded-full bg-white/10 text-white/70 backdrop-blur-md hover:bg-white/20 hover:text-white disabled:opacity-0 pointer-coarse:size-11"
-          >
-            <ArrowLeft size={16} />
-          </Button>
-
+        <div className="flex min-h-0 flex-1 items-center justify-center px-3 py-2 sm:px-6">
           {current ? (
             current.type === "video" ? (
               <VideoPlayer
@@ -194,56 +265,82 @@ export function Lightbox({
                 poster={entry.screenshots[0] ? imageSrc(entry.screenshots[0]) : undefined}
               />
             ) : (
-              <ImageView key={current.image.base} image={current.image} username={entry.username} />
+              <ImageMedia
+                key={current.image.base}
+                image={current.image}
+                username={entry.username}
+              />
             )
-          ) : null}
+          ) : (
+            <MediaUnavailable />
+          )}
+        </div>
+
+        <footer className="flex shrink-0 items-center gap-2 px-3 py-3 sm:px-6">
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            onClick={goPrev}
+            disabled={atFirst}
+            aria-label="Previous"
+            className="touch-manipulation rounded-full text-white/70 hover:bg-white/10 hover:text-white disabled:opacity-25 pointer-coarse:size-11"
+          >
+            <ArrowLeft size={16} />
+          </Button>
+
+          <div className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-center gap-1">
+            {media.length > 1 &&
+              media.map((item, mediaItemIndex) => {
+                const active = mediaItemIndex === safeMediaIndex;
+                return (
+                  <button
+                    key={mediaItemIndex}
+                    type="button"
+                    onClick={() =>
+                      setPosition((currentPosition) => ({
+                        ...currentPosition,
+                        mediaIndex: mediaItemIndex,
+                      }))
+                    }
+                    aria-label={`${item.type === "video" ? "Video" : "Screenshot"} ${mediaItemIndex + 1}`}
+                    aria-current={active ? "true" : undefined}
+                    className="flex h-11 min-w-11 touch-manipulation items-center justify-center rounded-full border border-transparent focus-visible:border-ring"
+                  >
+                    {item.type === "video" ? (
+                      <span
+                        className={cn(
+                          "transition-colors",
+                          active ? "text-white" : "text-white/40 hover:text-white/70",
+                        )}
+                      >
+                        <Play size={9} />
+                      </span>
+                    ) : (
+                      <span
+                        className={cn(
+                          "block rounded-full transition-all duration-200",
+                          active
+                            ? "h-1.5 w-5 bg-white"
+                            : "h-1.5 w-1.5 bg-white/30 hover:bg-white/60",
+                        )}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+          </div>
 
           <Button
             variant="ghost"
             size="icon-lg"
             onClick={goNext}
-            disabled={nextDisabled}
+            disabled={atLast}
             aria-label="Next"
-            className="absolute inset-y-0 right-4 z-20 my-auto touch-manipulation rounded-full bg-white/10 text-white/70 backdrop-blur-md hover:bg-white/20 hover:text-white disabled:opacity-0 pointer-coarse:size-11"
+            className="touch-manipulation rounded-full text-white/70 hover:bg-white/10 hover:text-white disabled:opacity-25 pointer-coarse:size-11"
           >
             <ArrowRight size={16} />
           </Button>
-        </div>
-
-        <div className="flex h-12 shrink-0 items-center justify-center gap-2 px-4">
-          {media.length > 1 &&
-            media.map((item, mediaItemIndex) => {
-              const active = mediaItemIndex === safeMediaIndex;
-              return (
-                <button
-                  key={mediaItemIndex}
-                  type="button"
-                  onClick={() => setMediaIndex(mediaItemIndex)}
-                  aria-label={`${item.type === "video" ? "Video" : "Screenshot"} ${mediaItemIndex + 1}`}
-                  aria-current={active ? "true" : undefined}
-                  className="flex h-11 min-w-11 touch-manipulation items-center justify-center rounded-full border border-transparent focus-visible:border-ring"
-                >
-                  {item.type === "video" ? (
-                    <span
-                      className={cn(
-                        "transition-colors",
-                        active ? "text-white" : "text-white/40 hover:text-white/70",
-                      )}
-                    >
-                      <Play size={9} />
-                    </span>
-                  ) : (
-                    <span
-                      className={cn(
-                        "block rounded-full transition-all duration-200",
-                        active ? "h-1.5 w-5 bg-white" : "h-1.5 w-1.5 bg-white/30 hover:bg-white/60",
-                      )}
-                    />
-                  )}
-                </button>
-              );
-            })}
-        </div>
+        </footer>
       </DialogContent>
     </Dialog>
   );
