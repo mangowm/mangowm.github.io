@@ -9,6 +9,7 @@ export type ArgType =
   | "none"
   | "direction"
   | "circle-dir"
+  | "focus-stack"
   | "overcircle"
   | "switcher"
   | "prev-next"
@@ -24,7 +25,8 @@ export type ArgType =
   | "bool-flag"
   | "mouse-action"
   | "force"
-  | "on-off";
+  | "on-off"
+  | "workspace-overview";
 
 export interface DispatcherArg {
   name: string;
@@ -41,6 +43,7 @@ export interface DispatcherArg {
 
 export const DIRECTION_OPTS = DISPATCHER_ARG_OPTIONS.direction;
 export const CIRCLE_DIR_OPTS = DISPATCHER_ARG_OPTIONS.circle;
+export const FOCUS_STACK_OPTS = DISPATCHER_ARG_OPTIONS["focus-stack"];
 export const OVERCIRCLE_OPTS = DISPATCHER_ARG_OPTIONS.overcircle;
 export const SWITCHER_OPTS = DISPATCHER_ARG_OPTIONS.switcher;
 export const PREV_NEXT_OPTS = DISPATCHER_ARG_OPTIONS["prev-next"];
@@ -48,6 +51,7 @@ export const LAYOUT_NAMES = DISPATCHER_ARG_OPTIONS.layout;
 export const MOUSE_ACTION_OPTS = DISPATCHER_ARG_OPTIONS["mouse-action"];
 export const FORCE_OPTS = DISPATCHER_ARG_OPTIONS.force;
 export const ON_OFF_OPTS = DISPATCHER_ARG_OPTIONS["on-off"];
+export const WORKSPACE_OVERVIEW_OPTS = DISPATCHER_ARG_OPTIONS["workspace-overview"];
 export const TAG_COUNT_MAX = TAG_COUNT;
 export const TAG_NUMBERS: readonly string[] = ALL_TAGS.map(String);
 export const BOOL_FLAGS = DISPATCHER_ARG_OPTIONS.bool;

@@ -2,12 +2,14 @@ import type { DispatcherArg } from "./types";
 import {
   DIRECTION_OPTS,
   CIRCLE_DIR_OPTS,
+  FOCUS_STACK_OPTS,
   OVERCIRCLE_OPTS,
   SWITCHER_OPTS,
   PREV_NEXT_OPTS,
   LAYOUT_NAMES,
   MOUSE_ACTION_OPTS,
   TAG_COUNT_MAX,
+  WORKSPACE_OVERVIEW_OPTS,
 } from "./types";
 
 function isValidTagNumber(value: string): boolean {
@@ -32,6 +34,10 @@ export function validateArgValue(value: string, arg: DispatcherArg): string | nu
       break;
     case "circle-dir":
       if (!CIRCLE_DIR_OPTS.includes(value as any)) return "Must be next or prev";
+      break;
+    case "focus-stack":
+      if (!FOCUS_STACK_OPTS.includes(value as any))
+        return "Must be next, prev, stack_next, or stack_prev";
       break;
     case "overcircle":
       if (!OVERCIRCLE_OPTS.includes(value as any))
@@ -77,6 +83,10 @@ export function validateArgValue(value: string, arg: DispatcherArg): string | nu
       break;
     case "layout":
       if (!LAYOUT_NAMES.includes(value as any)) return `Must be one of: ${LAYOUT_NAMES.join(", ")}`;
+      break;
+    case "workspace-overview":
+      if (!WORKSPACE_OVERVIEW_OPTS.includes(value as any))
+        return "Must be all, occupied, scroll_all, or scroll_occupied";
       break;
     default:
       arg.type satisfies never;
