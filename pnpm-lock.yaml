@@ -480,6 +480,9 @@ importers:
 
   apps/site:
     dependencies:
+      '@mangowm.github.io/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@mangowm/assets':
         specifier: workspace:*
         version: link:../../packages/assets

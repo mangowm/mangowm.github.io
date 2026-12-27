@@ -15,6 +15,7 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@mangowm.github.io/config": "workspace:*",
     "@mangowm/assets": "workspace:*",
     "@mangowm/ui": "workspace:*",
     "@tanstack/react-router": "catalog:",
