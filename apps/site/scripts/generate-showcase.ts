@@ -58,6 +58,18 @@ function rawUrl(owner: string, repo: string, filePath: string): string {
   return `https://raw.githubusercontent.com/${owner}/${repo}/HEAD/${encoded}`;
 }
 
+function lfsPointer(buffer: Buffer): boolean {
+  if (buffer.length === 0 || buffer.length > 512) return false;
+  const text = buffer.toString("utf8");
+  return text.startsWith("version https://git-lfs.github.com/spec/v1\n");
+}
+
+function mediaUrlFor(url: string): string | null {
+  const prefix = "https://raw.githubusercontent.com/";
+  if (!url.startsWith(prefix)) return null;
+  return `https://media.githubusercontent.com/media/${url.slice(prefix.length)}`;
+}
+
 function safeSegment(value: string): string {
   return value.replace(/[^\w.-]+/g, "-").replace(/^-+/, "");
 }
@@ -80,7 +92,14 @@ function widthsFor(width: number): number[] {
 async function download(url: string): Promise<Buffer> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return Buffer.from(await response.arrayBuffer());
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!lfsPointer(buffer)) return buffer;
+
+  const mediaUrl = mediaUrlFor(url);
+  if (!mediaUrl) throw new Error("Git LFS pointer detected but media URL could not be resolved");
+  const mediaResponse = await fetch(mediaUrl);
+  if (!mediaResponse.ok) throw new Error(`HTTP ${mediaResponse.status} (LFS media)`);
+  return Buffer.from(await mediaResponse.arrayBuffer());
 }
 
 async function processScreenshot(username: string, file: MediaFile): Promise<ShowcaseImage> {
